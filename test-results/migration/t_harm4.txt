@@ -1,0 +1,19 @@
+  statin Not sorted yet(20) Yes(80) No(80) Empty cell(20) Unknown(20)
+OK   Y/N spellings form 2 groups (999 is a plain value until the option is on)
+OK   select all presses every chip
+OK   move bar counts: 1 entry (20 rows)
+OK   cancel clears
+  with 999 option Yes(80) No(80) Empty cell(20) Not recorded(20) Unknown(20)
+OK   999 goes to Not recorded (missing) with the option on
+OK   next column is City
+OK   all groups drawn: 60
+OK   filter shows when more than 8 groups
+OK   show all groups
+OK   Drug has a ? match: Aspirin:Aspirin/same,asprin/typo
+OK   mark all as checked
+OK   nothing written before approval
+OK   drug output after approval {"Aspirin":220}
+OK   add a new column keeps the original
+OK   harmonize step editor shows in the pipeline
+errors 0 []
+fails 0

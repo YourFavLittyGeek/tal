@@ -1,0 +1,34 @@
+OK labclean 36ms rows=1208 cols=10 extras=All rows cleaned:1221,Flagged rows:25 rep=tiles,bars
+OK labmatch 32ms rows=33 cols=30 extras=Matched values:297,Missing data:10,Coverage by lab:9,All rows cleaned:1221 rep=tiles,bars
+OK labs 21ms rows=34 cols=30 extras=Matched values:306,Missing data:10,Coverage by lab:9,All rows cleaned:1221 rep=tiles,bars
+OK merge 3ms rows=36 cols=28 extras=Who is missing where:12 rep=tiles,note
+OK diff 1ms rows=4 cols=5 extras= rep=tiles,bars,note
+OK index 1ms rows=6 cols=6 extras= rep=tiles,note
+OK exposure 3ms rows=36 cols=26 extras= rep=bars,note
+OK tte 2ms rows=36 cols=22 extras= rep=tiles,km,note
+OK pdc 2ms rows=20 cols=9 extras= rep=tiles,note
+OK recode 39ms rows=36 cols=18 extras=Migration preview:8,Migration log:1,Validation report:5,Code book:5,Change log:0,Mapping dictionary:8,Missingness report:1,Data dictionary:1,Transformation log:1,Reproducibility:9 rep=note,tiles,groups
+OK recode 12ms rows=36 cols=18 extras=Migration preview:8,Migration log:1,Validation report:5,Code book:5,Change log:0,Mapping dictionary:8,Missingness report:1,Data dictionary:1,Transformation log:1,Reproducibility:9 rep=note,tiles,groups
+OK harmonize 7ms rows=36 cols=18 extras=Validation report:15,Code book:7,Change log:0,Mapping dictionary:8,Missingness report:0,Data dictionary:3,Transformation log:3,Reproducibility:11 rep=tiles,groups
+OK harmonize 0ms rows=36 cols=18 extras= rep=hpick
+OK harmonize 10ms rows=36 cols=18 extras=Migration preview:8,Migration log:1,Validation report:5,Code book:5,Change log:0,Mapping dictionary:8,Missingness report:1,Data dictionary:1,Transformation log:1,Reproducibility:9 rep=note,tiles,groups
+OK logic 1ms rows=36 cols=19 extras=Issues found:3 rep=tiles,bars
+OK dupes 1ms rows=3 cols=10 extras= rep=tiles,note
+OK medsnorm 3ms rows=95 cols=12 extras= rep=tiles,bars,note
+OK phenotype 1ms rows=36 cols=20 extras= rep=tiles,bars
+OK comorb 3ms rows=36 cols=53 extras= rep=tiles,bars,note
+OK riskscores 1ms rows=36 cols=20 extras= rep=tiles,note
+OK scales 0ms rows=24 cols=15 extras= rep=tiles,bars,note
+OK textmine 5ms rows=30 cols=18 extras=Findings summary:6 rep=stack,note
+OK testchoose 1ms rows=2 cols=3 extras= rep=pick,tiles,note
+OK testchoose 0ms rows=2 cols=3 extras= rep=pick,tiles,note
+OK testchoose 0ms rows=1 cols=2 extras= rep=pick
+OK psm 12ms rows=26 cols=21 extras=Balance:6,Model:7 rep=tiles,love,hist2,note
+OK sens 2ms rows=4 cols=8 extras= rep=forest,note
+OK redcap 2ms rows=19 cols=18 extras=Name changes:18 rep=tiles,files,note
+OK statsexport 2ms rows=36 cols=18 extras=Variable dictionary:18 rep=tiles,files,note
+OK deid 5ms rows=30 cols=3 extras=ID key (keep separately):30 rep=tiles,note
+OK search 0ms rows=3 cols=4 extras= rep=copy,copy,copy,note
+OK numcheck 2ms rows=7 cols=4 extras= rep=tiles,note
+OK refcheck 1ms rows=10 cols=4 extras= rep=tiles,note
+fails 0

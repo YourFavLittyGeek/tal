@@ -458,3 +458,16 @@ body.rt-dragging,body.rt-dragging *{cursor:grabbing!important;-webkit-user-selec
 .rt-hprev{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;border:1px solid var(--accent);border-radius:10px;padding:8px 10px;margin:0 0 10px}
 @media (pointer:coarse){.rt-hview button{min-height:40px}.rt-hnum{font-size:16px}}
 @media (max-width:640px){.rt-hctab .rt-hgcode{width:56px}.rt-hact select{max-width:110px}}
+
+/* harmonizer approval, validation and decisions */
+.rt-hstate{display:grid;gap:2px;padding:10px 12px;border-radius:12px;border:1px solid var(--line2);background:var(--hover);margin:4px 0 10px}
+.rt-hstate.ok{border-color:color-mix(in srgb,var(--ok) 50%,transparent);background:color-mix(in srgb,var(--ok) 10%,transparent)}
+.rt-hstate.warn{border-color:color-mix(in srgb,var(--orange) 50%,transparent);background:color-mix(in srgb,var(--orange) 10%,transparent)}
+.rt-hstate.bad{border-color:color-mix(in srgb,var(--red) 50%,transparent);background:color-mix(in srgb,var(--red) 9%,transparent)}
+.rt-hchecks li.bad{border-color:color-mix(in srgb,var(--red) 50%,transparent);background:color-mix(in srgb,var(--red) 8%,transparent)}
+.rt-hval{margin:10px 0}.rt-hval details summary,.rt-hhist summary{cursor:pointer;min-height:32px;display:flex;align-items:center}
+.rt-hval .good{color:var(--ok)}
+.rt-hpolicy{display:grid;gap:8px}
+.rt-happr{margin-top:10px}
+.rt-hadvice{padding:8px 10px;border-radius:10px;background:var(--hover);border:1px solid var(--line2)}
+.rt-hhist ul{margin:6px 0;padding-left:18px;display:grid;gap:4px}

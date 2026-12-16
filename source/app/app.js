@@ -332,7 +332,7 @@
   }
 
   /* ===== harmonizer, generic flow: pick columns, see groups, edit by tapping ===== */
-  const HSEL = {}, HHIST = {}, HPICKHINT = { text: '', codes: 'Number codes', numbers: 'Numbers, nothing to group', dates: 'Dates, nothing to group', unique: 'Almost every row is different (IDs or free text)', empty: 'Empty or only missing' };
+  const HSEL = {}, HHIST = {}, HREDO = {}, HPICKHINT = { text: '', codes: 'Number codes', numbers: 'Numbers, nothing to group', dates: 'Dates, nothing to group', unique: 'Almost every row is different (IDs or free text)', empty: 'Empty or only missing' };
   const hKeyOf = (b) => b.cols.map((c) => c.col).join('\u0001');
   const hSel = (b) => Math.max(0, Math.min(HSEL[hKeyOf(b)] || 0, b.cols.length - 1));
   const MYREC = 'tal-harm-recipes';
@@ -357,7 +357,7 @@
   function hGroupHtml(g, gi, c) {
     const binned = c.kind === 'numbers' || c.kind === 'dates';
     const vals = g.values.slice(0, 300);
-    const chips = binned ? '' : vals.map(([raw, n, how], vi) => { const chk = RTHarm.CHECK_HOWS.has(how); return `<button type="button" class="rt-hchip${chk ? ' chk' : ''}" data-hchip="${gi}:${vi}" aria-pressed="false" ${vi >= 24 ? 'hidden' : ''} title="${esc(RT.HARM_GHOW[how] || how)}">${esc(raw)} <b>${fmtN(n)}</b>${chk ? '<i>?</i>' : ''}</button>`; }).join('');
+    const chips = binned ? '' : vals.map(([raw, n, how, note], vi) => { const chk = RTHarm.CHECK_HOWS.has(how); return `<button type="button" class="rt-hchip${chk ? ' chk' : ''}" data-hchip="${gi}:${vi}" aria-pressed="false" ${vi >= 24 ? 'hidden' : ''} title="${esc((RT.HARM_GHOW[how] || how) + (note ? `: ${note}` : ''))}">${esc(raw)} <b>${fmtN(n)}</b>${chk ? '<i>?</i>' : ''}</button>`; }).join('');
     const q = (g.name + ' ' + vals.map((v) => v[0]).join(' ')).toLowerCase();
     const head = g.unsorted ? `<div class="rt-hgh"><b class="rt-hpilet">${esc(g.name)}</b><span class="n">${fmtN(g.values.length)} ${g.values.length === 1 ? 'entry' : 'entries'}, ${fmtN(g.n)} ${c.kind === 'multi' ? 'answers' : 'rows'}</span></div>`
       : `<div class="rt-hgh"><input class="rt-hname" data-hgname="${gi}" value="${esc(g.name)}" aria-label="Name of this category"><span class="n">${fmtN(g.n)} rows</span>${g.isNew ? '<span class="rt-badge">new</span>' : ''}</div>`;
@@ -388,7 +388,7 @@
   function hMissHtml(c, withCodes) {
     const MG = c.groups.filter((g) => g.missing); if (!MG.length && !c.missSplit) return '';
     const coded = hCoded(c);
-    const sets = [['9,7,8,', 'Unknown 9, Declined 7, Not recorded 8'], ['99,77,88,', '99, 77, 88'], ['-9,-7,-8,', '-9, -7, -8'], [',,,', 'All blank']];
+    const sets = [['unknown=9;declined=7;notappl=6;*=8', 'Unknown 9, Declined 7, Not applicable 6, other missing 8'], ['unknown=99;declined=77;notappl=66;*=88', '99, 77, 66, 88'], ['unknown=-9;declined=-7;notappl=-6;*=-8', '-9, -7, -6, -8'], ['*=', 'All blank']];
     const mg = MG[0];
     return `<div class="rt-hmiss"><b class="small">Missing answers</b>
       <label class="small rt-hchk"><input type="checkbox" data-hmsplit ${c.missSplit ? 'checked' : ''}>Keep the kinds apart: Unknown, Declined, Not recorded, Blank</label>
@@ -423,18 +423,18 @@
     const targets = c.groups.map((g, gi) => [g, gi]).filter(([g]) => !g.unsorted && !g.multi);
     const opts = (gi) => targets.map(([g, i]) => `<option value="${i}" ${i === gi ? 'selected' : ''}>${esc(g.missing ? `${g.name} (missing)` : g.name)}</option>`).join('');
     const rows = [];
-    c.groups.forEach((g, gi) => { if (g.multi) return; g.values.forEach(([raw, n, how], vi) => rows.push({ raw, n, how, gi, vi, g })); });
+    c.groups.forEach((g, gi) => { if (g.multi) return; g.values.forEach(([raw, n, how, note], vi) => rows.push({ raw, n, how, note, gi, vi, g })); });
     const total = rows.length; if (rows.length > 3000) { rows.sort((a, b) => b.n - a.n); rows.length = 3000; }
     const kindOf = (r) => (r.g.unsorted ? 'pile' : r.g.missing ? 'miss' : RTHarm.CHECK_HOWS.has(r.how) ? 'guess' : 'ok');
     const counts = { pile: 0, guess: 0, miss: 0 }; for (const r of rows) { const k = kindOf(r); if (counts[k] != null) counts[k]++; }
     const def = counts.pile ? 'pile' : counts.guess ? 'guess' : 'all';
     const LIM = 400;
     const tr = (r, k) => { const kd = kindOf(r); const show = (def === 'all' || def === kd) && k < LIM; return `<tr data-ek="${kd}" data-q="${esc(String(r.raw).toLowerCase())}" ${show ? '' : 'hidden'}><td>${esc(r.raw)}${kd === 'guess' ? ' <i class="rt-hq">?</i>' : ''}</td><td class="n">${fmtN(r.n)}</td>
-      <td><select data-hpickto="${r.gi}:${r.vi}" aria-label="Category for ${esc(r.raw)}">${r.g.unsorted ? '<option value="" selected>Not sorted yet</option>' : ''}${opts(r.gi)}<option value="new">A new category of its own</option></select></td><td class="small muted">${esc(RT.HARM_GHOW[r.how] || r.how)}</td></tr>`; };
+      <td><select data-hpickto="${r.gi}:${r.vi}" aria-label="Category for ${esc(r.raw)}">${r.g.unsorted ? '<option value="" selected>Not sorted yet</option>' : ''}${opts(r.gi)}<option value="new">A new category of its own</option></select></td><td class="small muted">${esc(RT.HARM_GHOW[r.how] || r.how)}${r.note ? `<br>${esc(r.note)}` : ''}${kd === 'guess' ? ` <button type="button" class="rt-btn sm" data-hconfirm="${r.gi}:${r.vi}">Confirm</button>` : ''}</td></tr>`; };
     let k = 0; const body = rows.map((r) => { const kd = kindOf(r); const h = tr(r, (def === 'all' || def === kd) ? k : LIM); if (def === 'all' || def === kd) k++; return h; }).join('');
-    return `<div class="rt-hset rt-hefil"><label class="small">Show <select data-hefilter><option value="all" ${def === 'all' ? 'selected' : ''}>All ${fmtN(rows.length)} entries</option><option value="pile" ${def === 'pile' ? 'selected' : ''}>Not sorted yet (${fmtN(counts.pile)})</option><option value="guess" ${def === 'guess' ? 'selected' : ''}>Guesses to check (${fmtN(counts.guess)})</option><option value="miss">Missing (${fmtN(counts.miss)})</option></select></label>
+    return `<div class="rt-hset rt-hefil"><label class="small">Show <select data-hefilter><option value="all" ${def === 'all' ? 'selected' : ''}>All ${fmtN(rows.length)} entries</option><option value="pile" ${def === 'pile' ? 'selected' : ''}>Not sorted yet (${fmtN(counts.pile)})</option><option value="guess" ${def === 'guess' ? 'selected' : ''}>Suggestions to confirm (${fmtN(counts.guess)})</option><option value="miss">Missing (${fmtN(counts.miss)})</option></select></label>
       <input class="rt-mapq" data-hefind="1" placeholder="Find an entry" aria-label="Find an entry"></div>
-      <div class="rt-tw"><table class="rt-t rt-hetab"><thead><tr><th>Entry</th><th>Rows</th><th>Category</th><th>How</th></tr></thead><tbody>${body}</tbody></table></div>
+      <div class="rt-tw"><table class="rt-t rt-hetab"><thead><tr><th>Entry</th><th>Rows</th><th>Category</th><th>How it matched</th></tr></thead><tbody>${body}</tbody></table></div>
       <p class="small muted" data-hemore-note>${rows.length > LIM ? `The first ${LIM} that match are shown. Type to find others.` : ''}${total > rows.length ? ` This table holds the ${fmtN(rows.length)} most common of ${fmtN(total)} entries; use the Cards view for the rest.` : ''}</p>`;
   }
   // the code style panel: numbers with a start and a step, 1 and 0, letters, or your own
@@ -452,7 +452,7 @@
       ${cs.style === 'own' ? '' : `<button type="button" class="rt-btn sm pri" data-hcsapply="1">${ic('check')}Use these codes</button>`}</div>`;
   }
   function hCatsHtml(b, c) {
-    if (c.kind === 'keep') return '<p class="small">This column is left as it is. Pick another way to read it above to change it.</p>';
+    if (c.kind === 'keep') return `<p class="small">This column is left as it is. Pick another way to read it above to change it.</p>${c.typeAdvice && c.typeAdvice.why ? `<p class="small rt-hadvice"><b>TAL's advice:</b> ${esc(c.typeAdvice.why)}</p>` : ''}`;
     const real = hReal(c), mg = c.groups.find((g) => g.missing);
     let top = '';
     if (c.kind === 'numbers') {
@@ -475,7 +475,7 @@
         <label class="small rt-hchk"><input type="checkbox" data-hordered ${c.ordered ? 'checked' : ''}>These categories have an order (like mild, moderate, severe)</label></div>`;
     }
     const codes = c.codes ? `<div class="rt-hcodes"><b>This column uses number codes.</b><p class="small" style="margin:2px 0 8px">Type what each code means, for example 1 = Yes. TAL never guesses codes.</p>${c.codes.map(([k, n, label]) => `<label class="rt-hcode"><span><b>${esc(k)}</b> <small class="muted">${fmtN(n)} rows</small></span><input data-hcode="${esc(k)}" value="${esc(label !== k ? label : '')}" placeholder="What ${esc(k)} means" aria-label="What code ${esc(k)} means"></label>`).join('')}</div>` : '';
-    const warn = c.unsure ? `<div class="rt-hwarn small"><span>${fmtN(c.unsure)} marked <b>?</b> ${c.unsure === 1 ? 'is a guess' : 'are guesses'}. Tap to move if wrong.</span><button type="button" class="rt-btn sm" data-hok="1">All correct</button></div>` : '';
+    const warn = c.unsure ? `<div class="rt-hwarn small"><span>${fmtN(c.unsure)} marked <b>?</b> ${c.unsure === 1 ? 'is a suggestion' : 'are suggestions'} and ${c.unsure === 1 ? 'needs' : 'need'} your confirmation. Tap to move any that are wrong.</span><button type="button" class="rt-btn sm" data-hok="1">Confirm all</button></div>` : '';
     const moveOpts = c.groups.map((g, gi) => (g.unsorted || g.multi ? '' : `<option value="${gi}">${esc(g.missing ? `${g.name} (missing)` : g.name)}</option>`)).join('') + '<option value="new">A new category of its own</option>' + (mg ? '' : '<option value="miss">Missing</option>');
     const view = hView(b, c);
     const views = c.kind === 'words' || c.kind === 'multi' ? `<div class="rt-hview" role="tablist">${[['cards', 'Cards'], ['cats', 'Category table'], ['entries', 'All entries']].map(([v, l]) => `<button type="button" role="tab" data-hview="${v}" aria-selected="${view === v}">${l}</button>`).join('')}</div>` : '';
@@ -509,38 +509,71 @@
       <div class="rt-row"><span class="small muted">Sort the categories</span><button type="button" class="rt-btn sm" data-hsort="rows">Most rows first</button><button type="button" class="rt-btn sm" data-hsort="az">A to Z</button></div>
       <p class="small muted">Use the arrows to set the order. Number and letter codes follow it. Type in any box to change one code.</p>`;
   }
+  const HSTATE = { current: ['ok', 'Approved and applied', 'This exact mapping is approved for this table and the result is written.'], none: ['', 'Not approved', 'Nothing is written to this column until you approve it.'],
+    legacy: ['warn', 'Approved in an earlier version of TAL', 'Approvals are now tied to the exact mapping and table. Look it over and approve again. The column is unchanged until then.'],
+    edited: ['warn', 'Changed since approval', 'The column is unchanged until you approve the new version.'], otherdata: ['warn', 'Approved on other data', 'This mapping was approved on a different table. The column is unchanged until you approve it here.'],
+    changed: ['warn', 'Result changed since approval', 'The same recipe now gives a different result. The column is unchanged until you approve again.'], invalid: ['bad', 'Fails validation', 'The column is unchanged.'], failed: ['bad', 'Integrity check failed', 'Nothing was written.'] };
+  function hValHtml(c) {
+    const v = c.validation; if (!v) return '';
+    const li = (x, cls) => `<li class="${cls}">${esc(x.msg)}</li>`;
+    return `<div class="rt-hval">${v.errors.length ? `<b class="small">Blocking errors (${fmtN(v.errors.length)})</b><ul class="rt-hchecks small">${v.errors.map((x) => li(x, 'bad')).join('')}</ul>` : '<p class="small good">No blocking errors.</p>'}
+      ${v.warnings.length ? `<b class="small">Warnings (${fmtN(v.warnings.length)})</b><ul class="rt-hchecks small">${v.warnings.map((x) => li(x, 'warn')).join('')}</ul>` : ''}
+      <details class="small"><summary>Checks that passed (${fmtN(v.passed.length)})</summary><ul class="rt-hchecks small">${v.passed.map((x) => li(x, 'good')).join('')}</ul></details></div>`;
+  }
+  function hPolicyHtml(c) {
+    const pile = c.groups.find((g) => g.unsorted && g.n);
+    const multi = c.kind === 'multi';
+    if (!pile && !multi && c.pileRule === 'block') return '';
+    return `<div class="rt-hset rt-hpolicy"><b class="small">Decisions</b>
+      <label class="small">Entries not sorted into a category <select data-hpile><option value="block" ${c.pileRule === 'block' ? 'selected' : ''}>Must be sorted before approval</option><option value="blank" ${c.pileRule === 'blank' ? 'selected' : ''}>Leave those rows blank (give a reason)</option><option value="separate" ${c.pileRule === 'separate' ? 'selected' : ''}>Leave blank and keep the text in a separate column</option></select></label>
+      ${c.pileRule === 'blank' || c.pileRule === 'separate' ? `<label class="small rt-f">Reason<input data-hpilewhy value="${esc(c.pileWhy || '')}" placeholder="For example: free text that cannot be classified"></label>` : ''}
+      ${multi ? `<label class="small">A row with a known answer and an unsorted one <select data-hpartial><option value="cell" ${c.multiPartial !== 'known' ? 'selected' : ''}>Counts as not sorted</option><option value="known" ${c.multiPartial === 'known' ? 'selected' : ''}>Uses the known answers; the rest is listed</option></select></label><p class="small muted">${fmtN(c.partialCells || 0)} ${c.partialCells === 1 ? 'row has' : 'rows have'} both.</p>` : ''}</div>`;
+  }
   function hReviewHtml(b, c) {
     const coded = c.output === 'code' || c.output === 'both';
     const items = c.groups.filter((g) => !g.unsorted && (g.n || !g.missing));
     const ex = (g) => (c.kind === 'numbers' || c.kind === 'dates' ? hRange(c, g) : g.values.slice(0, 3).map((v) => v[0]).join(', ') + (g.values.length > 3 ? ` and ${fmtN(g.values.length - 3)} more` : ''));
-    const checks = [];
-    if (c.unsortedEntries) checks.push(`<li class="warn">${fmtN(c.unsortedEntries)} ${c.unsortedEntries === 1 ? 'entry is' : 'entries are'} not in a category yet and ${c.unsortedEntries === 1 ? 'stays' : 'stay'} as written. <button type="button" class="rt-btn sm" data-hstep="1">Sort them</button></li>`);
-    if (c.unsure) checks.push(`<li class="warn">${fmtN(c.unsure)} ${c.unsure === 1 ? 'entry was' : 'entries were'} placed by a guess. <button type="button" class="rt-btn sm" data-hstep="1">Look</button> <button type="button" class="rt-btn sm" data-hok="1">All correct</button></li>`);
-    if (c.noCode) checks.push(`<li class="warn">${fmtN(c.noCode)} ${c.noCode === 1 ? 'category has' : 'categories have'} no code. <button type="button" class="rt-btn sm" data-hstep="2">Add codes</button></li>`);
-    if (c.dup && c.dup.length) checks.push(`<li class="warn">Two categories share the code ${esc(c.dup.join(', '))}. <button type="button" class="rt-btn sm" data-hstep="2">Fix</button></li>`);
-    if (!checks.length) checks.push('<li class="good">Every entry is in a category.</li>');
     const others = (c.allCols || []).filter((x) => x !== c.col);
     const OUT = { name: 'names', code: 'codes', both: 'names plus a code column', dummies: 'a 0/1 column for each category' };
     const saved = myRecs();
-    return `<p class="small">This column will be written as <b>${esc(OUT[c.output] || 'names')}</b>.</p>
-      <div class="rt-tw"><table class="rt-t rt-hrev"><thead><tr>${coded ? '<th>Code</th>' : ''}<th>Category</th><th>Rows</th><th>Entries</th></tr></thead><tbody>${items.map((g) => `<tr${g.missing ? ' class="miss"' : ''}>${coded ? `<td><b>${esc(g.ocode !== '' ? g.ocode : g.missing ? '(blank)' : g.code ? g.values[0][0] : '-')}</b></td>` : ''}<td>${esc(g.name)}${g.missing ? ' <small class="muted">missing</small>' : ''}</td><td>${fmtN(g.n)}</td><td class="small">${esc(ex(g))}</td></tr>`).join('')}</tbody></table></div>
-      <ul class="rt-hchecks small">${checks.join('')}</ul>
-      <div class="rt-row">${c.approved ? `<span class="rt-badge ok">${ic('check')}Approved</span><span class="small muted">Any change clears the approval.</span>` : c.dup && c.dup.length ? `<button type="button" class="rt-btn pri" data-happrove="1" disabled>${ic('check')}Approve this column</button><span class="small muted">Give each category its own code first.</span>` : `<button type="button" class="rt-btn pri" data-happrove="1">${ic('check')}Approve this column</button>`}</div>
-      ${others.length ? `<details class="rt-hcopy"><summary class="small">Use these categories and codes for other columns</summary><div class="rt-hpcs">${others.map((x) => `<label class="rt-hpc"><input type="checkbox" data-hcopy value="${esc(x)}"><span><b>${esc(x)}</b></span></label>`).join('')}</div><div class="rt-row"><button type="button" class="rt-btn sm" data-hcopygo="1">${ic('copy')}Use for the ticked columns</button></div></details>` : ''}
-      <div class="rt-hrec"><div class="rt-hrech"><b class="small">Recipe</b><details class="rt-hinfo"><summary aria-label="About recipes">i</summary><p class="small muted">A recipe holds your categories, the entries in each, the codes and the order, so the next export is done the same way. It holds values from this table: check that none identifies a person before sharing it.</p></details></div>
+    const st = HSTATE[c.state] || ['', c.state, ''];
+    const errs = c.validation ? c.validation.errors.length : 0;
+    const pv = c.preview || { rows: c.total, sorted: 0, missing: 0, pile: 0 };
+    const quick = [];
+    if (c.unsure) quick.push(`<button type="button" class="rt-btn sm" data-hok="1">Confirm all ${fmtN(c.unsure)} suggestions</button><button type="button" class="rt-btn sm" data-hstep="1">Look at them</button>`);
+    if (c.unsortedEntries) quick.push(`<button type="button" class="rt-btn sm" data-hstep="1">Sort the ${fmtN(c.unsortedEntries)} not sorted</button>`);
+    if (c.validation && c.validation.errors.some((e) => e.id === 'nocode' || e.id === 'dupcode' || e.id === 'mixed')) quick.push('<button type="button" class="rt-btn sm" data-hstep="2">Fix the codes</button>');
+    const approve = c.state === 'current' ? `<span class="rt-badge ok">${ic('check')}Approved</span><button type="button" class="rt-btn sm" data-hunapprove="1">Remove approval</button>`
+      : `<button type="button" class="rt-btn pri" data-happrove="1" ${c.proposal ? '' : 'disabled'}>${ic('check')}Approve this version</button>${c.proposal ? '' : `<span class="small muted">${errs ? `Fix ${errs === 1 ? 'the blocking error' : `the ${fmtN(errs)} blocking errors`} first.` : ''}</span>`}`;
+    return `<div class="rt-hstate ${st[0]}"><b>${esc(st[1])}</b><span class="small">${esc(c.why && c.state !== 'none' && c.state !== 'current' ? c.why : st[2])}</span>${c.version ? `<span class="small muted">Mapping version ${esc(c.version)}${c.approvedAt ? `, approved ${esc(c.approvedAt.slice(0, 16).replace('T', ' '))} UTC` : ''}</span>` : ''}</div>
+      <p class="small">Preview: of ${fmtN(pv.rows)} rows, ${fmtN(pv.sorted)} go into a category, ${fmtN(pv.missing)} are missing and ${fmtN(pv.pile)} are not sorted. This column will be written as <b>${esc(OUT[c.output] || 'names')}</b>${c.state === 'current' ? '' : ' once approved'}.</p>
+      <div class="rt-tw"><table class="rt-t rt-hrev"><thead><tr>${coded ? '<th>Code</th>' : ''}<th>Category</th><th>Rows</th><th>%</th><th>Entries</th></tr></thead><tbody>${items.map((g) => `<tr${g.missing ? ' class="miss"' : ''}>${coded ? `<td><b>${esc(g.ocode !== '' ? g.ocode : g.missing ? '(blank)' : g.code ? g.values[0][0] : '-')}</b></td>` : ''}<td>${esc(g.name)}${g.missing ? ' <small class="muted">missing</small>' : ''}</td><td>${fmtN(g.n)}</td><td>${c.total ? RT.round((g.n / c.total) * 100, 1) : 0}</td><td class="small">${esc(ex(g))}</td></tr>`).join('')}</tbody></table></div>
+      ${hPolicyHtml(c)}
+      ${hValHtml(c)}
+      ${quick.length ? `<div class="rt-row">${quick.join('')}</div>` : ''}
+      <div class="rt-row rt-happr">${approve}</div>
+      <p class="small muted">Approving records this exact version for this table. TAL then writes the result; the original table is never changed. Any later edit, a different table or a new setting needs a new approval.</p>
+      ${others.length ? `<details class="rt-hcopy"><summary class="small">Use these categories and codes for other columns</summary><div class="rt-hpcs">${others.map((x) => `<label class="rt-hpc"><input type="checkbox" data-hcopy value="${esc(x)}"><span><b>${esc(x)}</b></span></label>`).join('')}</div><div class="rt-row"><button type="button" class="rt-btn sm" data-hcopygo="1">${ic('copy')}Use for the ticked columns</button></div><p class="small muted">Each column needs its own approval.</p></details>` : ''}
+      ${hHistHtml(c)}
+      <div class="rt-hrec"><div class="rt-hrech"><b class="small">Recipe</b><details class="rt-hinfo"><summary aria-label="About recipes">i</summary><p class="small muted">A recipe holds your categories, the entries in each, the codes, the order, the approval and earlier versions, so the next export is done the same way. It holds values from this table: check that none identifies a person before sharing it.</p></details></div>
         <div class="rt-row"><button type="button" class="rt-btn sm" data-hsavefile="1">${ic('save')}Save file</button><button type="button" class="rt-btn sm" data-hkeep="1">${ic('lock')}Keep in browser</button>
         <label class="rt-btn sm">${ic('upload')}Load file<input type="file" accept=".json,.csv,.tsv,.txt" data-hload="1" hidden></label>
         ${saved.length ? `<select class="rt-hsaved" data-husesaved aria-label="Use a kept recipe"><option value="">Use a kept recipe…</option>${saved.map((x, i) => `<option value="${i}">${esc(x.name)}</option>`).join('')}</select>` : ''}</div></div>`;
   }
+  // earlier versions of this column's recipe: inspectable, and the last few can be brought back
+  function hHistHtml(c) {
+    const h = (c.history || []).slice().reverse(); if (!h.length) return '';
+    return `<details class="rt-hhist"><summary class="small">Earlier versions (${fmtN(h.length)})</summary><ul class="small">${h.map((x, k) => `<li>Version ${fmtN(x.rev)}${x.approved ? ' (approved)' : ''}: ${esc(x.note || '')} <span class="muted">${esc((x.at || '').slice(0, 16).replace('T', ' '))} · ${esc(x.version || '')}</span>${x.recipe ? ` <button type="button" class="rt-btn sm" data-hver="${h.length - 1 - k}">Bring back</button>` : ''}</li>`).join('')}</ul></details>`;
+  }
   function hGroupsHtml(b) {
     const si = hSel(b), c = b.cols[si], st = hStep(b, c);
-    const tabs = b.cols.length > 1 ? `<div class="rt-htabs" role="tablist">${b.cols.map((x, i) => `<button type="button" role="tab" data-hsel="${i}" aria-selected="${i === si}">${esc(x.col)}${x.approved ? ` ${ic('check')}` : x.unsortedEntries || x.unsure ? ' <i>?</i>' : ''}</button>`).join('')}</div>` : '';
+    const tabs = b.cols.length > 1 ? `<div class="rt-htabs" role="tablist">${b.cols.map((x, i) => `<button type="button" role="tab" data-hsel="${i}" aria-selected="${i === si}">${esc(x.col)}${x.state === 'current' ? ` ${ic('check')}` : x.unsortedEntries || x.unsure || (x.validation && x.validation.errors.length) ? ' <i>?</i>' : ''}</button>`).join('')}</div>` : '';
     const real = hReal(c), mg = c.groups.find((g) => g.missing);
     const KW = { numbers: 'ranges', dates: 'periods' }[c.kind] || 'categories';
     const sum = c.kind === 'keep' ? 'Left as it is' : `${fmtN(c.distinct)} entries → ${fmtN(real.length)} ${KW}${c.unsortedEntries ? `, ${fmtN(c.unsortedEntries)} not sorted` : ''}${mg ? `, Missing ${fmtN(mg.n)}` : ''}`;
     const STEPS = [[1, 'Categories'], [2, 'Codes'], [3, 'Review']];
     const body = st === 1 ? hCatsHtml(b, c) : st === 2 ? hCodesHtml(b, c) : hReviewHtml(b, c);
-    const nav = `<div class="rt-row rt-hfoot">${st > 1 ? `<button type="button" class="rt-btn sm" data-hstep="${st - 1}">Back</button>` : ''}<button type="button" class="rt-btn sm" data-hundo="1">${ic('up')}Undo</button><button type="button" class="rt-btn sm" data-hreset="1">${ic('power')}Start over</button><span class="rt-sp"></span>${st < 3 && c.kind !== 'keep' ? `<button type="button" class="rt-btn pri sm" data-hstep="${st + 1}">Next: ${st === 1 ? 'codes' : 'review'}</button>` : ''}</div>`;
+    const nav = `<div class="rt-row rt-hfoot">${st > 1 ? `<button type="button" class="rt-btn sm" data-hstep="${st - 1}">Back</button>` : ''}<button type="button" class="rt-btn sm" data-hundo="1">${ic('up')}Undo</button><button type="button" class="rt-btn sm" data-hredo="1">${ic('down')}Redo</button><button type="button" class="rt-btn sm" data-hreset="1">${ic('power')}Start over</button><span class="rt-sp"></span>${st < 3 && c.kind !== 'keep' ? `<button type="button" class="rt-btn pri sm" data-hstep="${st + 1}">Next: ${st === 1 ? 'codes' : 'review'}</button>` : ''}</div>`;
     return `<div class="rt-hg">${tabs}<div class="rt-hcard">
       <div class="rt-hhead">${b.cols.length > 1 ? `<span class="small muted">Column ${si + 1} of ${b.cols.length}</span>` : ''}<h3 class="rt-h3" style="margin:2px 0">${esc(c.col)}</h3><p class="small muted" style="margin:0">${sum} · ${fmtN(c.total)} rows</p></div>
       <div class="rt-hkind"><label class="small">Read as <select data-hkind>${HKINDS.map(([v, l]) => `<option value="${v}" ${c.kind === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>${c.kindSet ? '' : '<span class="small muted">TAL\'s guess</span>'}</div>
@@ -551,19 +584,35 @@
   }
   const hHistKey = (box) => (box.dataset.where === 'tool' ? `tool:${S.tool}` : `step:${P.sel}`);
   function hRedraw(box, focusTop) { drawResult(box, box._out, box.dataset.where, box._title); if (focusTop) { const el = box.querySelector('.rt-hg'); if (el) el.scrollIntoView({ block: 'start' }); } }
+  // settings saved before Dec 15: the first edit or approval saves the migrated recipes and a record of the migration in the step.
+  // Every earlier setting is kept in the step as it was, and a copy of the whole original step is kept in the record.
+  function migSeed(box, tg) {
+    const m = box && box._out && box._out.migration;
+    if (!tg || tg.params.recipes || !m || !m.recipes || !Object.keys(m.recipes).length) return;
+    const original = {}; for (const [k, v] of Object.entries(tg.params)) if (k !== 'recipes' && k !== 'migration') original[k] = JSON.parse(JSON.stringify(v === undefined ? null : v));
+    tg.params.migration = { ...JSON.parse(JSON.stringify(m.record)), at: new Date().toISOString(), original };
+    tg.params.recipes = JSON.parse(JSON.stringify(m.recipes));
+    const cols = Array.isArray(tg.params.cols) ? tg.params.cols.slice() : [];
+    for (const c of Object.keys(m.recipes)) if (!cols.some((x) => String(x).toLowerCase() === c.toLowerCase())) cols.push(c);
+    tg.params.cols = cols;
+  }
   function hEdit(el, fn, msg, keepAppr) {
     const box = el.closest('#rt-res,#rt-pres'); const tg = mapTarget(box);
     if (!tg) { toast('Open this step in the pipeline to change it.'); return; }
+    migSeed(box, tg);
     const b = box._out.report.find((x) => x.type === 'groups'); if (!b) return;
     const c = b.cols[hSel(b)];
     const before = JSON.stringify(tg.params.recipes || null);
     const recipes = { ...(tg.params.recipes || {}) };
-    const r = fn({ c, b, cur: recipes[c.col] ? RTHarm.tidyRecipe(recipes[c.col]) : null, full: () => RTHarm.recipeFrom(c), recipes, params: tg.params });
+    const cur = recipes[c.col] ? RTHarm.tidyRecipe(recipes[c.col]) : null;
+    const r = fn({ c, b, cur, full: (o) => RTHarm.recipeFrom(c, o), recipes, params: tg.params });
     if (r === false) return;
+    // an edit never carries an approval forward: the old record stays only so the engine can report "changed since approval" (its mapping version no longer matches)
     if (r && typeof r === 'object' && !keepAppr) r.approved = false;
-    if (r === null) delete recipes[c.col]; else if (r !== undefined) recipes[c.col] = RTHarm.tidyRecipe(r);
+    if (r === null) delete recipes[c.col];
+    else if (r !== undefined) recipes[c.col] = RTHarm.tidyRecipe(keepAppr ? r : RTHarmCore.recordEdit(cur, RTHarm.tidyRecipe(r), msg || 'Edited', { col: c.col, fuzzy: tg.params.fuzzy, num9: !!tg.params.num9 }));
     tg.params.recipes = Object.keys(recipes).length ? recipes : null;
-    const hk = hHistKey(box); (HHIST[hk] = HHIST[hk] || []).push(before); if (HHIST[hk].length > 40) HHIST[hk].shift();
+    const hk = hHistKey(box); (HHIST[hk] = HHIST[hk] || []).push(before); if (HHIST[hk].length > 40) HHIST[hk].shift(); HREDO[hk] = [];
     const y = window.scrollY; tg.rerun(); window.scrollTo(0, y);
     if (msg) toast(msg);
   }
@@ -895,7 +944,8 @@
   function pipeJson() { return JSON.stringify({ kind: 'research-toolkit-pipeline', version: 1, name: P.name, start: S.ws.start, note: 'Settings only. No data is stored in this file.', steps: P.steps.map((s) => ({ tool: s.tool, off: s.off, inputs: Object.fromEntries(Object.entries(s.inputs).map(([k, v]) => [k, v && v.startsWith('@step:') ? '@step:' + (stepIndex(v.slice(6)) + 1) : v && v.startsWith('@extra:') ? `@extra:${stepIndex(v.split(':')[1]) + 1}:${v.split(':').slice(2).join(':')}` : v])), params: Object.fromEntries(Object.entries(s.params).filter(([k]) => !k.startsWith('__'))) })) }, null, 2); }
   function loadPipeJson(text) {
     const j = JSON.parse(text); if (j.kind !== 'research-toolkit-pipeline' || !Array.isArray(j.steps)) throw new Error('This file is not a saved pipeline.');
-    const steps = j.steps.filter((x) => RT.byId[x.tool] && RT.byId[x.tool].pipe).map((x) => ({ id: uid(), tool: RT.byId[x.tool].id, off: !!x.off, params: x.params && typeof x.params === 'object' ? x.params : {}, inputs: x.inputs && typeof x.inputs === 'object' ? { ...x.inputs } : {} }));
+    const OLD = { recode: 'harmonize', 'harmonize-v1': 'harmonize' };
+    const steps = j.steps.filter((x) => x && (OLD[x.tool] || (RT.byId[x.tool] && RT.byId[x.tool].pipe))).map((x) => { const p0 = x.params && typeof x.params === 'object' ? x.params : {}; return { id: uid(), tool: OLD[x.tool] || RT.byId[x.tool].id, off: !!x.off, params: OLD[x.tool] ? { ...p0, legacyTool: x.tool } : p0, inputs: x.inputs && typeof x.inputs === 'object' ? { ...x.inputs } : {} }; });
     for (const s of steps) for (const [k, v] of Object.entries(s.inputs)) { if (typeof v !== 'string') { delete s.inputs[k]; continue; } const m = v.match(/^@(step|extra):(\d+)(?::(.*))?$/); if (m) { const ref = steps[+m[2] - 1]; s.inputs[k] = ref ? (m[1] === 'step' ? '@step:' + ref.id : `@extra:${ref.id}:${m[3]}`) : ''; } }
     P.steps = steps; P.results = []; P.name = String(j.name || 'Loaded pipeline').slice(0, 80); P.sel = steps[0] ? steps[0].id : null; P.peek = null;
     if (j.start && S.ws.tables[j.start]) S.ws.start = j.start;
@@ -953,16 +1003,23 @@
     if (d.hdel != null) { const gi = +d.hdel; let nm = ''; hEdit(el, ({ c, full }) => { const g = c.groups[gi]; if (!g || g.unsorted || g.multi) return false; nm = g.name; const R = full(); R.groups.splice(gi, 1); if (g.missing && R.missSplit && !R.groups.some((x) => x.missing)) R.missSplit = false; return R; }, 'Deleted. Its entries go back to be sorted again.'); return; }
     if (d.hrestore) { hEdit(el, ({ c }) => { if (!c.prev || !c.prev.recipe) return false; return { ...c.prev.recipe, prev: hSnap(c, 'the categories you had before bringing these back') }; }, 'Brought back your earlier categories.'); return; }
     if (d.hprevdrop) { hEdit(el, ({ full }) => { const R = full(); R.prev = null; return R; }, undefined, true); return; }
-    if (d.hmset != null) { const arr = d.hmset.split(','); const ids = RTHarm.MISS_TYPES.map((x) => x[0]); hEdit(el, ({ full }) => { const R = full(); for (const g of R.groups) if (g.missing && g.mtype) g.code = arr[ids.indexOf(g.mtype)] || ''; return R; }, 'Codes set for the missing kinds.'); return; }
+    if (d.hmset != null) { const map = {}; for (const kv of d.hmset.split(';')) { const [k, v] = kv.split('='); map[k] = v == null ? '' : v; }
+      // empty cells and spaces-only cells stay blank unless a set names them; every other kind gets its own code or the shared one (*)
+      hEdit(el, ({ full }) => { const R = full(); for (const g of R.groups) if (g.missing && g.mtype) g.code = map[g.mtype] != null ? map[g.mtype] : g.mtype === 'blank' || g.mtype === 'space' ? '' : map['*'] || ''; return R; }, 'Codes set for the missing kinds. Empty cells stay blank.'); return; }
     if (d.hcsapply) { const panel = el.closest('.rt-hstyle'); hEdit(el, ({ c, full }) => { const cs = hReadStyle(panel, c); const cats = hCodeCats(c); const sc = RTHarm.styleCodes(cats.map(([g]) => g.name), cs); const R = full(); const on = new Set(cats.map(([, gi]) => gi)); c.groups.forEach((g, gi) => { if (!g.missing && !g.unsorted && !g.multi) R.groups[gi].code = on.has(gi) ? sc.codes[cats.findIndex(([, i]) => i === gi)] : ''; }); R.cstyle = cs; return R; }, 'Codes set. Type in any box to change one.'); return; }
     if (d.hsort) { const how = d.hsort; hEdit(el, ({ c, full }) => { const R = full(); const pos = []; c.groups.forEach((g, gi) => { if (!g.missing && !g.unsorted && !g.multi) pos.push(gi); }); const items = pos.map((gi) => [R.groups[gi], c.groups[gi]]); items.sort((a, b) => (how === 'az' ? a[1].name.localeCompare(b[1].name) : b[1].n - a[1].n)); pos.forEach((gi, k) => { R.groups[gi] = items[k][0]; }); R.ordered = true; return R; }, how === 'az' ? 'Sorted A to Z.' : 'Sorted by rows, most first.'); return; }
     if (d.hscheme != null) { const k = +d.hscheme; hEdit(el, ({ c, full }) => { const s = c.schemes[k]; if (!s) return false; const R = full(); let i = 0; const used = c.kind === 'words' || c.kind === 'multi'; c.groups.forEach((g, gi) => { if (!g.missing && !g.unsorted && !g.multi) R.groups[gi].code = !used || g.n > 0 ? s.codes[i++] || '' : ''; }); return R; }, 'Codes set. Change any box to adjust.'); return; }
     if (d.hmcode != null) { const v = d.hmcode; hEdit(el, ({ full }) => { const R = full(); let m = R.groups.find((g) => g.missing); if (!m) { m = { name: 'Missing', missing: true, values: [] }; R.groups.push(m); } m.code = v; return R; }); return; }
-    if (d.happrove) { const box = el.closest('#rt-res,#rt-pres'); const b = box._out.report.find((x) => x.type === 'groups'); const si = hSel(b); if (b.cols[si].dup && b.cols[si].dup.length) { toast('Two categories share a code. Give each its own code first.'); return; } hEdit(el, ({ full }) => { const R = full(); R.approved = true; return R; }, si < b.cols.length - 1 ? `Approved "${b.cols[si].col}". Next column.` : `Approved "${b.cols[si].col}".`, true); if (si < b.cols.length - 1) { HSEL[hKeyOf(b)] = si + 1; const nb = box._out.report.find((x) => x.type === 'groups'); if (nb) hRedraw(box, true); } return; }
-    if (d.hcopygo) { const card = el.closest('.rt-hcopy'); const to = [...card.querySelectorAll('[data-hcopy]:checked')].map((x) => x.value); if (!to.length) { toast('Tick at least one column.'); return; } const box = el.closest('#rt-res,#rt-pres'); const tg = mapTarget(box); if (!tg) { toast('Open this step in the pipeline to change it.'); return; } const b = box._out.report.find((x) => x.type === 'groups'); const c = b.cols[hSel(b)]; const hk = hHistKey(box); (HHIST[hk] = HHIST[hk] || []).push(JSON.stringify(tg.params.recipes || null)); const R = RTHarm.tidyRecipe(RTHarm.recipeFrom(c)); const recipes = { ...(tg.params.recipes || {}), [c.col]: R }; for (const col of to) recipes[col] = { ...JSON.parse(JSON.stringify(R)), approved: false }; tg.params.recipes = recipes; const cols = b.cols.map((x) => x.col); for (const col of to) if (!cols.includes(col)) cols.push(col); hSetCols(box, cols); toast(`Used for ${to.length} more ${to.length === 1 ? 'column' : 'columns'}. Check and approve each one.`); return; }
-    if (d.hok) { hEdit(el, ({ full }) => full(), 'Marked as checked.'); return; }
+    if (d.happrove) { const box = el.closest('#rt-res,#rt-pres'); const b = box._out.report.find((x) => x.type === 'groups'); const si = hSel(b); const c0 = b.cols[si];
+      if (!c0.proposal) { const n = c0.validation ? c0.validation.errors.length : 0; toast(n ? `Fix ${n === 1 ? 'the blocking error' : `the ${n} blocking errors`} first.` : 'This column cannot be approved yet.'); return; }
+      hEdit(el, () => { const R = RTHarm.tidyRecipe(c0.proposed); R.approved = true; R.approval = c0.proposal; R.history = [...(R.history || []), { rev: R.rev || 0, version: c0.proposal.version, at: c0.proposal.at, note: `Approved on ${c0.proposal.rows} rows`, approved: true }].slice(-20); return R; }, si < b.cols.length - 1 ? `Approved and applied "${c0.col}". Next column.` : `Approved and applied "${c0.col}".`, true); if (si < b.cols.length - 1) { HSEL[hKeyOf(b)] = si + 1; const nb = box._out.report.find((x) => x.type === 'groups'); if (nb) hRedraw(box, true); } return; }
+    if (d.hcopygo) { const card = el.closest('.rt-hcopy'); const to = [...card.querySelectorAll('[data-hcopy]:checked')].map((x) => x.value); if (!to.length) { toast('Tick at least one column.'); return; } const box = el.closest('#rt-res,#rt-pres'); const tg = mapTarget(box); if (!tg) { toast('Open this step in the pipeline to change it.'); return; } migSeed(box, tg); const b = box._out.report.find((x) => x.type === 'groups'); const c = b.cols[hSel(b)]; const hk = hHistKey(box); (HHIST[hk] = HHIST[hk] || []).push(JSON.stringify(tg.params.recipes || null)); const R = RTHarm.tidyRecipe(RTHarm.recipeFrom(c)); const recipes = { ...(tg.params.recipes || {}), [c.col]: R }; for (const col of to) recipes[col] = { ...JSON.parse(JSON.stringify(R)), approved: false, approval: null, history: [], rev: 0, rid: '' }; tg.params.recipes = recipes; const cols = b.cols.map((x) => x.col); for (const col of to) if (!cols.includes(col)) cols.push(col); hSetCols(box, cols); toast(`Used for ${to.length} more ${to.length === 1 ? 'column' : 'columns'}. Check and approve each one.`); return; }
+    if (d.hver != null) { const k = +d.hver; hEdit(el, ({ c }) => { const h = (c.history || [])[k]; if (!h || !h.recipe) return false; return { ...h.recipe, history: c.history, rev: c.rev, rid: c.rid, prev: null }; }, 'Brought back that version. Approve it to apply it.'); return; }
+    if (d.hunapprove) { hEdit(el, ({ full }) => full(), 'Approval removed. The column is no longer changed.'); return; }
+    if (d.hok) { hEdit(el, ({ full }) => full({ pinAll: true }), 'Every suggestion is confirmed. Approve the column when it looks right.'); return; }
+    if (d.hconfirm) { const [gi, vi] = d.hconfirm.split(':').map(Number); hEdit(el, ({ c, full }) => { const v = c.groups[gi] && c.groups[gi].values[vi]; if (!v) return false; const R = full(); R.groups[gi].values.push(v[0]); return R; }, 'Confirmed.'); return; }
     if (d.hreset) { hEdit(el, ({ b, c }) => { delete HSTEP[hStepKey(b, c)]; delete HVIEW[hStepKey(b, c)]; return { groups: [], prev: hSnap(c, 'before Start over') }; }, 'This column is back to what TAL suggests.'); return; }
-    if (d.hundo) { const box = el.closest('#rt-res,#rt-pres'); const tg = mapTarget(box); const hk = hHistKey(box); const h = HHIST[hk]; if (!tg || !h || !h.length) { toast('Nothing to undo.'); return; } tg.params.recipes = JSON.parse(h.pop()); const y = window.scrollY; tg.rerun(); window.scrollTo(0, y); return; }
+    if (d.hundo || d.hredo) { const box = el.closest('#rt-res,#rt-pres'); const tg = mapTarget(box); const hk = hHistKey(box); const from = d.hundo ? HHIST : HREDO, to = d.hundo ? HREDO : HHIST; const h = from[hk]; if (!tg || !h || !h.length) { toast(d.hundo ? 'Nothing to undo.' : 'Nothing to redo.'); return; } (to[hk] = to[hk] || []).push(JSON.stringify(tg.params.recipes || null)); const r = JSON.parse(h.pop()); tg.params.recipes = r; const y = window.scrollY; tg.rerun(); window.scrollTo(0, y); return; }
     if (d.hkeep) { const box = el.closest('#rt-res,#rt-pres'); const b = box._out.report.find((x) => x.type === 'groups'); const c = b.cols[hSel(b)]; const R = RTHarm.tidyRecipe(RTHarm.recipeFrom(c)); R.prev = null; const mine = myRecs(); const i = mine.findIndex((x) => x.name === c.col); const item = { name: c.col, recipe: R }; if (i >= 0) mine[i] = item; else mine.push(item); toast(saveMyRecs(mine) ? `Kept the "${c.col}" recipe in this browser. Pick it from "Use a kept recipe" on any column.` : 'This browser would not keep it. Use "Save the recipe file" instead.'); hRedraw(box); return; }
     if (d.hsavefile) { const box = el.closest('#rt-res,#rt-pres'); const b = box._out.report.find((x) => x.type === 'groups'); if (b && b.file) await saveBytes(b.file.name, b.file.data, b.file.mime); return; }
     if (d.hup != null || d.hdn != null) { const gi = +(d.hup != null ? d.hup : d.hdn), step = d.hup != null ? -1 : 1; hEdit(el, ({ c, full }) => { const R = full(); const ok = (g) => !g.missing && !g.unsorted && !g.multi && (g.n > 0 || !(c.kind === 'words' || c.kind === 'multi')); let to = gi + step; while (to >= 0 && to < c.groups.length && !ok(c.groups[to])) to += step; if (to < 0 || to >= c.groups.length) return false; [R.groups[gi], R.groups[to]] = [R.groups[to], R.groups[gi]]; if (c.srcUsed === 'groups') R.ordered = true; return R; }); return; }
@@ -1020,12 +1077,15 @@
     if (el.id === 'rt-pipefile') { const f = el.files[0]; el.value = ''; if (!f) return; try { loadPipeJson(await f.text()); refreshFlow(); toast('Pipeline loaded. Check each step\'s tables, then run it.'); } catch (x) { toast(x.message); } return; }
     if (el.dataset.hgname) { const gi = +el.dataset.hgname, v = el.value.trim(); if (!v) { el.value = el.defaultValue; return; } hEdit(el, ({ c, full }) => { const R = full(); const other = c.groups.find((g, i) => i !== gi && g.name.toLowerCase() === v.toLowerCase()); R.groups[gi].name = v; if (other) toast(`Merged into "${other.name}".`); return R; }); return; }
     if (el.dataset.hmoveto != null && el.matches('[data-hmoveto]')) { const v = el.value; if (!v) return; const card = el.closest('.rt-hcard'); const sel = hPressed(card); if (!sel.length) return; hEdit(el, ({ c, full }) => hMove(full(), c, sel, v)); return; }
+    if (el.matches('[data-hpile]')) { const v = el.value; hEdit(el, ({ full }) => { const R = full(); R.pileRule = v; return R; }, v === 'block' ? 'Unsorted entries must be sorted before approval.' : 'Write the reason, then approve.'); return; }
+    if (el.matches('[data-hpilewhy]')) { const v = el.value.trim().slice(0, 300); hEdit(el, ({ full }) => { const R = full(); R.pileWhy = v; return R; }); return; }
+    if (el.matches('[data-hpartial]')) { const v = el.value; hEdit(el, ({ full }) => { const R = full(); R.multiPartial = v; return R; }); return; }
     if (el.matches('[data-hout]')) { const v = el.value; hEdit(el, ({ full }) => { const R = full(); R.output = v; return R; }); return; }
     if (el.matches('[data-hgcode]')) { const gi = +el.dataset.hgcode, v = el.value.trim(); hEdit(el, ({ full }) => { const R = full(); R.groups[gi].code = v; return R; }); return; }
     if (el.matches('[data-hmissout]')) { const v = el.value; hEdit(el, ({ full }) => { const R = full(); R.missingOut = v; return R; }); return; }
     if (el.matches('[data-hkind]')) { const v = el.value; hEdit(el, ({ c, full }) => { const R = full(); return { ...R, type: v, src: 'auto', cuts: [], binPreset: null, dcuts: [], groups: R.groups.filter((g) => g.missing && g.values.length), prev: hSnap(c, 'before you changed how the column is read') }; }); return; }
     if (el.matches('[data-hsrc]')) { const v = el.value; hEdit(el, ({ c, full }) => { const R = full(); return { ...R, src: v, groups: R.groups.filter((g) => g.missing), prev: hSnap(c, 'before you changed where the categories come from') }; }, v === 'mine' ? 'Type your categories, then tap Add. Your earlier ones are kept.' : 'Your earlier categories are kept if you want them back.'); return; }
-    if (el.matches('[data-hmerge]')) { const gi = +el.dataset.hmerge, to = el.value; if (to === '') return; hEdit(el, ({ c, full }) => { const R = full(); const ti = +to; if (!R.groups[ti] || ti === gi) return false; R.groups[ti].values.push(...R.groups[gi].values); R.groups.splice(gi, 1); return R; }, 'Merged.'); return; }
+    if (el.matches('[data-hmerge]')) { const gi = +el.dataset.hmerge, to = el.value; if (to === '') return; hEdit(el, ({ c, full }) => { const R = full(); const ti = +to; if (!R.groups[ti] || ti === gi) return false; R.groups[ti].values.push(...R.groups[gi].values); const src = R.groups[gi]; R.groups[ti].also = [...(R.groups[ti].also || []), src.std || src.name, src.name, ...(src.also || [])]; R.groups.splice(gi, 1); return R; }, 'Merged.'); return; }
     if (el.matches('[data-hpickto]')) { const [gi, vi] = el.dataset.hpickto.split(':').map(Number); const v = el.value; if (v === '') return; hEdit(el, ({ c, full }) => hMove(full(), c, [[gi, vi]], v)); return; }
     if (el.matches('[data-hefilter]')) { hEntFilter(el.closest('.rt-hcard')); return; }
     if (el.matches('select[data-hcs]')) { const panel = el.closest('.rt-hstyle'); hEdit(el, ({ c, full }) => { const R = full(); R.cstyle = hReadStyle(panel, c); return R; }, undefined, true); return; }
@@ -1041,8 +1101,8 @@
     if (el.matches('[data-hdcuts]')) { const d = el.value.split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean); const bad = d.filter((x) => RT.date(x) == null); if (bad.length) { toast(`Could not read ${bad[0]} as a date.`); return; } const iso = d.map((x) => RT.iso(RT.date(x))); hEdit(el, ({ c, full }) => { const R = full(); return { ...R, period: 'cuts', dcuts: iso, groups: R.groups.filter((g) => g.missing), prev: hSnap(c, 'before you changed the periods') }; }); return; }
     if (el.matches('[data-href]')) { const v = el.value; hEdit(el, ({ full }) => { const R = full(); R.ref = v; return R; }); return; }
     if (el.dataset.hcode != null && el.matches('[data-hcode]')) { const k = el.dataset.hcode, v = el.value.trim(); hEdit(el, ({ full }) => { const R = full(); const gi = R.groups.findIndex((g) => !g.unsorted && g.values.includes(k)); const name = v || k; if (gi >= 0 && R.groups[gi].values.length === 1) R.groups[gi].name = name; else { if (gi >= 0) R.groups[gi].values = R.groups[gi].values.filter((x) => x !== k); R.groups.push({ name, values: [k] }); } return R; }); return; }
-    if (el.matches('[data-husesaved]')) { const x = myRecs()[+el.value]; if (!x) return; hEdit(el, ({ c }) => ({ ...x.recipe, prev: hSnap(c, 'before you used a kept recipe') }), `Used the kept "${x.name}" recipe. Your earlier categories are kept.`); return; }
-    if (el.matches('[data-hload]')) { const f = el.files[0]; el.value = ''; if (!f) return; let list; try { list = RTHarm.recipesFromText(await f.text()); } catch (x) { toast(`That file could not be read as a recipe: ${x.message}`); return; } if (!list.length) { toast('That file has no groups in it.'); return; } hEdit(el, ({ c, b, recipes }) => { let n = 0; for (const x of list) { const col = b.cols.find((y) => x.column && y.col.toLowerCase() === String(x.column).toLowerCase()); if (col) { recipes[col.col] = x.recipe; n++; } } if (!n) recipes[c.col] = list[0].recipe; }, 'Recipe loaded.'); return; }
+    if (el.matches('[data-husesaved]')) { const x = myRecs()[+el.value]; if (!x) return; hEdit(el, ({ c }) => ({ ...x.recipe, approved: false, approval: null, prev: hSnap(c, 'before you used a kept recipe') }), `Used the kept "${x.name}" recipe. Look it over, then approve it for this table.`); return; }
+    if (el.matches('[data-hload]')) { const f = el.files[0]; el.value = ''; if (!f) return; let list; try { list = RTHarm.recipesFromText(await f.text()); } catch (x) { toast(`That file could not be read as a recipe: ${x.message}`); return; } if (!list.length) { toast('That file has no groups in it.'); return; } hEdit(el, ({ c, b, recipes }) => { let n = 0; for (const x of list) { const col = b.cols.find((y) => x.column && y.col.toLowerCase() === String(x.column).toLowerCase()); if (col) { recipes[col.col] = { ...x.recipe, approved: false, approval: null }; n++; } } if (!n) recipes[c.col] = { ...list[0].recipe, approved: false, approval: null }; }, 'Recipe loaded. Look it over, then approve it for this table.'); return; }
     if (el.dataset.mapto) { const [bi, ri] = el.dataset.mapto.split(':').map(Number); mapEdit(el, (params, blk) => { const c = blk.cols[bi], raw = c.rows[ri][0]; const v = el.value.trim(); setMap(params, c.col, raw, /^\(?blank\)?$/i.test(v) || v === '' ? '' : v); }); return; }
     if (el.dataset.maptpl) { const bi = +el.dataset.maptpl, v = el.value; mapEdit(el, (params, blk) => { const c = blk.cols[bi]; let t = null; if (v.startsWith('pre:')) t = RTHarm.premade(v.slice(4)); else if (v.startsWith('my:')) { t = myTpls()[+v.slice(3)]; if (t) t = { ...RTHarm.tidyTemplate(t), edited: true }; } else if (v === 'new:groups') t = tplFromGroups(c); else if (v === 'new:empty') t = { ...RTHarm.tidyTemplate({ name: `${c.col} template`, base: null, cats: [], rest: 'group' }), edited: true }; else if (v === 'cur') return; setTpl(params, c.col, t); }); return; }
     if (el.dataset.tload) { const bi = +el.dataset.tload; const f = el.files[0]; el.value = ''; if (!f) return; let list; try { list = RTHarm.templateFromText(await f.text()); } catch (x) { toast(`That file could not be read as a template: ${x.message}`); return; } mapEdit(el, (params, blk) => { const c = blk.cols[bi]; const t = list.find((x) => x.column && String(x.column).toLowerCase() === c.col.toLowerCase()) || list[0]; setTpl(params, c.col, { ...t, edited: true }); }); const mine = myTpls(); for (const t of list) { const i = mine.findIndex((x) => x.name === t.name); if (i >= 0) mine[i] = t; else mine.push(t); } saveMyTpls(mine); toast(`Loaded ${list.length === 1 ? `the "${list[0].name}" template` : `${list.length} templates`} and added ${list.length === 1 ? 'it' : 'them'} to My templates.`); return; }

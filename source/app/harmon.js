@@ -31,6 +31,7 @@
   // how many typos a word of this length may carry and still count as the same word
   const allow = (len, level) => { if (level === 'off') return 0; const loose = level === 'loose'; if (len <= 3) return 0; if (len <= 5) return loose ? 1 : len === 5 ? 1 : 0; if (len <= 8) return loose ? 2 : 1; return 2; };
   const isNum = (s) => /^[-+]?\d+(\.\d+)?$/.test(s);
+  const isSpace = (c) => c != null && String(c).length > 0 && !String(c).trim();
   const isDateish = (s) => /^\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}( \d{1,2}:\d{2}.*)?$/.test(s);
 
   /* ---------- missing and "not stated" ---------- */
@@ -38,7 +39,7 @@
   const BLANK = /^(|na|n a|nan|null|nil|none recorded|missing|not available|not recorded|no data|blank|empty|n d|nd|x{2,}|0 0)$/;
   const BLANK_RAW = /^\s*([.\-–—_?*#]+|#n\/a|n\/a|\(blank\)|\(null\))\s*$/i;
   // asked or expected but not given: keep as its own category by default
-  const NOTSTATED = /\b(unknown|unkn?|unk|not known|declin\w*|refus\w*|prefer(s|red)? not|chose not|choose not|not disclosed|did not (say|answer|disclose|specify)|didnt (say|answer)|not (stated|reported|specified|asked|assessed|obtained|documented|provided|answered|given)|never (asked|assessed)|no (answer|response)|unable to (obtain|determine|assess|answer)|patient (declined|refused)|not applicable|undetermined|indeterminate|unspecified)\b/;
+  const NOTSTATED = /\b(unknown|unkn?|unk|not known|declin\w*|refus\w*|prefer(s|red)? not|chose not|choose not|not disclosed|did not (say|answer|disclose|specify)|didnt (say|answer)|not (stated|reported|specified|asked|assessed|obtained|documented|provided|answered|given|done|tested|evaluated|measured|performed|collected|entered|captured)|never (asked|assessed)|no (answer|response)|unable to (obtain|determine|assess|answer)|patient (declined|refused)|not applicable|unavailable|undetermined|indeterminate|unspecified)\b/;
   const SENTINEL = /^-?(9{2,5}|7{2,3}|8{2,3})$/;
 
   /* ---------- built-in kinds ---------- */
@@ -89,26 +90,35 @@
       R('Yes', '\\b(yes|present|positive|confirmed|known|history of|hx of|true|diagnosed|has)\\b'),
     ],
   };
+  // Race and ethnicity: only the category terms of the federal standards are read. Nationality, country, language,
+  // region and tribe are different things from race or ethnicity, so words such as "Mexican", "Irish", "Nigerian" or
+  // "Chinese" are never turned into a race or ethnicity; they stay unsorted with that reason, for the study team to decide.
+  const ORIGIN_WORDS = 'indian|chinese|japanese|korean|filipin[oa]|vietnamese|pakistani|bangladeshi|thai|cambodian|khmer|hmong|laotian|lao|taiwanese|nepali|nepalese|sri lankan|indonesian|malaysian|burmese|mongolian|bhutanese|singaporean|african|afro caribbean|nigerian|ethiopian|somali|ghanaian|kenyan|eritrean|sudanese|congolese|liberian|cameroonian|haitian|jamaican|west indian|caribbean|european|euro american|eastern european|anglo|irish|italian|german|polish|english|scottish|french|russian|ukrainian|greek|portuguese|dutch|swedish|norwegian|scandinavian|arab|arabic|arabian|egyptian|lebanese|iranian|persian|syrian|iraqi|palestinian|jordanian|turkish|israeli|moroccan|algerian|tunisian|libyan|saudi|yemeni|emirati|kuwaiti|armenian|assyrian|chaldean|kurdish|middle east|mexican|mexican american|puerto rican|cuban|dominican|salvadoran|guatemalan|honduran|nicaraguan|costa rican|panamanian|colombian|venezuelan|ecuadorian|peruvian|bolivian|chilean|argentin\\w*|uruguayan|paraguayan|central american|south american|latin american|spanish|chicano|chicana|hawaiian|samoan|guamanian|chamorro|tongan|fijian|marshallese|palauan|polynesian|micronesian|melanesian|alaskan|cherokee|navajo|sioux|lakota|apache|chippewa|ojibwe|choctaw|pueblo|inuit|yupik|aleut|first nations?|american|canadian|british|australian';
+  const ORIGIN_RE = new RegExp(`\\b(${ORIGIN_WORDS})\\b`);
+  H.originWord = (text) => { const m = ORIGIN_RE.exec(H.norm(text)); return m ? m[1] : null; };
+  const ORIGIN_WHY = 'names a nationality, country, language, region or tribe; race and ethnicity are not inferred from it';
   KINDS.ethnicity = {
     label: 'Ethnicity', col: /ethnic|hispanic|latin/i, unknown: 'Unknown or not reported',
     cats: ['Hispanic or Latino', 'Not Hispanic or Latino', 'Unknown or not reported'],
     exact: { y: 'Hispanic or Latino', yes: 'Hispanic or Latino', h: 'Hispanic or Latino', n: 'Not Hispanic or Latino', no: 'Not Hispanic or Latino', nh: 'Not Hispanic or Latino' },
     rules: [
-      R('Not Hispanic or Latino', '\\b(no[tn] ?hispanic( (or|and|nor|not) (latin\\w*|spanish))?( origin)?|nonhispanic|non ?latin\\w*|not latin\\w*|not of hispanic( or latin\\w*)? origin|non spanish|not spanish)\\b'),
-      R('Hispanic or Latino', '\\b(hispanic|latin[oaex]|latinx|latine|spanish|chicano|chicana|mexican|mexican american|puerto rican|cuban|dominican|salvadoran|guatemalan|honduran|nicaraguan|costa rican|panamanian|colombian|venezuelan|ecuadorian|peruvian|bolivian|chilean|argentin\\w*|uruguayan|paraguayan|central american|south american|latin american)\\b'),
+      R('Not Hispanic or Latino', '\\b(no[tn] ?hispanic( (or|and|nor|not) (latin[oaex]|latinx|latine))?( origin)?|nonhispanic|non ?latin[oaex]|not latin[oaex]|not of hispanic( or latin[oaex])? origin)\\b'),
+      R('Hispanic or Latino', '\\b(hispanic|latin[oaex]|latinx|latine)\\b'),
+      R('ORIGIN', `\\b(${ORIGIN_WORDS})\\b`, '', true),
     ],
   };
   // race: 1997 federal standard (OMB) by default; 2024 standard adds Hispanic or Latino and Middle Eastern or North African
   const RACE_RULES = [
     R('MULTI', '\\b(multi ?racial|multiple( races?)?|mixed( race)?|two or more( races)?|2 or more( races)?|more than one( race)?|bi ?racial)\\b'),
-    R('American Indian or Alaska Native', '\\b(american indian|alaska(n)? native|alaskan|native american|amerindian|first nations?|aian|ai an|cherokee|navajo|sioux|lakota|apache|chippewa|ojibwe|choctaw|pueblo|inuit|yupik|aleut|indigenous american)\\b'),
-    R('Native Hawaiian or Other Pacific Islander', '\\b(native hawaiian|hawaiian|other pacific islander|pacific islander|pacific island|samoan|guamanian|chamorro|tongan|fijian|marshallese|palauan|polynesian|micronesian|melanesian|nhpi|nh pi|nhopi)\\b'),
-    R('MENA', '\\b(middle eastern|middle east|north african|mena|arab|arabic|arabian|egyptian|lebanese|iranian|persian|syrian|iraqi|palestinian|jordanian|turkish|israeli|moroccan|algerian|tunisian|libyan|saudi|yemeni|emirati|kuwaiti|armenian|assyrian|chaldean|kurdish)\\b'),
-    R('HISP', '\\b(hispanic|latin[oaex]|latinx|latine|chicano|chicana|mexican|puerto rican|cuban|dominican|salvadoran|guatemalan|honduran|colombian|venezuelan|ecuadorian|peruvian|latin american|spanish)\\b'),
-    R('Asian', '\\b(asian|asian indian|south asian|east asian|southeast asian|chinese|japanese|korean|filipin[oa]|vietnamese|indian|pakistani|bangladeshi|thai|cambodian|khmer|hmong|laotian|lao|taiwanese|nepali|nepalese|sri lankan|indonesian|malaysian|burmese|mongolian|bhutanese|singaporean)\\b'),
-    R('Black or African American', '\\b(black|african american|african|afro\\w*|haitian|jamaican|nigerian|ethiopian|somali|ghanaian|kenyan|eritrean|sudanese|congolese|liberian|cameroonian|west indian|caribbean black)\\b'),
-    R('White', '\\b(white|caucasian|caucasion|european|euro american|anglo|irish|italian|german|polish|english|scottish|french|russian|ukrainian|greek|portuguese|dutch|swedish|norwegian|scandinavian|eastern european)\\b'),
+    R('American Indian or Alaska Native', '\\b(american indian|alaska native|native american|amerindian|aian|ai an)\\b'),
+    R('Native Hawaiian or Other Pacific Islander', '\\b(native hawaiian|other pacific islander|pacific islander|nhpi|nh pi|nhopi)\\b'),
+    R('MENA', '\\b(middle eastern|north african|mena)\\b'),
+    R('HISP', '\\b(hispanic|latin[oaex]|latinx|latine)\\b'),
+    R('Asian', '\\b(asian)\\b'),
+    R('Black or African American', '\\b(black|african american|afro american)\\b'),
+    R('White', '\\b(white|caucasian|caucasion)\\b'),
     R('Other', '\\b(other|some other race|another race|other race)\\b'),
+    R('ORIGIN', `\\b(${ORIGIN_WORDS})\\b`, '', true),
   ];
   KINDS.race = {
     label: 'Race', col: /^race|race$|\brace\b|racial/i, unknown: 'Unknown or not reported',
@@ -159,8 +169,10 @@
       if (fx.fixed.length) { const h2 = scan(fx.text, K); if (h2.strong || h2.unknown) { s = fx.text; hits = h2; why = `typo fixed (${fx.fixed.join(', ')})`; } }
     }
     if (hits.note) why += `; ${hits.note}`;
-    let cats = hits.cats;
+    const origin = hits.cats.includes('ORIGIN');
+    let cats = hits.cats.filter((c) => c !== 'ORIGIN');
     hits.src = s0;
+    if (!cats.length && origin && !hits.unknown) return { to: undefined, how: 'origin', why: ORIGIN_WHY };
     if (kind === 'race') return raceResult(cats, hits, why, opt);
     cats = [...new Set(cats)];
     if (cats.length === 1) return { to: cats[0], how: why.startsWith('typo') ? 'typo' : 'rule', why };
@@ -193,7 +205,7 @@
       if (opt.multi === 'list') return { to: list.join('; '), how: 'multi', why: `several groups named: ${list.join(', ')}`, parts: list };
       return { to: multiLabel, how: 'multi', why: `several groups named: ${list.join(', ')}`, parts: list };
     }
-    if (set.size === 1) { const c = [...set][0]; const amb = /^indian$/.test(H.norm(hits.src || '')) ? '; check: "Indian" could also mean American Indian' : ''; return { to: c, how: amb ? 'check' : why.startsWith('typo') ? 'typo' : 'rule', why: why + (std === '1997' && mena && c === 'White' ? '; Middle Eastern and North African are White in the 1997 standard' : '') + amb, parts: [c] }; }
+    if (set.size === 1) { const c = [...set][0]; return { to: c, how: why.startsWith('typo') ? 'typo' : 'rule', why: why + (std === '1997' && mena && c === 'White' ? '; Middle Eastern and North African are White in the 1997 standard' : ''), parts: [c] }; }
     if (multiWord) return { to: multiLabel, how: 'multi', why: 'says more than one race', parts: [] };
     if (hisp) return { to: 'Unknown or not reported', how: 'check', why: 'Hispanic or Latino is an ethnicity in the 1997 standard, so the race is not given; use the 2024 standard to keep it as a group', parts: [] };
     if (hits.unknown) return { to: 'Unknown or not reported', how: 'notstated', why: 'not stated, unknown or declined', parts: [] };
@@ -281,8 +293,9 @@
       for (const raw of g.members.keys()) {
         const same = H.clean(raw) === to;
         const typo = !same && (parent.get(g) || H.fingerprint(raw) !== H.fingerprint(to));
-        const how = same ? 'same' : typo ? 'typo' : 'spelling';
-        const why = same ? 'kept' : typo ? `close spelling of "${to}"` : 'same words; case, spacing, accents or order differ';
+        const order = !same && !typo && H.norm(raw) !== H.norm(to);
+        const how = same ? 'same' : typo ? 'typo' : order ? 'wordorder' : 'spelling';
+        const why = same ? 'kept' : typo ? `close spelling of "${to}"` : order ? `same words as "${to}" in another order` : 'same text once case, spacing, punctuation and accents are ignored';
         out.set(raw, { to, how, why });
       }
     }
@@ -473,6 +486,10 @@
      short forms. Number codes are never guessed: the user says what each one means.
      A library of standard names (smoking, race, sex...) only suggests names; the user accepts or ignores them. */
   const MISS = '\u0000missing';
+  // how an entry reached its category. These are suggestions: they count as "to check" until the user confirms them.
+  //   exact / same: the text is the category name; spelling: same text once case, spacing, punctuation and accents are ignored;
+  //   recipe: the user put it there; range: a number or date inside the range. All of those are deterministic.
+  const CHECK = new Set(['typo', 'abbrev', 'contains', 'rule', 'wordorder', 'censored']);
   const STOPW = new Set(['if', 'the', 'patient', 'pt', 'by', 'to', 'or', 'and', 'status', 'info', 'information', 'of', 'is', 'was', 'a', 'an', 'per', 'on', 'for', 'value', 'answer', 'response']);
   const NOTSTATED_G = new RegExp(NOTSTATED.source, 'g');
   H.missingKind = (raw, opt = {}) => {
@@ -491,7 +508,8 @@
     const r = r0 && typeof r0 === 'object' ? r0 : {};
     const list = Array.isArray(r.groups) ? r.groups : [];
     const type = TYPES.includes(r.type) ? r.type : null; const byStd = type === 'numbers' || type === 'dates';
-    const split = !!r.missSplit;
+    // a recipe that says nothing keeps missing kinds apart, unless it already has one Missing group (older recipes keep their single group and its code)
+    const split = r.missSplit != null ? !!r.missSplit : !list.some((g) => g && g.missing);
     let missName = '';
     for (const g of list) if (g && g.missing && H.clean(g.name)) missName = H.clean(g.name);
     if (!missName) missName = 'Missing';
@@ -506,6 +524,7 @@
       const mname = split ? name || 'Missing' : missName;
       const key = miss ? (split ? `${MISS}:${gkey(mname)}` : MISS) : byStd && std ? `std:${std}` : gkey(name);
       if (!byKey.has(key)) { const o = { name: miss ? mname : name, missing: miss, values: [] }; if (std && !miss) o.std = std; if (miss && split && MTYPE_IDS.includes(g.mtype)) o.mtype = g.mtype; byKey.set(key, o); order.push(key); }
+      if (!miss && Array.isArray(g.also)) { const o = byKey.get(key); for (const a of g.also) { const c = H.clean(a); if (c && gkey(c) !== gkey(o.name) && c !== o.std && !(o.also || []).includes(c)) (o.also = o.also || []).push(c); } if (o.also) o.also = o.also.slice(0, 12); }
       const cd = g.code == null ? '' : H.clean(String(g.code)); if (cd && !byKey.get(key).code) byKey.get(key).code = cd;
       for (const v of Array.isArray(g.values) ? g.values : []) { const c = H.clean(v); if (c) owner.set(c, key); } // a later group wins, so a moved spelling leaves its old group
     }
@@ -516,8 +535,24 @@
       src, type, seps: Array.isArray(r.seps) ? r.seps.filter((x) => SEPOK.includes(x)) : [], multiOut: r.multiOut === 'list' ? 'list' : 'label', multiLabel, multiCode,
       cuts, binPreset: typeof r.binPreset === 'string' ? r.binPreset : null, period: ['year', 'quarter', 'month', 'cuts'].includes(r.period) ? r.period : null, dcuts: Array.isArray(r.dcuts) ? r.dcuts.map(String) : [],
       ref: typeof r.ref === 'string' ? r.ref : null, approved: !!r.approved, lib: null, missSplit: split, cstyle: tidyStyle(r.cstyle),
-      prev: r.prev && typeof r.prev === 'object' && r.prev.recipe && typeof r.prev.recipe === 'object' ? { note: H.clean(String(r.prev.note || '')).slice(0, 120), recipe: H.tidyRecipe({ ...r.prev.recipe, prev: null }) } : null };
+      prev: r.prev && typeof r.prev === 'object' && r.prev.recipe && typeof r.prev.recipe === 'object' ? { note: H.clean(String(r.prev.note || '')).slice(0, 120), recipe: H.tidyRecipe({ ...r.prev.recipe, prev: null, history: [] }) } : null,
+      // decisions the user makes about what is left over, and the recipe's identity, version history and approval
+      pileRule: ['block', 'blank', 'separate'].includes(r.pileRule) ? r.pileRule : 'block', pileWhy: H.clean(String(r.pileWhy || '')).slice(0, 200),
+      multiPartial: r.multiPartial === 'known' ? 'known' : 'cell',
+      rid: typeof r.rid === 'string' ? r.rid.slice(0, 40) : '', rev: Number.isInteger(r.rev) && r.rev > 0 ? r.rev : 0,
+      history: Array.isArray(r.history) ? r.history.filter((h) => h && typeof h === 'object').slice(-20).map((h) => ({ rev: Number.isInteger(h.rev) ? h.rev : 0, version: String(h.version || ''), at: String(h.at || ''), note: H.clean(String(h.note || '')).slice(0, 160), approved: !!h.approved, ...(h.recipe && typeof h.recipe === 'object' ? { recipe: H.tidyRecipe({ ...h.recipe, history: [], prev: null, approval: null }) } : {}) })) : [],
+      approval: tidyApproval(r.approval), origin: tidyOrigin(r.origin) };
   };
+  // where a recipe came from when it was migrated from settings saved before Dec 15 (provenance only; not part of the mapping)
+  const tidyOrigin = (o) => (o && typeof o === 'object' && typeof o.from === 'string' ? { from: o.from.slice(0, 40), tool: String(o.tool || '').slice(0, 30), settings: String(o.settings || '').slice(0, 40), engine: String(o.engine || '').slice(0, 40) } : null);
+  // an approval record: what was approved (mapping version and resolved mapping), on which data, when, and the validation result at that moment
+  const tidyApproval = (a) => {
+    if (!a || typeof a !== 'object' || typeof a.version !== 'string' || typeof a.data !== 'string' || typeof a.map !== 'string') return null;
+    const v = a.validation && typeof a.validation === 'object' ? a.validation : {};
+    return { version: a.version, data: a.data, map: a.map, column: String(a.column || ''), rows: Number.isFinite(+a.rows) ? +a.rows : 0, at: String(a.at || ''), engine: String(a.engine || ''),
+      validation: { errors: Number.isFinite(+v.errors) ? +v.errors : 0, warnings: Number.isFinite(+v.warnings) ? +v.warnings : 0, list: Array.isArray(v.list) ? v.list.slice(0, 40).map((x) => String(x).slice(0, 300)) : [] } };
+  };
+  H.tidyApproval = tidyApproval;
   // code styles the user can apply: numbers (start, step), 1 and 0, letters (first, first N, A B C), or their own
   const tidyStyle = (c) => {
     if (!c || typeof c !== 'object') return null;
@@ -541,22 +576,41 @@
     for (const c of codes) { if (c === '') continue; if (seen.has(c) && !clash.includes(c)) clash.push(c); seen.add(c); }
     return { codes, clash };
   };
-  // missing types: kept apart when the user asks, each with its own name and code
-  H.MISS_TYPES = [['unknown', 'Unknown'], ['declined', 'Declined'], ['notrec', 'Not recorded'], ['blank', 'Blank']];
+  // missing kinds: kept apart by default for a new column, each with its own name and code.
+  // An empty cell (no value, or empty text) is one kind: the file reader gives either one depending on the file format,
+  // so telling them apart would record the file format, not the data.
+  H.MISS_TYPES = [['blank', 'Empty cell'], ['space', 'Spaces only'], ['notrec', 'Not recorded'], ['notavail', 'Not available'], ['na', 'N/A (not applicable or not available)'],
+    ['notappl', 'Not applicable'], ['notassess', 'Not assessed'], ['unknown', 'Unknown'], ['declined', 'Declined or refused']];
   const MTYPE_IDS = H.MISS_TYPES.map((x) => x[0]);
   const DECLINED = /\b(declin\w*|refus\w*|prefer(s|red)? not|chose not|choose not|not disclosed|did not (say|answer|disclose|specify)|didnt (say|answer)|no (answer|response)|unable to answer|wish(es)? not)\b/;
-  const NOTREC = /^(na|n a|nan|null|nil|none recorded|missing|not available|no data|n d|nd|x{2,}|0 0)$|\bnot (recorded|documented|reported|asked|assessed|obtained|collected|done|available|provided|given|applicable|entered|captured)\b|\bnever (asked|assessed)\b|\bno data\b/;
-  H.missType = (raw) => {
-    const r = raw == null ? '' : String(raw).trim();
-    if (/^\?+$/.test(r)) return 'unknown';
-    if (!r || /^[.\-\u2013\u2014_*#]+$/.test(r) || /^\((blank|empty)\)$/i.test(r)) return 'blank';
-    if (/^#?n\/a$|^\(null\)$/i.test(r)) return 'notrec';
-    const s = H.norm(r);
-    if (!s || /^(blank|empty)$/.test(s)) return 'blank';
-    if (DECLINED.test(s)) return 'declined';
-    if (NOTREC.test(s)) return 'notrec';
-    return 'unknown';
+  const NOTAPPL = /\bnot applicable\b|^inapplicable$|^does not apply$/;
+  const NOTAVAIL = /\bnot available\b|\bunavailable\b/;
+  const NOTASSESS = /\bnot (assessed|done|tested|evaluated|measured|performed|examined|checked)\b|\bnever (assessed|tested|evaluated)\b|\bunable to (assess|determine|obtain)\b/;
+  const NOTREC = /^(nan|null|nil|none recorded|missing|no data|n d|nd|x{2,}|0 0)$|\bnot (recorded|documented|reported|asked|obtained|collected|entered|captured|provided|given|stated|specified|answered)\b|\bnever asked\b|\bno data\b/;
+  // which kind a missing entry is, and why (kept as the entry's provenance)
+  H.missTypeWhy = (raw) => {
+    if (raw == null || raw === '') return ['blank', 'the cell is empty'];
+    const r = String(raw);
+    if (!r.trim()) return ['space', 'the cell holds only spaces'];
+    const t = r.trim();
+    if (/^\?+$/.test(t)) return ['unknown', 'a question mark'];
+    if (/^\((blank|empty)\)$/i.test(t)) return ['blank', `written as "${t}"`];
+    if (/^[.\-\u2013\u2014_*#]+$/.test(t)) return ['notrec', `a placeholder ("${t}")`];
+    if (/^#n\/a$/i.test(t)) return ['notrec', 'a spreadsheet lookup error (#N/A)'];
+    if (/^\(null\)$/i.test(t)) return ['notrec', 'written as "(null)"'];
+    const s = H.norm(t);
+    if (!s) return ['notrec', `a placeholder ("${t}")`];
+    if (/^(blank|empty)$/.test(s)) return ['blank', `written as "${t}"`];
+    if (/^(na|n a)$/.test(s)) return ['na', '"N/A" can mean not applicable or not available'];
+    if (DECLINED.test(s)) return ['declined', 'says declined or refused'];
+    if (NOTAPPL.test(s)) return ['notappl', 'says not applicable'];
+    if (NOTASSESS.test(s)) return ['notassess', 'says not assessed, not done or not tested'];
+    if (NOTAVAIL.test(s)) return ['notavail', 'says not available'];
+    if (NOTREC.test(s)) return ['notrec', 'says not recorded or missing'];
+    if (SENTINEL.test(s.replace(/ /g, ''))) return ['notrec', 'a missing-value code (99, 999 and similar)'];
+    return ['unknown', 'says unknown or not known'];
   };
+  H.missType = (raw) => H.missTypeWhy(raw)[0];
   // libraries of standard names: suggestions only
   const LIBS = [['yesno', 'Yes / No', 'yesno'], ['sex', 'Sex', 'sex'], ['smoking', 'Smoking: never, former, current', 'smoking'], ['smoking-ever', 'Smoking: never, ever', 'smoking'],
     ['race-1997', 'Race: 1997 federal standard', 'race'], ['race-2024', 'Race: 2024 federal standard', 'race'], ['ethnicity', 'Ethnicity: Hispanic or not', 'ethnicity'], ['alcohol', 'Alcohol use', 'alcohol']];
@@ -586,8 +640,8 @@
   };
   // what a column looks like, for the column picker
   H.profileColumn = (cells, opt = {}) => {
-    const counts = new Map(); let empty = 0;
-    for (const c of cells) { const k = c == null ? '' : H.clean(c); if (!k) { empty++; continue; } counts.set(k, (counts.get(k) || 0) + 1); }
+    const counts = new Map(); let empty = 0, space = 0;
+    for (const c of cells) { const k = c == null ? '' : H.clean(c); if (!k) { empty++; if (isSpace(c)) space++; continue; } counts.set(k, (counts.get(k) || 0) + 1); }
     const keys = [...counts.keys()]; const ex = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 4).map((x) => x[0]);
     const real = keys.filter((k) => !H.missingKind(k, opt)); const filled = cells.length - empty;
     const ints = real.length > 0 && real.every((k) => /^[-+]?\d{1,3}$/.test(k));
@@ -599,17 +653,17 @@
     else if ((real.length > 200 && real.length > 0.5 * filled) || (real.length > 20 && real.length > 0.9 * filled)) hint = 'unique';
     if (hint === 'text' && real.length <= 5000) groups = new Set(real.map(H.fingerprint)).size;
     let multi = null; if (hint === 'text' && real.length <= 20000) { const m = new Map(); for (const k of real) m.set(k, counts.get(k)); multi = H.detectSeps(m); if (!multi.length) multi = null; }
-    return { distinct: keys.length, empty, rows: cells.length, examples: ex, hint, groups, multi };
+    return { distinct: keys.length, empty, space, rows: cells.length, examples: ex, hint, groups, multi, missing: empty + keys.filter((k) => H.missingKind(k, opt)).reduce((a, k) => a + counts.get(k), 0) };
   };
   // group one column
   const groupWords = (cells, opt = {}) => {
     const fuzzy = opt.fuzzy || 'normal';
     const rec = opt.recipe ? H.tidyRecipe(opt.recipe) : null;
-    const counts = new Map(); let empty = 0;
-    for (const c of cells) { const k = c == null ? '' : H.clean(c); if (!k) { empty++; continue; } counts.set(k, (counts.get(k) || 0) + 1); }
+    const counts = new Map(); let empty = 0, space = 0;
+    for (const c of cells) { const k = c == null ? '' : H.clean(c); if (!k) { if (isSpace(c)) space++; else empty++; continue; } counts.set(k, (counts.get(k) || 0) + 1); }
     const groups = new Map();
     const G = (key, name, missing) => { let g = groups.get(key); if (!g) { g = { key, name, missing: !!missing, n: 0, values: [], unsure: 0, fromRecipe: false, code: false, isNew: false }; groups.set(key, g); } return g; };
-    const put = (raw, n, g, how) => { g.values.push([raw, n, how]); g.n += n; if (how === 'typo' || how === 'abbrev') g.unsure++; };
+    const put = (raw, n, g, how) => { g.values.push([raw, n, how]); g.n += n; if (CHECK.has(how)) g.unsure++; };
     let left = [...counts];
     if (rec && rec.groups.length) {
       const exact = new Map(), normm = new Map(), fpm = new Map();
@@ -621,8 +675,10 @@
       const rest = [];
       for (const [raw, n] of left) {
         const k = exact.get(raw); if (k) { put(raw, n, groups.get(k), 'recipe'); continue; }
-        const nk = H.norm(raw); const k2 = nk ? (normm.get(nk) || fpm.get(H.fingerprint(raw))) : null;
-        if (k2) { put(raw, n, groups.get(k2), 'spelling'); continue; }
+        const nk = H.norm(raw); const k1 = nk ? normm.get(nk) : null;
+        if (k1) { put(raw, n, groups.get(k1), 'spelling'); continue; }
+        const k2 = nk ? fpm.get(H.fingerprint(raw)) : null;
+        if (k2) { put(raw, n, groups.get(k2), 'wordorder'); continue; }
         rest.push([raw, n]);
       }
       left = rest;
@@ -650,6 +706,7 @@
       for (const [raw, n] of rest) { const c = cl.get(raw); const g = G(gkey(c.to), c.to, false); put(raw, n, g, c.how); }
     }
     if (empty) { const mg0 = G(MISS, missName, true); mg0.n += empty; mg0.empty = empty; }
+    if (space) { const mg0 = G(MISS, missName, true); mg0.n += space; mg0.space = space; }
     let list = [...groups.values()];
     if (rec && rec.groups.length) for (const g of list) if (!g.fromRecipe) g.isNew = true;
     // short forms: "Y" for "Yes", "Cur" for "Current", "AA" for "African American", when only one group fits
@@ -684,24 +741,29 @@
     const missOut = rec ? rec.missingOut : 'blank'; const output = rec ? rec.output : 'name';
     const rows = []; for (const g of list) for (const [raw, n, how] of g.values) rows.push({ raw, n, how, group: g.name, missing: g.missing, to: g.missing ? (missOut === 'name' ? g.name : null) : g.name });
     const mg = list.find((g) => g.missing);
-    return { rows, groups: list.map((g) => ({ name: g.name, ocode: g.ocode || '', n: g.n, missing: g.missing, empty: g.empty || 0, code: g.code, unsure: g.unsure, isNew: g.isNew, suggest: g.suggest || null, values: g.values })),
-      codes, empty, total: cells.length, distinct: counts.size, missingOut: missOut, output, ordered, missingName: mg ? mg.name : missName, lib, libHint, unsure: list.reduce((a, g) => a + g.unsure, 0) };
+    return { rows, groups: list.map((g) => ({ name: g.name, ocode: g.ocode || '', n: g.n, missing: g.missing, empty: g.empty || 0, space: g.space || 0, code: g.code, unsure: g.unsure, isNew: g.isNew, suggest: g.suggest || null, values: g.values })),
+      codes, empty, space, total: cells.length, distinct: counts.size, missingOut: missOut, output, ordered, missingName: mg ? mg.name : missName, lib, libHint, unsure: list.reduce((a, g) => a + g.unsure, 0) };
   };
   // the current groups of a column as an editable recipe (keeps recipe groups that have no rows in this table)
   // what a group writes for each output: the name, its code (numbers stay numbers) or both
   H.codeValue = (code) => { const c = code == null ? '' : String(code).trim(); return /^[-+]?\d+(\.\d+)?$/.test(c) ? Number(c) : c; };
-  H.recipeFrom = (col) => {
+  // pinAll: also keep entries placed by a suggestion (the user confirmed them). Without it, suggestions stay suggestions:
+  // they are left out of the recipe and suggested again next time, so an unrelated edit never confirms them.
+  H.recipeFrom = (col, o = {}) => {
     const prev = col.recipe ? H.tidyRecipe(col.recipe) : null;
+    const keepV = (v) => o.pinAll || !CHECK.has(v[2]);
     const split = col.missSplit != null ? !!col.missSplit : !!(prev && prev.missSplit);
     const keyOf = (g) => (g.missing ? (split ? `${MISS}:${gkey(g.name)}` : MISS) : gkey(g.name));
-    const groups = col.groups.map((g) => ({ name: g.name, missing: !!g.missing, unsorted: !!g.unsorted, multi: !!g.multi, code: g.ocode || '', ...(g.std ? { std: g.std } : {}), ...(g.missing && g.mtype ? { mtype: g.mtype } : {}), values: g.std && (col.kind === 'numbers' || col.kind === 'dates') ? [] : g.values.map((v) => v[0]) }));
+    const groups = col.groups.map((g) => ({ name: g.name, missing: !!g.missing, unsorted: !!g.unsorted, multi: !!g.multi, code: g.ocode || '', ...(g.std ? { std: g.std } : {}), ...(g.also && g.also.length ? { also: g.also } : {}), ...(g.missing && g.mtype ? { mtype: g.mtype } : {}), values: g.std && (col.kind === 'numbers' || col.kind === 'dates') ? [] : g.values.filter(keepV).map((v) => v[0]) }));
     const have = new Set(col.groups.map(keyOf));
     if (prev && col.kind !== 'numbers' && col.kind !== 'dates') for (const g of prev.groups) if (!have.has(keyOf(g))) groups.push(g);
     return { ...(prev || {}), kind: 'tal-harmonizer-recipe', version: 3, groups, missingOut: col.missingOut || 'blank', output: col.output || 'name', ordered: !!col.ordered,
       src: col.srcUsed && col.srcUsed !== 'ranges' ? col.srcUsed : (prev ? prev.src : 'auto'), type: col.kindSet ? col.kind : prev ? prev.type : null,
       seps: col.kind === 'multi' && col.seps ? col.seps : prev ? prev.seps : [], multiOut: col.multiOut || 'label', multiLabel: col.multiLabel || '',
       cuts: col.kind === 'numbers' && col.cuts ? col.cuts : prev ? prev.cuts : [], binPreset: col.binPreset || (prev && prev.binPreset) || null, period: col.period || (prev && prev.period) || null, dcuts: col.dcuts || (prev && prev.dcuts) || [],
-      ref: col.ref == null ? null : col.ref, approved: !!col.approved, lib: null, missSplit: split, cstyle: col.cstyle || (prev && prev.cstyle) || null, prev: col.prev || (prev && prev.prev) || null };
+      ref: col.ref == null ? null : col.ref, approved: !!col.approved, lib: null, missSplit: split, cstyle: col.cstyle || (prev && prev.cstyle) || null, prev: col.prev || (prev && prev.prev) || null,
+      pileRule: col.pileRule || (prev && prev.pileRule) || 'block', pileWhy: col.pileWhy != null ? col.pileWhy : prev ? prev.pileWhy : '', multiPartial: col.multiPartial || (prev && prev.multiPartial) || 'cell',
+      rid: col.rid || (prev && prev.rid) || '', rev: col.rev || (prev && prev.rev) || 0, history: col.history || (prev && prev.history) || [], approval: col.approval !== undefined ? col.approval : prev ? prev.approval : null };
   };
   H.recipesToJson = (list) => JSON.stringify({ kind: 'tal-harmonizer-recipe', version: 3, note: 'A TAL harmonizer recipe: each column\'s group names and the spellings each group takes. Check that no spelling identifies a person before sharing this file.', columns: list.map(({ column, recipe }) => { const r = H.tidyRecipe(recipe); delete r.prev; return { column, ...r }; }) }, null, 1);
   // read a recipe file; also takes the earlier mapping files and template files
@@ -764,28 +826,30 @@
   const sortOne = (text, cats, lists) => {
     const n = H.norm(text), fp = H.fingerprint(text); if (!n) return null;
     for (const c of cats) if (c.n === n || c.sn === n) return { to: c, how: 'same' };
-    for (const c of cats) if (c.fp === fp || c.sfp === fp) return { to: c, how: 'spelling' };
+    for (const c of cats) if (c.fp === fp || c.sfp === fp) return { to: c, how: 'wordorder' };
     for (const L of lists) {
       const s = listSuggest(L, text); if (s === MISS) return { to: MISS, how: 'rule' };
       if (s) { const ns = H.norm(s); const c = cats.find((x) => x.sn === ns || x.n === ns); if (c) return { to: c, how: 'rule' }; }
     }
     const tt = new Set(n.split(' ')); let best = null, bl = 0, tie = false;
-    for (const c of cats) { const ct = c.n.split(' '); if (ct.every((w) => tt.has(w))) { if (ct.length > bl) { best = c; bl = ct.length; tie = false; } else if (ct.length === bl) tie = true; } }
+    for (const c of cats) { const ct = c.n.split(' '); if (ct.every((w) => tt.has(w))) { if (ct.length > bl) { best = c; bl = ct.length; tie = false; } else if (ct.length === bl && c.i !== best.i) tie = true; } }
     if (best && !tie) return { to: best, how: 'contains' };
+    if (best && tie) { const names = [...new Set(cats.filter((c) => c.n.split(' ').length === bl && c.n.split(' ').every((w) => tt.has(w))).map((c) => c.name))]; return { ambiguous: names, why: `contains the names of ${names.map((x) => `"${x}"`).join(' and ')}` }; }
     if (/^[a-z]{1,4}$/.test(n)) {
       const fits = cats.filter((c) => { const w = c.n.split(' '); return (w[0].startsWith(n) && c.n.length > n.length) || (w.length >= 2 && w.length === n.length && w.map((x) => x[0]).join('') === n); });
-      if (fits.length === 1) return { to: fits[0], how: 'abbrev' };
+      const fi = new Set(fits.map((c) => c.i)); if (fi.size === 1) return { to: fits[0], how: 'abbrev' };
+      if (fi.size > 1) return { ambiguous: [...new Set(fits.map((c) => c.name))], why: `a short form of ${fits.map((c) => `"${c.name}"`).join(' or ')}` };
     }
     const sq = fp.replace(/ /g, '');
     if (sq.length >= 4 && !/\d/.test(sq)) {
       let b = null, bd = 99, t2 = false;
-      for (const c of cats) { const hs = c.fp.replace(/ /g, ''); const a = allow(Math.min(sq.length, hs.length), 'normal'); if (!a || Math.abs(hs.length - sq.length) > a) continue; const d = H.dist(sq, hs, a); if (d <= a) { if (d < bd) { bd = d; b = c; t2 = false; } else if (d === bd && c !== b) t2 = true; } }
+      for (const c of cats) { const hs = c.fp.replace(/ /g, ''); const a = allow(Math.min(sq.length, hs.length), 'normal'); if (!a || Math.abs(hs.length - sq.length) > a) continue; const d = H.dist(sq, hs, a); if (d <= a) { if (d < bd) { bd = d; b = c; t2 = false; } else if (d === bd && c.i !== b.i) t2 = true; } }
       if (b && !t2) return { to: b, how: 'typo' };
+      if (b && t2) { const names = [...new Set(cats.filter((c) => { const hs = c.fp.replace(/ /g, ''); return H.dist(sq, hs, 9) === bd; }).map((c) => c.name))]; return { ambiguous: names, why: `equally close to ${names.map((x) => `"${x}"`).join(' and ')}` }; }
     }
     return null;
   };
-  const sortGroup = (g, cats, lists) => { let r = sortOne(g.name, cats, lists); if (r) return r; for (const [raw] of g.values.slice(0, 8)) { r = sortOne(raw, cats, lists); if (r) return r; } return null; };
-  const CHECK = new Set(['typo', 'abbrev', 'contains']);
+  const sortGroup = (g, cats, lists) => { let amb = null; let r = sortOne(g.name, cats, lists); if (r && !r.ambiguous) return r; if (r) amb = r; for (const [raw] of g.values.slice(0, 8)) { r = sortOne(raw, cats, lists); if (r && !r.ambiguous) return r; if (r && !amb) amb = r; } return amb; };
   H.CHECK_HOWS = CHECK;
 
   // several answers in one cell
@@ -814,22 +878,39 @@
     return /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(t) ? +t + adj : null;
   };
   H.numOf = numOf;
-  const quant = (s, p) => { const i = (s.length - 1) * p; const lo = Math.floor(i), hi = Math.ceil(i); return s[lo] + (s[hi] - s[lo]) * (i - lo); };
+  /* Quantiles. Convention: Hyndman and Fan type 7 (the default in R, numpy and Excel PERCENTILE.INC).
+     With N observations sorted x(0) <= ... <= x(N-1), the p quantile is x(k) + (h - k) * (x(k+1) - x(k)), h = (N - 1) p, k = floor(h).
+     Every observation counts with its full frequency: pairs [value, count] are walked by cumulative count, never expanded or capped.
+     Ties are ordinary repeated order statistics. A constant column gives that constant for every p. */
+  const sortPairs = (pairs) => pairs.filter((x) => Number.isFinite(x[0]) && x[1] > 0).sort((a, b) => a[0] - b[0]);
+  const orderStat = (sp, k) => { let c = 0; for (const [v, n] of sp) { c += n; if (k < c) return v; } return sp[sp.length - 1][0]; };
+  H.wquantile = (pairs, p, sorted) => {
+    const sp = sorted ? pairs : sortPairs(pairs); if (!sp.length) return null;
+    const N = sp.reduce((a, x) => a + x[1], 0); const pp = Math.min(1, Math.max(0, +p));
+    const h = (N - 1) * pp, k = Math.floor(h), f = h - k;
+    const lo = orderStat(sp, k); if (f === 0 || k + 1 >= N) return lo;
+    const hi = orderStat(sp, k + 1); return lo + f * (hi - lo);
+  };
+  // turn a list of numbers, or [value, count] pairs, into sorted pairs
+  const asPairs = (x) => { if (x && x.pairs) return sortPairs(x.pairs); const m = new Map(); for (const v of x || []) if (Number.isFinite(v)) m.set(v, (m.get(v) || 0) + 1); return sortPairs([...m]); };
+  H.asPairs = asPairs;
   const niceStep = (x) => { if (!(x > 0)) return 1; const p = Math.pow(10, Math.floor(Math.log10(x))); const f = x / p; return (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * p; };
-  const niceRound = (x, span, ints) => { const st = ints ? (span > 200 ? Math.pow(10, Math.floor(Math.log10(span)) - 1) : 1) : Math.pow(10, Math.floor(Math.log10(Math.abs(span) || 1)) - 1); return +(Math.round(x / st) * st).toFixed(10); };
   H.BIN_PRESETS = [['median', 'Split at the middle'], ['thirds', 'Thirds'], ['quarters', 'Quarters'], ['steps', 'Equal steps'], ['age', 'Age: under 18, 18 to 39, 40 to 64, 65+'], ['age10', 'Age: 10-year bands'], ['bmi', 'BMI: WHO groups']];
+  // cut points for a preset. Quantile cuts are the exact type 7 quantiles (rounded to 10 decimals to drop floating-point noise);
+  // a cut equal to the lowest value, or the same as another cut, is dropped, and `collapsed` says how many were dropped.
   H.suggestCuts = (nums, how) => {
-    const s = nums.filter((x) => Number.isFinite(x)).sort((a, b) => a - b);
+    const sp = asPairs(nums);
     if (how === 'age') return { cuts: [18, 40, 65] };
     if (how === 'bmi') return { cuts: [18.5, 25, 30], labels: ['Underweight', 'Normal weight', 'Overweight', 'Obese'] };
-    if (!s.length) return { cuts: [] };
-    const min = s[0], max = s[s.length - 1], span = max - min, ints = s.every(Number.isInteger);
-    const qs = (ps) => [...new Set(ps.map((p) => niceRound(quant(s, p), span, ints)))].filter((c) => c > min && c <= max).sort((a, b) => a - b);
-    if (how === 'median') return { cuts: qs([0.5]) };
-    if (how === 'thirds') return { cuts: qs([1 / 3, 2 / 3]) };
+    if (!sp.length) return { cuts: [] };
+    const min = sp[0][0], max = sp[sp.length - 1][0], span = max - min;
+    const qs = (ps) => { const all = ps.map((p) => +H.wquantile(sp, p, true).toFixed(10)); const cuts = [...new Set(all)].filter((c) => c > min && c <= max).sort((a, b) => a - b); return { cuts, collapsed: ps.length - cuts.length, exact: all }; };
+    if (how === 'median') return qs([0.5]);
+    if (how === 'thirds') return qs([1 / 3, 2 / 3]);
     if (how === 'age10') { const c = []; for (let x = 10; x <= 100; x += 10) if (x > min && x <= max) c.push(x); return { cuts: c }; }
-    if (how === 'steps') { const st = niceStep(span / 5); const c = []; for (let x = Math.floor(min / st) * st + st; x <= max && c.length < 12; x = +(x + st).toFixed(10)) if (x > min) c.push(x); return { cuts: c }; }
-    return { cuts: qs([0.25, 0.5, 0.75]) };
+    // equal steps: about five ranges of the same width; the width is rounded to 1, 2 or 5 times a power of ten
+    if (how === 'steps') { const st = niceStep(span / 5); const c = []; for (let x = Math.floor(min / st) * st + st; x <= max && c.length < 12; x = +(x + st).toFixed(10)) if (x > min) c.push(x); return { cuts: c, step: st }; }
+    return qs([0.25, 0.5, 0.75]);
   };
   const fmtNum = (x) => String(+(+x).toFixed(6));
   const binLabels = (cuts, ints) => {
@@ -838,8 +919,8 @@
     for (let i = 0; i < k - 1; i++) { const a = cuts[i], b = cuts[i + 1]; L.push(ints && Number.isInteger(a) && Number.isInteger(b) ? (b - 1 > a ? `${fmtNum(a)} to ${fmtNum(b - 1)}` : fmtNum(a)) : `${fmtNum(a)} to under ${fmtNum(b)}`); }
     L.push(`${fmtNum(cuts[k - 1])} and over`); return L;
   };
-  const autoPreset = (colName, nums) => {
-    const nm = String(colName || ''); const lo = Math.min(...nums.slice(0, 5000)), hi = Math.max(...nums.slice(0, 5000));
+  const autoPreset = (colName, sp) => {
+    const nm = String(colName || ''); const lo = sp[0][0], hi = sp[sp.length - 1][0];
     if (/\bbmi\b|body ?mass/i.test(nm) && lo > 5 && hi < 100) return 'bmi';
     if (/(^|[^a-z])age([^a-z]|$)/i.test(nm) && lo >= 0 && hi <= 120) return 'age';
     return 'quarters';
@@ -849,47 +930,50 @@
   const parseIso = (s) => { const m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(String(s).trim()); if (m) return Date.UTC(+m[1], +m[2] - 1, +m[3]); const u = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(String(s).trim()); return u ? Date.UTC(+u[3], +u[1] - 1, +u[2]) : null; };
   H.PERIODS = [['year', 'Year'], ['quarter', 'Year and quarter'], ['month', 'Year and month'], ['cuts', 'Before and after dates you choose']];
 
-  const countCells = (cells) => { const counts = new Map(); let empty = 0; for (const c of cells) { const k = c == null ? '' : H.clean(c); if (!k) { empty++; continue; } counts.set(k, (counts.get(k) || 0) + 1); } return { counts, empty }; };
-  const missGroup = (rec, name) => { const rg = rec && rec.groups.find((g) => g.missing); return { name: rg ? rg.name : name || 'Missing', missing: true, n: 0, values: [], unsure: 0, empty: 0, ocode: rg && rg.code ? rg.code : '' }; };
+  const countCells = (cells) => { const counts = new Map(); let empty = 0, space = 0; for (const c of cells) { const k = c == null ? '' : H.clean(c); if (!k) { if (isSpace(c)) space++; else empty++; continue; } counts.set(k, (counts.get(k) || 0) + 1); } return { counts, empty, space }; };
+  const missGroup = (rec, name) => { const rg = rec && rec.groups.find((g) => g.missing); return { name: rg ? rg.name : name || 'Missing', missing: true, n: 0, values: [], unsure: 0, empty: 0, space: 0, ocode: rg && rg.code ? rg.code : '' }; };
   // one Missing group split into types: the user's own missing groups first (by their spellings), then Unknown, Declined, Not recorded, Blank
   const splitMiss = (miss, rec) => {
     const rg = rec ? rec.groups.filter((g) => g.missing) : [];
     const subs = new Map(); const TL = new Map(H.MISS_TYPES);
-    const mk = (key, name, code, mtype, ord) => { let g = subs.get(key); if (!g) { g = { name, missing: true, mtype: mtype || '', n: 0, values: [], unsure: 0, empty: 0, ocode: code || '', ord }; subs.set(key, g); } return g; };
+    const mk = (key, name, code, mtype, ord) => { let g = subs.get(key); if (!g) { g = { name, missing: true, mtype: mtype || '', n: 0, values: [], unsure: 0, empty: 0, space: 0, ocode: code || '', ord }; subs.set(key, g); } return g; };
     rg.forEach((g, i) => mk(gkey(g.name), g.name, g.code, g.mtype || (H.MISS_TYPES.find((t) => gkey(t[1]) === gkey(g.name)) || [''])[0], i));
     const exact = new Map(), normm = new Map();
     for (const g of rg) for (const v of g.values) { exact.set(v, gkey(g.name)); const nv = H.norm(v); if (nv && !normm.has(nv)) normm.set(nv, gkey(g.name)); }
     const tgt = (t) => { const r = rg.find((g) => g.mtype === t) || rg.find((g) => gkey(g.name) === gkey(TL.get(t))); if (r) return subs.get(gkey(r.name)); return mk(gkey(TL.get(t)), TL.get(t), '', t, 100 + MTYPE_IDS.indexOf(t)); };
     for (const v of miss.values) { const k = exact.get(v[0]) || normm.get(H.norm(v[0])); const g = k ? subs.get(k) : tgt(H.missType(v[0])); g.values.push(v); g.n += v[1]; }
     if (miss.empty) { const g = tgt('blank'); g.n += miss.empty; g.empty += miss.empty; }
+    if (miss.space) { const g = tgt('space'); g.n += miss.space; g.space += miss.space; }
     return [...subs.values()].filter((g) => g.n || g.values.length).sort((a, b) => a.ord - b.ord);
   };
   const pileGroup = (name) => ({ name, unsorted: true, n: 0, values: [], unsure: 0, missing: false, ocode: '' });
 
   // ranges or periods: one category per range, named and coded through the recipe
   const binColumn = (cells, rec, opt, kind) => {
-    const { counts, empty } = countCells(cells);
+    const { counts, empty, space } = countCells(cells);
     const miss = missGroup(rec), pile = pileGroup(kind === 'dates' ? 'Not a date' : 'Not a number');
-    const val = new Map(); const nums = [];
+    const val = new Map(); const pm = new Map();
     const parse = kind === 'dates' ? (opt.parseDate || parseIso) : numOf;
     const recMiss = new Set(); if (rec) for (const g of rec.groups) if (g.missing) for (const v of g.values) recMiss.add(H.clean(v));
     for (const [raw, n] of counts) {
       if (recMiss.has(raw)) { miss.values.push([raw, n, 'recipe']); miss.n += n; continue; }
       const m = H.missingKind(raw, opt); if (m) { miss.values.push([raw, n, m]); miss.n += n; continue; }
       const v = parse(raw); if (v == null || !Number.isFinite(v)) { pile.values.push([raw, n, 'unsorted']); pile.n += n; continue; }
-      val.set(raw, v); for (let i = 0; i < Math.min(n, 1000); i++) nums.push(v);
+      val.set(raw, v); pm.set(v, (pm.get(v) || 0) + n);
     }
+    const sp = sortPairs([...pm]);
     let defs = [], idx, extra = {};
     if (kind === 'numbers') {
       let cuts = rec && rec.cuts && rec.cuts.length ? rec.cuts.slice() : null, preset = (rec && rec.binPreset) || null, labels = null, auto = false;
-      if (!cuts) { preset = preset || (nums.length ? autoPreset(opt.colName, nums) : 'quarters'); const sg = H.suggestCuts(nums, preset); cuts = sg.cuts; labels = sg.labels || null; auto = true; }
+      let collapsed = 0;
+      if (!cuts) { preset = preset || (sp.length ? autoPreset(opt.colName, sp) : 'quarters'); const sg = H.suggestCuts({ pairs: sp }, preset); cuts = sg.cuts; labels = sg.labels || null; auto = true; collapsed = sg.collapsed || 0; }
       else if (preset === 'bmi' && cuts.join() === '18.5,25,30') labels = H.suggestCuts([], 'bmi').labels;
       cuts = [...new Set(cuts.filter((x) => Number.isFinite(+x)).map(Number))].sort((a, b) => a - b);
-      const ints = nums.every(Number.isInteger);
+      const ints = sp.every((x) => Number.isInteger(x[0]));
       const names = labels && labels.length === cuts.length + 1 ? labels : binLabels(cuts, ints);
       defs = names.map((nm, i) => ({ std: `bin${i}`, name: nm }));
       idx = (v) => { let i = 0; while (i < cuts.length && v >= cuts[i]) i++; return `bin${i}`; };
-      extra = { cuts, binPreset: preset, binsAuto: auto, ints, range: nums.length ? [Math.min(...nums.slice(0, 1e5)), Math.max(...nums.slice(0, 1e5))] : null };
+      extra = { cuts, binPreset: preset, binsAuto: auto, ints, collapsed, range: sp.length ? [sp[0][0], sp[sp.length - 1][0]] : null, nNum: sp.reduce((a, x) => a + x[1], 0) };
     } else {
       let period = (rec && rec.period) || 'year'; const dcuts = rec && rec.dcuts ? rec.dcuts.map(parseIso).filter((x) => x != null).sort((a, b) => a - b) : [];
       if (period === 'cuts' && !dcuts.length) period = 'year';
@@ -905,10 +989,16 @@
     }
     const byStd = new Map();
     const groups = defs.map((d) => { const rg = rec && rec.groups.find((g) => g.std === d.std); const g = { name: rg ? rg.name : d.name, std: d.std, ocode: rg && rg.code ? rg.code : '', n: 0, values: [], unsure: 0, missing: false, lo: null, hi: null }; byStd.set(d.std, g); return g; });
-    for (const [raw, v] of val) { const g = byStd.get(idx(v)); if (!g) continue; const n = counts.get(raw); g.values.push([raw, n, 'range']); g.n += n; if (g.lo == null || v < g.lo) g.lo = v; if (g.hi == null || v > g.hi) g.hi = v; }
+    for (const [raw, v] of val) {
+      const g = byStd.get(idx(v)); if (!g) continue; const n = counts.get(raw);
+      const cens = kind === 'numbers' && /^\s*(<=|>=|≤|≥|<|>)/.test(raw);
+      g.values.push(cens ? [raw, n, 'censored', `a limit, not a measured value; read as just ${/^\s*(<|≤)/.test(raw) ? 'below' : 'above'} ${String(raw).replace(/^\s*(<=|>=|≤|≥|<|>)\s*/, '')}`] : [raw, n, 'range']); g.n += n; if (cens) g.unsure += n > 0 ? 1 : 0;
+      if (g.lo == null || v < g.lo) g.lo = v; if (g.hi == null || v > g.hi) g.hi = v;
+    }
     for (const g of groups) g.values.sort((a, b) => b[1] - a[1]);
     if (empty) { miss.n += empty; miss.empty = empty; }
-    return { groups, miss, pile, counts, empty, extra };
+    if (space) { miss.n += space; miss.space = space; }
+    return { groups, miss, pile, counts, empty: empty + space, extra };
   };
 
   // the column as categories: words (and the answers inside cells) are sorted into categories
@@ -924,19 +1014,24 @@
       const groups = base.groups.filter((g) => !g.missing).map((g) => ({ ...g }));
       return { groups, miss, pile: null, src, srcAuto: false, list: null, ordered: rec ? rec.ordered : false };
     }
-    const defs = recCats.length ? recCats.map((g) => ({ name: g.name, std: g.std || '', code: g.code || '' })) : list ? list.cats.map((n) => ({ name: n, std: n, code: '' })) : [];
+    const defs = recCats.length ? recCats.map((g) => ({ name: g.name, std: g.std || '', code: g.code || '', also: g.also || [] })) : list ? list.cats.map((n) => ({ name: n, std: n, code: '', also: [] })) : [];
     const cats = defs.map((c, i) => ({ ...c, i, key: gkey(c.name), n: H.norm(c.name), sn: H.norm(c.std || c.name), fp: H.fingerprint(c.name), sfp: H.fingerprint(c.std || c.name) }));
+    // a merged category also answers to the names of the categories merged into it (as suggestions only)
+    for (const c of cats.slice()) for (const a of c.also || []) cats.push({ ...c, key: '\u0001alias', n: H.norm(a), sn: H.norm(a), fp: H.fingerprint(a), sfp: H.fingerprint(a), alias: true });
     const lists = list ? [list] : LISTS.filter((L) => { const hits = L.cats.filter((x) => cats.some((c) => c.n === H.norm(x) || c.sn === H.norm(x))).length; return hits > 0 && hits >= Math.min(2, cats.length); });
-    const out = cats.map((c) => ({ name: c.name, std: c.std, ocode: c.code, n: 0, missing: false, values: [], unsure: 0, code: false, isNew: false }));
+    const out = defs.map((c) => ({ name: c.name, std: c.std, also: c.also, ocode: c.code, n: 0, missing: false, values: [], unsure: 0, code: false, isNew: false }));
     const pile = pileGroup('Not sorted yet');
     for (const g of base.groups) {
       if (g.missing) continue;
-      let tgt = !g.isNew ? cats.find((c) => c.key === gkey(g.name)) : null, how = null;
-      if (!tgt && !g.code && cats.length) { const r = sortGroup(g, cats, lists); if (r) { if (r.to === MISS) { for (const v of g.values) { miss.values.push([v[0], v[1], 'notstated']); miss.n += v[1]; } continue; } tgt = r.to; how = r.how; } }
+      let tgt = !g.isNew ? cats.find((c) => c.key === gkey(g.name)) : null, how = null, amb = null;
+      if (!tgt && !g.code && cats.length) { const r = sortGroup(g, cats, lists); if (r) { if (r.to === MISS) { for (const v of g.values) { miss.values.push([v[0], v[1], 'notstated']); miss.n += v[1]; } continue; } if (r.ambiguous) amb = r; else { tgt = r.to; how = r.to.alias && (r.how === 'same' || r.how === 'wordorder') ? 'rule' : r.how; } } }
       const into = tgt ? out[tgt.i] : pile;
+      const raceList = list && list.lib && (list.lib[2] === 'race' || list.lib[2] === 'ethnicity');
       for (const [raw, n, h] of g.values) {
-        const hh = tgt ? (h === 'recipe' ? h : how && how !== 'same' && how !== 'spelling' ? how : h) : 'unsorted';
-        into.values.push([raw, n, hh]); into.n += n; if (CHECK.has(hh) || hh === 'typo' || hh === 'abbrev') into.unsure++;
+        let hh = tgt ? (h === 'recipe' ? h : how && how !== 'same' && how !== 'spelling' ? how : h) : 'unsorted', note = '';
+        if (!tgt && amb) { hh = 'ambiguous'; note = amb.why; }
+        else if (!tgt && (raceList || lists.some((L) => L.lib && (L.lib[2] === 'race' || L.lib[2] === 'ethnicity'))) && H.originWord(raw)) { hh = 'origin'; note = ORIGIN_WHY; }
+        into.values.push(note ? [raw, n, hh, note] : [raw, n, hh]); into.n += n; if (CHECK.has(hh)) into.unsure++;
       }
     }
     for (const g of out) g.values.sort((a, b) => b[1] - a[1]);
@@ -947,9 +1042,14 @@
   H.groupColumn = (cells, opt = {}) => {
     const rec = opt.recipe ? H.tidyRecipe(opt.recipe) : null;
     const prof = H.profileColumn(cells, opt);
-    const autoKind = prof.hint === 'numbers' ? 'numbers' : prof.hint === 'dates' ? 'dates' : prof.multi && prof.multi.length ? 'multi' : 'words';
+    // the profiler recommends a reading; it never decides for whole numbers with few values (codes or counts?)
+    const autoKind = prof.hint === 'numbers' ? 'numbers' : prof.hint === 'dates' ? 'dates' : prof.hint === 'codes' ? 'keep' : prof.multi && prof.multi.length ? 'multi' : 'words';
     const kind = (rec && rec.type) || autoKind;
-    const common = { kind, autoKind, kindSet: !!(rec && rec.type), total: cells.length, missSplit: !!(rec && rec.missSplit), cstyle: rec ? rec.cstyle : null, prev: rec && rec.prev ? rec.prev : null, missingOut: rec ? rec.missingOut : 'blank', output: rec ? rec.output : 'name', ref: rec ? rec.ref : null, approved: !!(rec && rec.approved), multiOut: rec ? rec.multiOut : 'label', src: rec ? rec.src : 'auto', lists: H.LISTS.map((L) => [L.id, L.name]) };
+    const ADV = { codes: `Whole numbers with ${prof.distinct} different values. They could be codes for categories (read as words) or counts and scores (read as numbers). TAL leaves the column unchanged until you choose.`,
+      numbers: 'Most entries are numbers, so TAL suggests reading it as numbers and putting them into ranges.', dates: 'Most entries are dates, so TAL suggests grouping them into periods.',
+      multi: `Some cells hold several answers split by ${(prof.multi || []).map((x) => (x === 'and' ? '"and"' : `"${x}"`)).join(' or ')}.`, unique: 'Almost every row is different (IDs or free text); grouping may not help.', text: 'Text with repeated values: TAL suggests grouping them into categories.', empty: 'Empty or only missing entries.' };
+    const typeAdvice = { hint: prof.hint, kind: autoKind, why: ADV[prof.hint === 'text' && autoKind === 'multi' ? 'multi' : prof.hint] || '' };
+    const common = { kind, autoKind, typeAdvice, kindSet: !!(rec && rec.type), total: cells.length, pileRule: rec ? rec.pileRule : 'block', pileWhy: rec ? rec.pileWhy : '', multiPartial: rec ? rec.multiPartial : 'cell', approval: rec ? rec.approval : null, history: rec ? rec.history : [], rid: rec ? rec.rid : '', rev: rec ? rec.rev : 0, missSplit: rec ? rec.missSplit : true, cstyle: rec ? rec.cstyle : null, prev: rec && rec.prev ? rec.prev : null, missingOut: rec ? rec.missingOut : 'blank', output: rec ? rec.output : 'name', ref: rec ? rec.ref : null, approved: !!(rec && rec.approved), multiOut: rec ? rec.multiOut : 'label', src: rec ? rec.src : 'auto', lists: H.LISTS.map((L) => [L.id, L.name]) };
     if (kind === 'keep') { const { counts, empty } = countCells(cells); return { ...common, rows: [], groups: [], codes: null, empty, distinct: counts.size, ordered: false, missingName: 'Missing', unsure: 0, unsorted: 0 }; }
     let groups, miss, pile, more = {};
     if (kind === 'numbers' || kind === 'dates') {
@@ -958,7 +1058,7 @@
       let list = cells, seps = null;
       if (kind === 'multi') {
         seps = rec && rec.seps && rec.seps.length ? rec.seps : (prof.multi && prof.multi.length ? prof.multi : [';']);
-        list = []; for (const c of cells) { const p = H.splitCell(c, seps); if (!p.length) list.push(''); else list.push(...p); }
+        list = []; for (const c of cells) { const p = H.splitCell(c, seps); if (!p.length) list.push(isSpace(c) ? String(c) : ''); else list.push(...p); }
       }
       const base = groupWords(list, { ...opt, recipe: rec && rec.groups.length ? { ...rec, ordered: false, lib: null } : null, lib: null });
       const cat = categorize(base, rec, opt);
@@ -980,19 +1080,22 @@
     if (kind === 'multi') { // count rows, not answers
       const look = new Map(); for (const g of list) for (const v of g.values) look.set(v[0], g);
       const pseudo = list.find((g) => g.multi) || multiTarget; const rn = new Map(); const mrows = new Map();
-      const blankG = missList.find((g) => g.empty) || missList[0] || null;
+      const blankG = missList.find((g) => g.empty) || missList[0] || null; const spaceG = missList.find((g) => g.space) || blankG;
       const add = (g) => rn.set(g, (rn.get(g) || 0) + 1);
+      let partialCells = 0, partialMissing = 0;
       for (const c of cells) {
-        const parts = H.splitCell(c, more.seps); const s = new Set(); for (const p of parts) { const g = look.get(H.clean(p)); if (g && !g.unsorted && !g.missing) s.add(g); }
+        const parts = H.splitCell(c, more.seps); const s = new Set(); let unk = 0, mp = 0; for (const p of parts) { const g = look.get(H.clean(p)); if (g && !g.unsorted && !g.missing) s.add(g); else if (g && g.missing) mp++; else unk++; }
+        if (s.size && unk) partialCells++; if (s.size && mp) partialMissing++;
         if (!s.size) {
           let mg0 = null;
-          if (!parts.length) mg0 = blankG; else { const gs = parts.map((p) => look.get(H.clean(p))); if (gs.every((g) => g && g.missing)) mg0 = gs[0]; }
+          if (!parts.length) mg0 = isSpace(c) ? spaceG : blankG; else { const gs = parts.map((p) => look.get(H.clean(p))); if (gs.every((g) => g && g.missing)) mg0 = gs[0]; }
           if (mg0) mrows.set(mg0, (mrows.get(mg0) || 0) + 1);
           continue;
         }
         if (s.size === 1) add([...s][0]); else if (common.multiOut === 'list') s.forEach(add); else if (pseudo) add(pseudo);
       }
       for (const g of list) if (!g.unsorted) g.n = g.missing ? mrows.get(g) || 0 : rn.get(g) || 0;
+      more.partialCells = partialCells; more.partialMissing = partialMissing;
     }
     const rows = [];
     list.forEach((g, gi) => { for (const [raw, n, how] of g.values) rows.push({ raw, n, how, gi, group: g.name, missing: !!g.missing, unsorted: !!g.unsorted, to: g.unsorted ? raw : g.missing ? (common.missingOut === 'name' ? g.name : null) : g.name }); });
@@ -1000,7 +1103,7 @@
     const codes = codesBase ? codesBase.map(([k, n]) => { const g = list.find((x) => x.values.some((v) => v[0] === k)); return [k, n, g && !g.unsorted ? g.name : k]; }) : null;
     const mg = list.find((g) => g.missing);
     return { ...common, ...more, rows, codes, multiN, multiTarget: multiTarget ? multiTarget.name : null, multiLabel: (rec && rec.multiLabel) || 'More than one',
-      groups: list.map((g) => ({ name: g.name, std: g.std || '', ocode: g.ocode || '', n: g.n, missing: !!g.missing, mtype: g.mtype || '', unsorted: !!g.unsorted, multi: !!g.multi, empty: g.empty || 0, code: !!g.code, unsure: g.unsure || 0, isNew: !!g.isNew, lo: g.lo == null ? null : g.lo, hi: g.hi == null ? null : g.hi, values: g.values })),
+      groups: list.map((g) => ({ name: g.name, std: g.std || '', ...(g.also && g.also.length ? { also: g.also } : {}), ocode: g.ocode || '', n: g.n, missing: !!g.missing, mtype: g.mtype || '', unsorted: !!g.unsorted, multi: !!g.multi, empty: g.empty || 0, space: g.space || 0, code: !!g.code, unsure: g.unsure || 0, isNew: !!g.isNew, lo: g.lo == null ? null : g.lo, hi: g.hi == null ? null : g.hi, values: g.values })),
       missingName: mg ? mg.name : 'Missing', unsure: list.reduce((a, g) => a + (g.unsure || 0), 0), unsorted: pile ? pile.n : 0, unsortedEntries: pile ? pile.values.length : 0 };
   };
 

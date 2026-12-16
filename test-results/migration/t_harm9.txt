@@ -1,0 +1,65 @@
+--- approval rules ---
+OK   1 making 6 suggestions (and confirming them in a recipe) leaves the source cells unchanged
+OK   2 preview shows a different result but leaves the source cells unchanged
+OK   3a the engine refuses an unapproved mapping: state none
+OK   3b an old "approved" flag with no approval record is not enough: state legacy
+OK   3c the tool leaves an unapproved column exactly as it was
+OK   4a approval is refused while categories have no code: nocode
+OK   4b a hand-made approval record on an invalid mapping is rejected by the engine: state invalid
+OK   5a renaming a category after approval: state edited
+OK   5b changing the output after approval: state edited
+OK   5c changing the spelling setting after approval: state edited
+OK   6a one changed cell in the table: state otherdata
+OK   6b the same values in another column: state otherdata
+OK   6c (info) blank text and empty cells are one missing kind in the fingerprint
+OK   7 the run writes exactly what the approved version previewed (version m7b056eb2851932c1)
+OK   7b running again gives the identical result
+OK   8a the input table is unchanged after a failed run
+OK   8b the failed column is written as it was, not half-changed
+OK   8c the log says the failed column was not applied: ["Smoking","Fails validation: column unchanged","No","m7b056eb2851932c1","d5b74b67e5d0b7e15","2026-12-16T00:00:00.000Z",100]
+OK   9a the log names the version, data and approval time that ran: ["Smoking","Approved and applied","Yes","m7b056eb2851932c1","d5b74b67e5d0b7e15","2026-12-16T00:00:00.000Z",100]
+OK   9b the unapproved column is logged as not applied and is unchanged: ["Sex","Not approved: column unchanged","No","m4df87a9113d7364c","d3c7ec3c4fd447263","",100]
+OK   9c the change log lists only the column that changed (90 cells changed)
+OK   9d the mapping dictionary shows every mapping with whether it was applied
+--- recipe versions ---
+OK   an edit makes a new revision and keeps the earlier one: rev 1 to 2
+OK   a save without a change makes no new revision
+OK   the kept earlier version brings back the exact earlier mapping
+OK   history keeps 20 entries, with full copies of the last few (6)
+OK   a recipe saved to a file and read back has the same mapping version
+--- harmonization cases ---
+OK   case, spaces and punctuation join the same category without needing a check: Yes,No
+OK   a close spelling is a suggestion that needs confirming (how: typo)
+OK   an unconfirmed suggestion blocks approval
+OK   short words a letter apart are not joined (Hip, Hit, Hop stay apart)
+OK   race: with no list, a nationality keeps its own name and is not put in a race: Nigerian,Mexican,Chinese
+OK   race (race-1997 list): a nationality is never turned into a race; it waits with the reason: Nigerian:Not sorted yet/origin Mexican:Not sorted yet/origin Chinese:Not sorted yet/origin Kenyan:Not sorted yet/origin Irish:Not sorted yet/origin
+OK   race (race-2024 list): a nationality is never turned into a race; it waits with the reason: Nigerian:Not sorted yet/origin Mexican:Not sorted yet/origin Chinese:Not sorted yet/origin Kenyan:Not sorted yet/origin Irish:Not sorted yet/origin
+OK   number codes are never guessed: Whole numbers with 3 different values. They could be codes for categories (read as words) or counts and scores (read as numbers). TAL leaves the column unchanged until you choose.
+  multi Not sorted yet(10) American Indian or Alaska Native(0) Asian(10) Black or African American(10) Native Hawaiian or Other Pacific Islander(0) White(20) More than one race(10) Other(0)
+OK   several answers per cell: a cell with an unknown part is not quietly counted
+OK   number codes are written as numbers, with blanks for missing, and no names mixed in: [0,1,2,null]
+OK   two categories with one code cannot be approved
+OK   letters and numbers mixed in one code column cannot be approved
+OK   an unsorted entry blocks approval until a decision is made
+OK   leaving it blank needs a written reason
+OK   with a reason, the rows are left blank and the raw text never reaches the result
+OK   or the raw text goes to a separate column, never into the result column
+OK   missing kinds stay apart and none becomes "No": blank,declined,na,notrec,unknown
+OK   after Former is merged into Never, "quit 2010" follows it as a suggestion to confirm (how: rule)
+--- exports ---
+OK   export "Validation report" is made and has rows (5)
+OK   export "Code book" is made and has rows (5)
+OK   export "Change log" is made and has rows (9)
+OK   export "Mapping dictionary" is made and has rows (9)
+OK   export "Missingness report" is made and has rows (1)
+OK   export "Data dictionary" is made and has rows (1)
+OK   export "Transformation log" is made and has rows (1)
+OK   export "Reproducibility" is made and has rows (9)
+OK   reproducibility names the engine version
+OK   the recipe file keeps the approval record
+--- pipeline = standalone ---
+OK   the pipeline step writes the same table as the tool on its own
+OK   and the same transformation log
+OK   a saved pipeline on changed data leaves the column unchanged until approved again
+58 of 58 checks passed, 0 failed

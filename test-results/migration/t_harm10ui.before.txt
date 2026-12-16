@@ -1,0 +1,7 @@
+FAIL running the earlier settings changes nothing in the table
+FAIL the page says the earlier settings no longer run on their own
+FAIL Migration preview and Migration log sheets are shown
+OK   looking at the preview saves nothing in the settings
+FAIL each affected column is shown, none applied
+FAIL exception TypeError: Cannot read properties of null (reading 'dispatchEvent')
+0 of 5 checks passed, 5 failed

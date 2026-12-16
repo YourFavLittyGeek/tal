@@ -1,0 +1,38 @@
+labs lab | main,other? | lmrn:col llab:col lval:col lunit:col lrange:col ldate:col lqual:col plaus:bool=true cens:select="keep" fixdate:date="" dup:select="none" amrn:col adate:col before:num=90 after:num=90 pick:select="nearest" multi:select="first"
+merge combine | main,other | k1:col k2:col k1b:col k2b:col how:select="left" many:select="first"
+diff combine | main,other | keys:cols tol:num=0
+tvsplit combine | main,other | mrn:col start:col end:col ev:col mrn2:col xs:col xe:col keep:bool=true
+index cohort | main | mrn:col date:col what:col how:select="code" terms:textarea="I63\nI61\nI60" which:select="first" minN:num=1 within:num=365 from:date to:date
+exposure cohort | main,other | mrn:col anchor:col mrn2:col drug:col xs:col xe:col supply:col filter:textarea="apixaban\nrivaroxab by:select="class" look:num=90 grace:num=0 nostop:select="ongoing"
+tte cohort | main,other? | mrn:col start:col evd:col death:col last:col emrn:col edate:col admin:date maxd:num death2:select="censor" unit:select="days" group:col
+pdc cohort | main | mrn:col drug:col date:col sup:col by:select="class" days:num=365 shift:bool=true cut:num=0.8
+harmonize-v1 clean | main | cols:cols unk:select="cat" blanks:bool=true num9:bool=false unmatched:select="keep" fuzzy:select="normal" raceStd:select="1997" multi:select="more" split:bool=false smk:select="3" style:select="words" case:select="keep" minn:num=0 out:select="replace" custom:textarea="" map:list=[] kinds:obj=null tpl:obj=null col:text="" preset:text="" rules:text="" other:text="" name:text="" missing:bool=true
+harmonize clean | main | cols:cols fuzzy:select="normal" num9:bool=false out:select="replace" recipes:obj=null col:text="" preset:text="" rules:text="" other:text="" name:text="" custom:text="" missing:bool=true tpl:obj=null kinds:obj=null map:list=[] split:bool=false style:text="" raceStd:text="" multi:text="" smk:text="" unk:text="" blanks:bool=true unmatched:text="" case:text="" minn:num=0
+logic clean | main | id:col auto:bool=true rules:list=[] action:select="flag"
+dupes clean | main | mrn:col first:col last:col dob:col sex:col min:num=0.9
+medsnorm clean | main | col:col sig:col custom:textarea=""
+phenotype clinical | main | mrn:col name:text="Hypertension" crit:list=[] combine:select="any" idx:col before:num=365 after:num=0
+comorb clinical | main,other? | mrn:col code:col date:col pmrn:col pidx:col look:num=365 which:select="both"
+riskscores clinical | main | age:col sex:col chf:col htn:col dm:col stroke:col vasc:col renal:col liver:col bleed:col inr:col drugs:col alc:col
+scales clinical | main | scale:select="phq9" items:cols edu:col maxMiss:num=0 min:num=0 max:num=4 rev:text="" name:text=""
+textmine clinical | main | text:col find:multi=["cmb","css","ich"," custom:textarea="" snip:bool=true
+testchoose analysis | main? | goal:select="compare" out:col grp:col otype:select="auto" ng:select="2" normal:select="unsure"
+psm analysis | main | trt:col covs:cols ratio:select="1" cal:num=0.2 exact:col seed:num=2026
+sens analysis | main | out:col otype:select="bin" ocut:text="" exp:col ecut:text="" covs:cols vars:list=[]
+redcap setup | main | mode:select="data" form:text="baseline" lname:col llabel:col ltype:col lchoice:col
+statsexport setup | main | maxcat:num=12 base:text="analysis"
+deid setup | main,other? | mrn:col prefix:text="S" drop:cols shift:bool=false maxShift:num=30 scrub:cols
+search setup |  | concepts:list=[{"name":"cerebral a humans:bool=false english:bool=false from:num to:num design:select="none"
+numcheck writing |  | text:textarea=""
+refcheck writing |  | body:textarea="" refs:textarea=""
+Lab export 1221 MRN|Lab Name|Result Value|Reference Range|Units|Result Date
+MRI dates 40 MRN|MRI Date
+Cohort 36 MRN|Age|Sex|Index Date|Hypertension|Diabetes|Heart failure|Prior stroke|Vascular disease|Smoking status|Race|Education years|Anticoagulant|NIHSS admission|ICH at follow-up|mRS 90 days|Death Date|Last Follow-up
+Diagnoses 155 MRN|ICD-10 Code|Diagnosis Date
+Medications 95 MRN|Medication|Start Date|Stop Date
+Pharmacy fills 142 MRN|Drug|Fill Date|Days Supply
+MRI reports 30 MRN|Report Date|Report Text
+PHQ-9 survey 24 MRN|PHQ Q1|PHQ Q2|PHQ Q3|PHQ Q4|PHQ Q5|PHQ Q6|PHQ Q7|PHQ Q8|PHQ Q9|Education years
+Patient registry 27 MRN|First Name|Last Name|Birth Date|Sex|ZIP
+Cohort v1 12 MRN|Age|Sex|Outcome
+Cohort v2 12 MRN|Age|Sex|Outcome|Site

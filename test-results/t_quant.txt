@@ -1,0 +1,29 @@
+OK   tiny distinct (n=4) vs NumPy: TAL 1.75, 2.5, 3.25 | ref 1.75, 2.5, 3.25
+OK   tiny distinct vs statistics.quantiles inclusive
+OK   one value (n=1) vs NumPy: TAL 5, 5, 5 | ref 5, 5, 5
+OK   two values (n=2) vs NumPy: TAL 3, 5, 7 | ref 3, 5, 7
+OK   two values vs statistics.quantiles inclusive
+OK   constant column (n=50) vs NumPy: TAL 3.3, 3.3, 3.3 | ref 3.3, 3.3, 3.3
+OK   constant column vs statistics.quantiles inclusive
+OK   heavy repeats (over the old 1000 cap) (n=5005) vs NumPy: TAL 0, 0, 0 | ref 0, 0, 0
+OK   heavy repeats (over the old 1000 cap) vs statistics.quantiles inclusive
+OK   imbalanced counts (n=1001) vs NumPy: TAL 20, 20, 20 | ref 20, 20, 20
+OK   imbalanced counts vs statistics.quantiles inclusive
+OK   ties at the cut (n=100) vs NumPy: TAL 1.75, 2.5, 3.25 | ref 1.75, 2.5, 3.25
+OK   ties at the cut vs statistics.quantiles inclusive
+OK   negative and extreme (n=23) vs NumPy: TAL 0, 0, 2.25 | ref 0, 0, 2.25
+OK   negative and extreme vs statistics.quantiles inclusive
+OK   decimals (n=10) vs NumPy: TAL 0.1, 0.197, 0.2, 0.3 | ref 0.1, 0.197, 0.2, 0.3
+OK   thirds (n=119) vs NumPy: TAL 14, 27 | ref 14, 27
+OK   deciles (n=361) vs NumPy: TAL 9, 18, 25.5, 36, 43.5, 54, 63, 72, 79.5 | ref 9, 18, 25.5, 36, 43.5, 54, 63, 72, 79.5
+OK   ends (n=10) vs NumPy: TAL 2, 11 | ref 2, 11
+OK   20000 skewed values (n=20000) vs NumPy: TAL 1.4, 1.6, 2.7, 4.6, 5.3, 10.2 | ref 1.4, 1.6, 2.7, 4.6, 5.3, 10.2
+OK   a plain list gives the same median as value-count pairs (5005 rows)
+OK   missing and non-finite values are left out of the quantiles
+  quarters on mostly 1s: {"cuts":[1.25],"collapsed":2,"exact":[1,1,1.25]}
+OK   duplicate cuts and a cut at the lowest value are dropped and counted
+  median on a constant column: {"cuts":[],"collapsed":1,"exact":[4]}
+OK   a constant column gives no cut
+  ranges: Under 20(1) 20 and over(4)
+OK   a value equal to a cut goes to the upper range (lower-closed ranges): 20 and over
+25 of 25 checks passed, 0 failed

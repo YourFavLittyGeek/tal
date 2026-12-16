@@ -43,7 +43,7 @@ labcss=scope(css)
 # selectors that targeted root and contain variables: keep
 boot="(function(){var p='auto';try{p=localStorage.getItem('rt-theme')||'auto'}catch(e){}var h=document.documentElement.getAttribute('data-theme');var d=p==='auto'?(h==='light'||h==='dark'?h:(window.matchMedia&&!matchMedia('(prefers-color-scheme: dark)').matches?'light':'dark')):p;document.documentElement.setAttribute('data-rt-theme',d)})();"
 xlsx=open(D+'vendor/xlsx.full.min.js',encoding='utf-8').read().replace('�','\\ufffd')
-parts={'XLSX':xlsx,'READER':rd('reader.js'),'ENGINE':rd('engine.js'),'XLSXW':rd('xlsxw.js'),'SAMPLE':rd('sample.js'),'STATS':rd('stats.js'),'CORE':rd('core.js'),'REFDATA':rd('refdata.js'),'HARM':rd('harmon.js'),'TOOLSA':rd('tools-a.js'),'TOOLSB':rd('tools-b.js'),'SAMPLE2':rd('sample2.js'),'LABUI':rd('ui.js'),'APP':rd('app.js'),'THEMEBOOT':boot,'LABOBS':labobs}
+parts={'XLSX':xlsx,'READER':rd('reader.js'),'ENGINE':rd('engine.js'),'XLSXW':rd('xlsxw.js'),'SAMPLE':rd('sample.js'),'STATS':rd('stats.js'),'CORE':rd('core.js'),'REFDATA':rd('refdata.js'),'HARM':rd('harmon.js')+'\n'+rd('harmcore.js'),'TOOLSA':rd('tools-a.js'),'TOOLSB':rd('tools-b.js'),'SAMPLE2':rd('sample2.js'),'LABUI':rd('ui.js'),'APP':rd('app.js'),'THEMEBOOT':boot,'LABOBS':labobs}
 import json, base64
 SGS_ORDER=['sgs.js','util/sha256.js','stats/dist.js','stats/describe.js','stats/lm.js','stats/km.js','spec/schema.js','data/adapter.js','results/registry.js','results/store.js']
 sgs='\n'.join(rd('sgs/src/'+f) for f in SGS_ORDER)

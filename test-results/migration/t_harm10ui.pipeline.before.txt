@@ -1,0 +1,7 @@
+FAIL all 3 steps load (earlier versions dropped the Free-text recoder and earlier harmonizer steps): 1
+FAIL they load as harmonizer steps, with their settings and their earlier tool name kept
+FAIL running the old pipeline changes nothing: CHANGED
+FAIL every old step shows a migration preview
+FAIL saving the pipeline again keeps every earlier setting
+OK   a new harmonizer step without approval changes nothing and has no migration
+1 of 6 checks passed, 5 failed

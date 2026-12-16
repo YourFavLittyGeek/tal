@@ -1,0 +1,15 @@
+start labs:3jh,merge:4e4,comorb:qjr chips 6 chip text Lab export | + MRI dates
+draggable attr left 0
+ghost true line shown true line top 325px
+after move merge:4e4,comorb:qjr,labs:3jh ghost gone true line gone true
+tiny move keeps order merge:4e4,comorb:qjr,labs:3jh
+outside cancels merge:4e4,comorb:qjr,labs:3jh
+escape cancels merge:4e4,comorb:qjr,labs:3jh
+sidebar add merge -> merge:gcb,merge:4e4,comorb:qjr,labs:3jh
+labs from sidebar merge:gcb,merge:4e4,comorb:qjr,labs:3jh,labs:z6q
+touch grip move merge:4e4,merge:gcb,comorb:qjr,labs:3jh,labs:z6q
+touch hold move merge:gcb,merge:4e4,comorb:qjr,labs:3jh,labs:z6q
+touch scroll no drag merge:gcb,merge:4e4,comorb:qjr,labs:3jh,labs:z6q ghost false
+arrow down merge:gcb,merge:4e4,comorb:qjr,labs:3jh,labs:z6q -> merge:4e4,merge:gcb,comorb:qjr,labs:3jh,labs:z6q
+run errors [ 'Choose the column for "Diagnoses: ICD-10 code".' ]
+errors 0 []

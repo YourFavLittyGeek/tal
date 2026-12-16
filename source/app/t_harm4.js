@@ -29,7 +29,7 @@ setTimeout(async () => {
     click($('#rt-res [data-hmovecancel]')); ok($('#rt-res .rt-hmove').hidden && !$('#rt-res .rt-hchip[aria-pressed=true]'), 'cancel clears');
     // option: 999 as missing
     const f = $('#rt-toolform'); const n9 = f.querySelector('[name="num9"],[data-p="num9"]') || [...f.querySelectorAll('input[type=checkbox]')].find((x) => /999|code/i.test(x.closest('label') ? x.closest('label').textContent : ''));
-    if (n9) { n9.checked = true; change(n9); click($('[data-act="runtool"]')); console.log('  with 999 option', cur().groups.map((g) => g.name + '(' + g.n + ')').join(' ')); ok(cur().groups.find((g) => g.missing).values.some((v) => v[0] === '999'), '999 goes to Missing with the option on'); } else ok(false, 'num9 option not found in form');
+    if (n9) { n9.checked = true; change(n9); click($('[data-act="runtool"]')); console.log('  with 999 option', cur().groups.map((g) => g.name + '(' + g.n + ')').join(' ')); ok(cur().groups.some((g) => g.missing && g.mtype === 'notrec' && g.values.some((v) => v[0] === '999')), '999 goes to Not recorded (missing) with the option on'); } else ok(false, 'num9 option not found in form');
     // next column + filter + show all
     click($('#rt-res [data-hnav="1"]')); ok(cur().col === 'City', 'next column is City');
     ok($$('#rt-res .rt-hgrp').length === cur().groups.length, 'all groups drawn: ' + cur().groups.length);
@@ -38,7 +38,9 @@ setTimeout(async () => {
     // Drug: typo, mark as checked
     click($('#rt-res [data-hnav="1"]')); ok(cur().col === 'Drug' && cur().unsure > 0, 'Drug has a ? match: ' + cur().groups.map((g) => g.name + ':' + g.values.map((v) => v[0] + '/' + v[2]).join(',')).join(' '));
     click($('#rt-res [data-hok]')); ok(cur().unsure === 0 && !$('#rt-res .rt-hwarn'), 'mark all as checked');
-    ok(JSON.stringify(count('Drug')) === '{"Aspirin":220}', 'drug output ' + JSON.stringify(count('Drug')));
+    ok(count('Drug').asprin === 55, 'nothing written before approval');
+    click($('#rt-res .rt-hsteps [data-hstep="3"]')); click($('#rt-res [data-happrove]'));
+    ok(JSON.stringify(count('Drug')) === '{"Aspirin":220}', 'drug output after approval ' + JSON.stringify(count('Drug')));
     // add-column output
     const outSel = f.querySelector('[name="out"],[data-p="out"]') || [...f.querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === 'add'));
     if (outSel) { change(outSel, 'add'); click($('[data-act="runtool"]')); ok(out().table.cols.includes('Drug (harmonized)') && out().table.cols.includes('Drug'), 'add a new column keeps the original'); } else ok(false, 'out option not found');

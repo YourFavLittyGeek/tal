@@ -29,36 +29,36 @@ setTimeout(async () => {
     const G = (name) => cur().groups.find((x) => x.name === name);
     const rec = (col) => (S.toolState.harmonize.params.recipes || {})[col];
 
-    // 1. Missing kinds on Sex
-    ok(cur().col === 'Sex' && cur().groups.filter((g) => g.missing).length === 1, 'Sex starts with one Missing group: ' + gn(cur()));
-    const ms = $('#rt-res [data-hmsplit]'); ok(!!ms && !ms.checked, 'Categories step offers to keep missing kinds apart');
-    ms.checked = true; change(ms);
-    console.log('  sex split', gn(cur()));
-    ok(cur().missSplit && G('Unknown') && G('Declined') && G('Not recorded') && G('Blank'), 'missing split into Unknown, Declined, Not recorded, Blank');
-    ok(G('Declined').n === 16 && G('Blank').n === 8 && G('Not recorded').n === 16 && G('Unknown').n === 8, 'each kind has its rows');
+    // 1. Missing kinds on Sex: kept apart by default for a new column
+    const ap = () => { const si = Number($('#rt-res [data-hsel][aria-selected=true]').dataset.hsel); const st0 = Number(($('#rt-res .rt-hsteps [aria-selected=true]') || { dataset: { hstep: 1 } }).dataset.hstep); step(3); const okb = $('#rt-res [data-hok]'); if (okb) click(okb); const ab = $('#rt-res [data-happrove]'); const can = !!ab && !ab.disabled; if (can) click(ab); click($('#rt-res [data-hsel="' + si + '"]')); step(st0); return can; };
+    ok(cur().col === 'Sex' && G('Empty cell').n === 8 && G('Not recorded').n === 8 && G('N/A (not applicable or not available)').n === 8 && G('Unknown').n === 8 && G('Declined or refused').n === 16, 'Sex starts with the missing kinds apart: ' + gn(cur()));
+    const ms = $('#rt-res [data-hmsplit]'); ok(!!ms && ms.checked, 'Categories step shows the kinds kept apart, with a switch');
     step(2); change($('#rt-res [data-hout]'), 'code');
     ok($$('#rt-res [data-hmset]').length === 4, 'Codes step offers code sets for the kinds');
     click($$('#rt-res [data-hmset]')[0]);
-    ok(G('Unknown').ocode === '9' && G('Declined').ocode === '7' && G('Not recorded').ocode === '8' && G('Blank').ocode === '', 'Unknown 9, Declined 7, Not recorded 8, Blank stays blank');
+    ok(G('Unknown').ocode === '9' && G('Declined or refused').ocode === '7' && G('Not recorded').ocode === '8' && G('N/A (not applicable or not available)').ocode === '8' && G('Empty cell').ocode === '', 'Unknown 9, Declined 7, Not recorded and N/A 8, empty cells stay blank');
     // 1 and 0 with Male as 1
     const st = $('#rt-res [data-hcs="style"]'); ok(st && st.value === '10', 'two categories start on the 1 and 0 style');
     change($('#rt-res [data-hcs="one"]'), 'Male'); click($('#rt-res [data-hcsapply]'));
     ok(G('Male').ocode === '1' && G('Female').ocode === '0', 'Male = 1, Female = 0');
+    ok(count('Sex').Female === 8, 'nothing written before approval'); ok(ap(), 'Sex can be approved');
     const cs = count('Sex'); console.log('  sex codes', JSON.stringify(cs));
     ok(cs['1'] === 24 && cs['0'] === 24 && cs['9'] === 8 && cs['7'] === 16 && cs['8'] === 16 && cs['(blank)'] === 8, 'output has the kind codes and blank cells');
-    // move N/A from Not recorded to Unknown in the entries table
+    // move N/A to Unknown in the entries table
     step(1); click($('#rt-res [data-hview="entries"]'));
     ok($$('#rt-res .rt-hetab tbody tr').length > 0, 'All entries table shows');
     change($('#rt-res [data-hefilter]'), 'miss'); ok($$('#rt-res .rt-hetab tbody tr:not([hidden])').every((tr) => tr.dataset.ek === 'miss'), 'filter shows only missing entries');
     const sel = $$('#rt-res [data-hpickto]').find((x) => x.closest('tr').dataset.q === 'n/a');
     change(sel, String(cur().groups.findIndex((g) => g.name === 'Unknown')));
     ok(G('Unknown').values.some((v) => v[0] === 'N/A') && G('Unknown').n === 16 && G('Not recorded').n === 8, 'N/A moved to Unknown with its rows');
-    ok(count('Sex')['9'] === 16, 'output follows: N/A now coded 9');
+    ok(cur().state === 'edited' && count('Sex').Female === 8, 'the move makes the approval stale, so the column is left as written until approved again');
+    ap(); ok(count('Sex')['9'] === 16, 'after approval N/A is coded 9');
     // turning the split off keeps one code
     const ms2 = $('#rt-res [data-hmsplit]'); ms2.checked = false; change(ms2);
-    ok(!cur().missSplit && cur().groups.filter((g) => g.missing).length === 1 && cur().groups.find((g) => g.missing).ocode === '9', 'kinds merge back into one Missing group with one code');
-    ms2.checked = true; change($('#rt-res [data-hmsplit]')); ms2.checked = true; const ms3 = $('#rt-res [data-hmsplit]'); ms3.checked = true; change(ms3);
-    ok(cur().missSplit && G('Declined') && G('Declined').ocode === '9', 'split again: every kind starts with the old code until changed');
+    ok(!cur().missSplit && cur().groups.filter((g) => g.missing).length === 1 && cur().groups.find((g) => g.missing).ocode !== '', 'kinds merge back into one Missing group with one code');
+    const one = cur().groups.find((g) => g.missing).ocode;
+    const ms3 = $('#rt-res [data-hmsplit]'); ms3.checked = true; change(ms3);
+    ok(cur().missSplit && G('Declined or refused') && G('Declined or refused').ocode === one, 'split again: every kind starts with the old code until changed');
     // review shows the kinds; approve works
     step(3); ok($$('#rt-res .rt-hrev tr.miss').length >= 4, 'review lists each missing kind');
 
@@ -97,7 +97,9 @@ setTimeout(async () => {
     const gi1 = cur().groups.indexOf(real()[1]); change($(`#rt-res [data-hgcode="${gi1}"]`), 'X');
     ok(cur().dup.includes('X') && $$('#rt-res .rt-hcrow.dup').length === 2, 'two rows with the same code are marked');
     step(3); ok($('#rt-res [data-happrove]').disabled, 'Approve is blocked while two categories share a code');
-    step(2); change($(`#rt-res [data-hgcode="${gi1}"]`), 'Y'); step(3); ok(!$('#rt-res [data-happrove]').disabled, 'Approve is back once codes differ');
+    step(2); change($(`#rt-res [data-hgcode="${gi1}"]`), 'Y'); step(3);
+    ok(!cur().dup.length && !cur().validation.errors.some((e) => e.id === 'dupcode'), 'the shared-code error is gone once codes differ');
+    click($('#rt-res [data-hok]')); ok(!$('#rt-res [data-happrove]').disabled, 'Approve is back once codes differ and suggestions are confirmed: ' + cur().validation.errors.map((e) => e.id).join(','));
     // sort buttons
     step(2); click($('#rt-res [data-hsort="az"]')); const nm = real().map((g) => g.name); ok(nm.join() === [...nm].sort((a, b) => a.localeCompare(b)).join(), 'A to Z sort: ' + nm.join(','));
 
@@ -122,8 +124,10 @@ setTimeout(async () => {
     // 5. Multi with missing kinds
     tab('Race'); const rs = $('#rt-res [data-hmsplit]'); rs.checked = true; change(rs);
     console.log('  race', gn(cur()));
-    ok(cur().groups.some((g) => g.name === 'Declined' && g.n === 12) && cur().groups.some((g) => g.name === 'Blank' && g.n === 12) && cur().groups.some((g) => g.name === 'Unknown' && g.n === 12), 'several answers per cell: rows counted per missing kind');
+    ok(cur().groups.some((g) => g.name === 'Declined or refused' && g.n === 12) && cur().groups.some((g) => g.name === 'Empty cell' && g.n === 12) && cur().groups.some((g) => g.name === 'Unknown' && g.n === 12), 'several answers per cell: rows counted per missing kind');
     step(2); change($('#rt-res [data-hout]'), 'code'); click($$('#rt-res [data-hmset]')[1]);
+    change($('#rt-res [data-hcs="style"]'), 'num'); click($('#rt-res [data-hcsapply]'));
+    ok(ap(), 'Race approved after confirming: ' + cur().validation.errors.map((e) => e.msg).join(' '));
     const rc = count('Race'); console.log('  race codes', JSON.stringify(rc)); ok(rc['77'] === 12 && rc['99'] === 12 && rc['(blank)'] === 12, 'declined; refused cells become 77, unknown 99');
     // recipe file keeps the kinds and drops the kept earlier work
     const f = blk().file; const txt = Buffer.from(f.data).toString('utf8'); const js = JSON.parse(txt);

@@ -1,0 +1,46 @@
+OK   picker shows all columns: Smoking,Gender,Site,Statin,Diabetes,Age,ID
+OK   picker main list (numbers now included) Smoking,Gender,Site,Statin,Diabetes,Age
+OK   nothing changed before picking
+OK   groups block for 4 columns
+OK   tabs shown
+  smoking Never(28?) Former(41?) Current(39?) Empty cell(13) N/A (not applicable or not available)(13) Unknown(13) Declined or refused(13)
+  gender Female(60?) Male(60?) Other(0) Empty cell(20) Unknown(20)
+  site Rochester(45?) Pheonix(30?) Jacksonville(29?) AZ, Scottsdale(28?) 999(14) Mayo(14)
+  diabetes  codes null
+OK   smoking missing kinds kept apart: blanks, unknown, N/A, declined
+OK   diabetes (1/2) left unchanged with advice, not assumed to be categories
+OK   codes stay numbers until named
+OK   group name inputs exist
+OK   renamed "Never" to Never smoked
+OK   not approved yet, so the column is unchanged
+OK   approve is possible after confirming the suggestions
+OK   after approval the output uses the new name
+OK   move bar appears after tapping a chip
+OK   moved "Former" into Never smoked
+OK   undo moved it back
+OK   same name merges "Former" into Never smoked
+OK   move to a new group
+OK   moved "Never smoker" to Missing
+OK   split makes more groups
+OK   an edit clears the approval: edited
+OK   missing written as its name: never|Empty cell|Former|ex smoker|Formr smoker|Current|Declined or refused|Unknown|N/A (not applicable or not available)
+OK   missing select keeps value
+OK   start over clears smoking recipe
+OK   code inputs on diabetes tab after choosing to read it as words
+OK   codes named: {"Yes":54,"No":106}
+  gender auto Sex: Female, Male, Other Female(60?) Male(60?) Other(0) Empty cell(20) Unknown(20)
+OK   Gender sorted into the Sex list automatically
+  gender counts {"M":20,"F":20,"Male":20,"female":20,"FEMALE":20,"m":20,"Unknown":20,"":20}
+OK   gender ends in two groups
+OK   recipe kept in browser
+OK   kept recipe picker shows
+OK   recipe file offered in the card
+OK   change log sheet
+  site Rochester(59?) Arizona(58?) Jacksonville(29?) 999(14)
+OK   loaded recipe shown for Site, column unchanged until approved
+OK   loaded recipe applied to Site after approval
+OK   gender back to the suggestion, column back as written: {"M":20,"F":20,"Male":20,"female":20,"FEMALE":20,"m":20,"Unknown":20,"":20}
+OK   a kept recipe is loaded without its old approval
+OK   kept recipe reused (Female, Male): {"Male":60,"Female":60,"":40}
+errors 0 []
+fails 0

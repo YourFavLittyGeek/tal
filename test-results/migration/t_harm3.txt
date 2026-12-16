@@ -1,0 +1,13 @@
+OK   template has a harmonize step
+OK   step shows the groups editor
+  columns Sex, Diabetes, Heart failure, Smoking status, Race
+OK   rename "Female" saved on the step
+OK   step output re-ran
+OK   undo on step restores the exact earlier recipes
+OK   redo on step brings the rename back
+OK   new step shows column picker
+OK   picking columns on a step works: Smoking status,Race
+OK   pipeline json is valid and holds the harmonize step with its columns: Smoking status,Race
+OK   pipeline json holds no row IDs from the table
+errors 0 []
+fails 0

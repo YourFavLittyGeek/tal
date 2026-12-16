@@ -1,0 +1,13 @@
+option there true
+status Done in 5 ms.
+log No columns chosen yet, so nothing was changed.
+/home/user/app/t_harm.js:27
+  const prof = out.extras.find((e) => e.name === 'Column profile').table; prof.rows.forEach((r) => log('  ', r[0], '|', r[1], '|', r[7], '->', r[8], '| no match', r[9]));
+                                                                  ^
+
+TypeError: Cannot read properties of undefined (reading 'table')
+    at Timeout._onTimeout (/home/user/app/t_harm.js:27:67)
+    at listOnTimeout (node:internal/timers:585:17)
+    at process.processTimers (node:internal/timers:521:7)
+
+Node.js v22.23.5

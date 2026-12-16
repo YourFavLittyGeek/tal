@@ -1,0 +1,51 @@
+theme dark nav items 30 groups 9
+view data tables 11 cards 11 preview rows 201
+ok   labs        Done in 46 ms. | rep 2 rows 34
+ok   merge       Done in 1 ms. | rep 1 rows 37
+ok   diff        Done in 1 ms. | rep 3 rows 5
+ok   tvsplit     Done in 2 ms. | rep 2 rows 45
+ok   index       Done in 1 ms. | rep 1 rows 13
+ok   exposure    Done in 2 ms. | rep 1 rows 37
+ok   tte         Done in 2 ms. | rep 3 rows 37
+ok   pdc         Done in 3 ms. | rep 2 rows 21
+ok   harmonize-v1Done in 40 ms. | rep 5 rows 151
+ok   harmonize   Done in 4 ms. | rep 1 rows 37
+ok   logic       Done in 2 ms. | rep 2 rows 37
+ok   dupes       Done in 1 ms. | rep 2 rows 4
+ok   medsnorm    Done in 3 ms. | rep 3 rows 96
+ok   phenotype   Done in 2 ms. | rep 2 rows 37
+ok   comorb      Done in 3 ms. | rep 3 rows 37
+ok   riskscores  Done in 1 ms. | rep 2 rows 37
+ok   scales      Done in 1 ms. | rep 2 rows 25
+ok   textmine    Done in 5 ms. | rep 2 rows 31
+ok   testchoose  Done in 0 ms. | rep 1 rows 2
+ok   psm         Done in 19 ms. | rep 4 rows 27
+ok   sens        Done in 3 ms. | rep 2 rows 5
+ok   redcap      Done in 2 ms. | rep 3 rows 20
+ok   statsexport Done in 2 ms. | rep 3 rows 37
+ok   deid        Done in 2 ms. | rep 2 rows 31
+ok   search      Done in 1 ms. | rep 4 rows 4
+ok   numcheck    Done in 2 ms. | rep 2 rows 8
+ok   refcheck    Done in 2 ms. | rep 2 rows 11
+template 0 33x30 | 33x47 | 33x49 | 33x49
+template 1 36x18 | 36x26 | 36x30 | 36x31
+template 2 30x18 | 30x18
+template 3 36x18 | 26x21 | 4x8
+picker open true opts 22
+steps after insert harmonize,dupes,psm,sens
+after move harmonize,psm,dupes,sens
+off true
+run 36,26,skip,4
+peek table rows 37
+json roundtrip steps 4 settings only
+panel form fields 4
+theme now light
+lab visible true main hidden true lab steps 4
+figures nav 1 SGS true 0.1.0-phase1 parts all
+figdata page shown rows in column table 7 error box false
+registerView true tables seen 11
+text measure {"width":49.951171875,"ascent":9.052734375,"descent":2.119140625,"lineHeight":11
+home tiles 33 without icon 0 groups 9 privacy text     // number codes: never guessed, each code stays its own group until the user names it // ) ? Number(g.name) : g.name); // a number code left unnamed stays a number // / an edit never carries an approval forward: the old record stays only so the engine can report "changed  title TAL brand TAL
+home tile clicks 28 wrong 0
+errors 0 []
+tool fails 0

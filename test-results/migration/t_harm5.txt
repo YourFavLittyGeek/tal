@@ -1,0 +1,30 @@
+OK   starts on step 1, Categories
+  sex Sex: Female, Male, Other Female(27) Male(18) Other(0) Empty cell(9) Unknown(9)
+OK   Sex sorted into Female and Male
+OK   no code boxes on step 1
+OK   step 2 shows output choice, names by default
+  schemes 1 = Female, 0 = Male | 0 = Female, 1 = Male | 1 = Female, 2 = Male | Letters: F, M
+OK   offers 1/0 both ways and F/M
+OK   nothing written before approval
+OK   Sex can be approved
+  sex codes {"0":27,"1":18,"9":9,"(blank)":9}
+OK   Sex written as 1 = Male, 0 = Female, 9 = Unknown, empty cells stay blank
+OK   number codes are numbers, not text
+OK   code book lists 9 = Unknown (missing)
+OK   letters F/M next to the number 9 for Unknown is a blocking error (mixed types)
+OK   Sex written as F and M: {"M":18,"F":27,"(blank)":18}
+OK   any code can be typed
+OK   review shows the table and the approved state
+OK   Sex is approved; Race is next
+  race Race (1997 federal standard) American Indian or Alaska Native(7) Asian(7) Black or African American(14) Native Hawaiian or Other Pacific Islander(7) White(14) More than one race(0) Other(7) Declined or refused(7)
+OK   move up swaps two categories
+  race codes American Indian or Alaska Native=0, Asian=1, Black or African American=2, Native Hawaiian or Other Pacific Islander=3, Other=4, White=5
+OK   numbered 0 to n in the chosen order
+OK   Race keeps names and gets a code column: ID|Sex|Race|Race code
+OK   each name matches its code
+OK   order kept after running again
+OK   editing Race leaves Sex approved
+OK   recipe file keeps output and codes
+OK   loaded recipe gives the same output
+errors 0 []
+fails 0

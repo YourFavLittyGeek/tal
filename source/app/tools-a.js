@@ -331,6 +331,8 @@
 
   /* ================= Clean and recode ================= */
   const HM = root.RTHarm || require('./harmon.js');
+  const Core = root.RTHarmCore || require('./harmcore.js');
+  RT.HARM_CORE = Core;
   RT.HARM = HM;
   const HOW = { template: 'Your template', rest: 'Not in template', rule: 'Built-in rule', typo: 'Typo fixed', spelling: 'Same words', multi: 'Several groups', notstated: 'Not stated', blank: 'Made blank', yours: 'Your mapping', unmatched: 'No match', check: 'Check this', rare: 'Rare value', same: 'Kept' };
   RT.HARM_HOW = HOW;
@@ -439,16 +441,121 @@
   });
   // the Free-text recoder is now part of the harmonizer; old saved pipelines and links still work
   RT.byId.recode = harmTool;
+  // Dec 16: settings saved before Dec 15 must not run around approval. The earlier engine is kept only to read, on a copy of the table,
+  // what it would have written (for the migration preview); its result is never returned. Every call by its old names
+  // ("harmonize-v1", "recode") goes through the approval-controlled harmonizer.
+  const legacyRun = harmTool.run;
+  harmTool.params.push({ key: 'recipes', type: 'obj', hide: true, def: null, label: 'recipes' }, { key: 'migration', type: 'obj', hide: true, def: null, label: 'migration' });
+  harmTool.run = (I, P, ctx) => RT.byId.harmonize.run(I, { ...P, legacyTool: P.legacyTool || true }, ctx);
   RT.RECODE_PRESETS = HM.KINDS;
   /* The harmonizer: one flow for every column, no column types (Dec 15 redesign).
      1 pick columns, 2 see the groups, 3 edit them, 4 name number codes, 5 optional name suggestions, 6 recipe, 7 output and log. */
-  const GHOW = { recipe: 'Your recipe', spelling: 'Same words', same: 'Same name', typo: 'Close spelling (check)', abbrev: 'Short form (check)', contains: 'Contains the name (check)', rule: 'Ready-made list', range: 'In this range', unsorted: 'Not sorted yet', blank: 'Missing', notstated: 'Not stated', misscode: 'Missing code', code: 'Number code' };
+  const GHOW = { recipe: 'Your recipe', spelling: 'Same words', same: 'Same name', typo: 'Close spelling (check)', abbrev: 'Short form (check)', contains: 'Contains the name (check)', rule: 'Ready-made list (check)', wordorder: 'Same words, other order (check)', ambiguous: 'Fits more than one category', origin: 'A nationality or place, not a race', censored: 'A limit such as <5 (check)', range: 'In this range', unsorted: 'Not sorted yet', blank: 'Missing', notstated: 'Not stated', misscode: 'Missing code', code: 'Number code' };
   RT.HARM_GHOW = GHOW;
   const LEG_DEF = Object.fromEntries(harmTool.params.map((p) => [p.key, p.def]));
   const legacy = (P) => !P.recipes && !!(P.col || P.preset || P.rules || P.custom || P.split || (P.tpl && Object.keys(P.tpl).length) || (P.kinds && Object.keys(P.kinds).length) || (Array.isArray(P.map) && P.map.length)
     || (P.style && P.style !== 'words') || (P.raceStd && P.raceStd !== '1997') || P.unk === 'blank' || (P.case && P.case !== 'keep') || +P.minn > 0 || (P.unmatched && P.unmatched !== 'keep'));
   const hid = (key, type, def) => ({ key, type, hide: true, def, label: key });
   const cellStr = (v) => (v == null ? null : RT.str(v));
+  // ---------- migration of settings saved before Dec 15 ----------
+  const MIG_COLS = ['Column', 'Migration status', 'Approval status', 'Mapping version', 'Data fingerprint', 'Earlier settings fingerprint', 'Flags for manual review', 'Migrated at', 'Approved at'];
+  const MISS_CAT = /^(unknown|unknown or not reported|not reported|not stated|not recorded|declined|refused|missing|prefer not to say|unknown or declined)$/i;
+  const NOT_LEG = ['recipes', 'migration', 'legacyTool'];
+  const migratePreview = (I, P) => {
+    const T0 = I.main; const t = RT.copy(T0);
+    const Q = { ...LEG_DEF }; for (const [k, v] of Object.entries(P)) if (v != null && v !== '') Q[k] = v;
+    for (const k of NOT_LEG) delete Q[k];
+    const settingsPrint = 's' + Core.hash(Core.stable(Q));
+    const tool = typeof P.legacyTool === 'string' && P.legacyTool ? P.legacyTool : (Q.col || Q.preset) && !(Q.cols && Q.cols.length) ? 'recode' : 'harmonize';
+    const from = tool === 'recode' ? 'Free-text recoder' : 'earlier harmonizer';
+    // what the earlier engine would write, read on a copy and never returned
+    let L = null, lerr = '';
+    try { L = legacyRun({ ...I, main: RT.copy(T0) }, { ...Q }); } catch (e) { lerr = e.message || String(e); }
+    const vm = L && Array.isArray(L.extras) ? L.extras.find((e) => e.name === 'Value map') : null;
+    const VC = vm ? vm.table.cols : []; const vi = (n) => VC.indexOf(n);
+    const vrows = vm ? vm.table.rows : [];
+    const cols = [];
+    for (const r of vrows) { const j = RT.ci(t, RT.str(r[vi('Column')])); if (j >= 0 && !cols.includes(t.cols[j])) cols.push(t.cols[j]); }
+    if (!vm) for (const c of [...(Array.isArray(Q.cols) ? Q.cols : []), Q.col].filter(Boolean)) { const j = RT.ci(t, c); if (j >= 0 && !cols.includes(t.cols[j])) cols.push(t.cols[j]); }
+    const okRows = !!(L && L.table && L.table.rows.length === T0.rows.length);
+    const added = okRows ? L.table.cols.filter((c) => RT.ci(T0, c) < 0) : [];
+    const key = (v) => (v == null ? '' : HM.clean(String(v)));
+    const recipes = {}, columns = [], prevRows = [];
+    for (const col of cols) {
+      const j = RT.ci(t, col); const cells = t.rows.map((r) => cellStr(r[j]));
+      const flags = [];
+      const mine = vrows.filter((r) => RT.lc(RT.str(r[vi('Column')])) === RT.lc(col));
+      // where the earlier engine wrote this column: in place, under its own new name, or next to it
+      let wcol = col;
+      if (Q.name && RT.lc(Q.col) === RT.lc(col)) { wcol = added.find((c) => RT.lc(c) === RT.lc(Q.name)) || null; flags.push(`The ${from} wrote this column into a new column named "${Q.name}". The new harmonizer writes in place of the column or as "${col} (harmonized)".`); }
+      else if (Q.out === 'add') { wcol = added.find((c) => RT.lc(c).startsWith(RT.lc(col)) && !/[:_]/.test(c.slice(col.length))) || null; flags.push(`The ${from} wrote the result as a new column next to "${col}". Choose "As a new column next to it" again if you want that.`); }
+      const wj = okRows && wcol ? RT.ci(L.table, wcol) : -1;
+      const wrote = new Map();
+      if (wj >= 0) T0.rows.forEach((r, i) => { const k = key(r[j]); if (k && !wrote.has(k)) { const v = L.table.rows[i][wj]; wrote.set(k, v == null ? '' : RT.str(v)); } });
+      if (!okRows) flags.push(lerr ? `The earlier settings could not be read (${lerr}), so the preview cannot show what they wrote.` : 'The earlier settings changed the number of rows, so the preview cannot line them up.');
+      // categories named by what the earlier engine wrote; only spellings you wrote yourself are kept as yours
+      const cats = [], byName = new Map(), toOf = new Map(), multiEx = [], blanked = [], missWords = new Set();
+      const tplMine = Q.tpl && typeof Q.tpl === 'object' && Object.keys(Q.tpl).some((k) => RT.lc(k) === RT.lc(col));
+      for (const r of mine) {
+        const raw = key(r[vi('Value as written')]); const to = String(r[vi('Becomes')] == null ? '' : r[vi('Becomes')]).trim(); const how = RT.str(r[vi('How')] || '');
+        if (!raw) continue;
+        if (how === HOW.multi) { multiEx.push(raw); continue; }
+        if (!to || to === '(blank)') { if (how !== HOW.notstated && how !== HOW.blank) blanked.push(raw); continue; }
+        if (how === HOW.notstated || MISS_CAT.test(to)) { if (wrote.get(raw)) missWords.add(wrote.get(raw)); continue; }
+        if (!byName.has(RT.lc(to))) { const c = { name: to, values: [], code: '' }; byName.set(RT.lc(to), c); cats.push(c); }
+        if (how === HOW.yours || (how === HOW.template && tplMine)) byName.get(RT.lc(to)).values.push(raw);
+        toOf.set(raw, to);
+      }
+      // earlier codes (such as 1 and 0) are carried over as codes, read from what the earlier engine actually wrote
+      let output = 'name';
+      if (Q.style && Q.style !== 'words') {
+        for (const c of cats) { const ws = new Set([...toOf].filter(([, to]) => to === c.name).map(([raw]) => wrote.get(raw)).filter((v) => v != null)); if (ws.size === 1) { const v = [...ws][0]; if (v !== '' && v !== c.name) c.code = v; } }
+        if (cats.some((c) => c.code)) { output = 'code'; const no = cats.filter((c) => !c.code).map((c) => c.name); if (no.length) flags.push(`The earlier settings wrote codes for some categories but none for ${no.join(', ')}. Choose their codes.`); }
+      }
+      if (+Q.minn > 0) flags.push(`The earlier settings put answers seen fewer than ${+Q.minn} times into "Other". The new harmonizer never merges answers by how often they occur: decide where they go.`);
+      if (Q.unmatched && Q.unmatched !== 'keep') flags.push(`The earlier settings made answers that matched nothing ${Q.unmatched === 'blank' ? 'blank' : `"${Q.other || 'Other'}"`}. The new harmonizer keeps them in "Not sorted yet" until you decide.`);
+      if (Q.split && /race|ethnic/i.test(col)) flags.push('The earlier settings added a yes/no (0/1) column for each race. In the new harmonizer you choose 0/1 columns in Codes; check how several races in one cell should count.');
+      if (Q.case && Q.case !== 'keep') flags.push(`The earlier settings changed letter case (${Q.case}). Category names are now written exactly as you name them.`);
+      if (blanked.length) flags.push(`The earlier settings made ${blanked.length} ${blanked.length === 1 ? 'answer' : 'answers'} blank that are not missing answers (for example "${blanked[0]}"). Decide whether they are missing or belong to a category.`);
+      if (multiEx.length) flags.push(`Cells with several answers (for example "${multiEx[0]}") were written as one category. Choose how several answers in one cell are read.`);
+      if (missWords.size) flags.push(`The earlier settings wrote missing answers as words (${[...missWords].slice(0, 3).map((x) => `"${x}"`).join(', ')}). The proposal leaves them blank until you choose how missing answers are written.`);
+      const recipe = HM.tidyRecipe({ src: 'mine', groups: cats.map((c) => ({ name: c.name, values: c.values, code: c.code })), output, missingOut: 'blank', origin: { from, tool, settings: settingsPrint, engine: 'harmonize-v1' } });
+      recipes[col] = recipe;
+      // the new proposal next to the earlier result, entry by entry
+      const res = HM.groupColumn(cells, { recipe, fuzzy: P.fuzzy, num9: !!P.num9, colName: col, parseDate: (s) => RT.date(s) });
+      const prop = new Map(); for (const g of res.groups || []) for (const v of g.values) prop.set(v[0], { g, how: v[2] });
+      const counts = new Map(); for (const c of cells) { const k = key(c); if (k) counts.set(k, (counts.get(k) || 0) + 1); }
+      let diff = 0, review = 0;
+      for (const [raw, n] of [...counts].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))) {
+        const pr = prop.get(raw); const lw = wj >= 0 ? (wrote.has(raw) ? wrote.get(raw) : '') : null;
+        let np = 'Not sorted yet', nv = null, why = '';
+        if (pr && !pr.g.unsorted) {
+          if (pr.g.missing) { nv = res.missingOut === 'name' ? pr.g.name : ''; np = `${pr.g.name} (missing, written ${nv === '' ? 'blank' : `"${nv}"`})`; }
+          else { const cd = Core.codeOf(pr.g); const useCode = res.output === 'code' && cd != null && cd !== ''; nv = useCode ? String(cd) : pr.g.name; np = useCode ? `${cd} = ${pr.g.name}` : pr.g.name; }
+          if (HM.CHECK_HOWS.has(pr.how) || pr.how === 'ambiguous' || pr.how === 'origin') why = `a suggestion to confirm (${String(GHOW[pr.how] || pr.how).replace(/ \(check\)$/, '').toLowerCase()})`;
+        } else why = pr && pr.how === 'origin' ? 'not sorted yet: a nationality or place, not a race' : pr && pr.how === 'ambiguous' ? 'not sorted yet: fits more than one category' : 'not sorted yet';
+        const same = lw != null && nv != null && nv === lw;
+        if (!same) { diff++; if (!why) why = 'differs from the earlier result'; }
+        if (why) review++;
+        prevRows.push([col, raw, n, lw == null ? '(could not be read)' : lw === '' ? '(blank)' : lw, np, same ? 'Yes' : 'No', why ? `Yes: ${why}` : 'No']);
+      }
+      columns.push({ col, flags, status: flags.length ? 'Needs manual review' : 'Migrated, waiting for approval', differ: diff, review, wroteTo: wcol || '' });
+    }
+    const record = { from, tool, settings: settingsPrint, engine: Core.ENGINE, status: 'migrated', columns: columns.map((c) => ({ col: c.col, status: c.status, flags: c.flags.slice() })) };
+    const migration = { from, tool, settingsPrint, recipes, columns, record };
+    const intro = `These settings were saved by the ${from} before Dec 15. They no longer run on their own, and nothing in this table was changed.`;
+    if (!cols.length) return { table: t, tableName: 'Unchanged', extras: [], migration, report: [RT.note(`${intro} They change no column of this table, so there is nothing to migrate.`)], log: [`Settings from the ${from}: they change no column of this table. Nothing was changed.`] };
+    const out = RT.byId.harmonize.run(I, { ...P, cols, recipes, migration: null, legacyTool: '', out: 'replace' });
+    const tl = (out.extras.find((e) => e.name === 'Transformation log') || { table: { rows: [] } }).table.rows;
+    const logRows = columns.map((c) => { const r = tl.find((x) => x[0] === c.col) || []; return [c.col, c.status, 'Waiting for approval', r[3] || '', r[4] || '', settingsPrint, c.flags.join(' | ') || 'None', 'Not yet: saved when you first edit or approve', '']; });
+    out.extras.unshift({ name: 'Migration preview', table: RT.table(['Column', 'Value as written', 'Rows', 'Earlier harmonizer wrote', 'New proposal', 'Same?', 'Needs review'], prevRows) },
+      { name: 'Migration log', table: RT.table(MIG_COLS, logRows) });
+    out.table = t; out.tableName = 'Unchanged'; out.migration = migration;
+    const nFlag = columns.filter((c) => c.flags.length).length;
+    out.report = [RT.note(`${intro} Each column below shows the new proposal; the "Migration preview" sheet puts it next to what the earlier settings wrote. Check and approve each column to apply it.${nFlag ? ` ${nFlag} ${nFlag === 1 ? 'column is' : 'columns are'} flagged for manual review (see "Migration log").` : ''}`), ...out.report];
+    out.log = [`Settings from the ${from} (fingerprint ${settingsPrint}) were not run. Nothing was changed; ${cols.length} ${cols.length === 1 ? 'column waits' : 'columns wait'} for approval.`, ...columns.flatMap((c) => c.flags.map((f) => `${c.col}: ${f}`)), ...out.log];
+    return out;
+  };
   RT.tool({
     id: 'harmonize', group: 'clean', name: 'Category harmonizer', icon: 'equal',
     desc: 'Turns any column into clean categories, then into the codes you choose: words, several answers per cell, numbers into ranges and dates into periods.',
@@ -457,16 +564,15 @@
       { key: 'fuzzy', label: 'Group close spellings and short forms', type: 'select', def: 'normal', options: [['normal', 'Yes (1 to 2 letters off)'], ['loose', 'Yes, more loosely'], ['off', 'No, same words only']] },
       { key: 'num9', label: 'Treat 99, 999, -999 and 9999 as missing', type: 'bool', def: false },
       { key: 'out', label: 'Write the result', type: 'select', def: 'replace', options: [['replace', 'In place of the column'], ['add', 'As a new column next to it']] },
-      hid('recipes', 'obj', null),
+      hid('recipes', 'obj', null), hid('migration', 'obj', null), hid('legacyTool', 'text', ''),
       // settings of the earlier harmonizer and the Free-text recoder, so their saved pipelines still run
       hid('col', 'text', ''), hid('preset', 'text', ''), hid('rules', 'text', ''), hid('other', 'text', ''), hid('name', 'text', ''), hid('custom', 'text', ''), hid('missing', 'bool', true),
       hid('tpl', 'obj', null), hid('kinds', 'obj', null), hid('map', 'list', []), hid('split', 'bool', false), hid('style', 'text', ''), hid('raceStd', 'text', ''), hid('multi', 'text', ''), hid('smk', 'text', ''),
       hid('unk', 'text', ''), hid('blanks', 'bool', true), hid('unmatched', 'text', ''), hid('case', 'text', ''), hid('minn', 'num', 0)],
     run(I, P) {
-      if (legacy(P)) {
-        const Q = { ...LEG_DEF }; for (const [k, v] of Object.entries(P)) if (v != null && v !== '') Q[k] = v;
-        const out = harmTool.run(I, Q); out.log = ['Ran with settings from the earlier harmonizer, saved in this step.', ...(out.log || [])]; return out;
-      }
+      if (!['normal', 'loose', 'off'].includes(P.fuzzy)) P = { ...P, fuzzy: 'normal' };
+      // settings saved by the earlier harmonizer or the Free-text recoder: never run, only previewed next to the new proposal
+      if (!P.recipes && (legacy(P) || P.legacyTool)) return migratePreview(I, P);
       const t = RT.copy(I.main);
       const recs = P.recipes && typeof P.recipes === 'object' ? P.recipes : {};
       const want = (P.cols && P.cols.length ? P.cols : Object.keys(recs)).map((c) => { const j = RT.ci(t, c); return j < 0 ? null : t.cols[j]; }).filter(Boolean);
@@ -477,64 +583,93 @@
         items.sort((a, b) => rank(a) - rank(b) || ((b.distinct - (b.groups || b.distinct)) - (a.distinct - (a.groups || a.distinct))));
         return { table: t, tableName: 'Unchanged', extras: [], report: [{ type: 'hpick', cols: items }], log: ['No columns chosen yet, so nothing was changed.'] };
       }
-      const blocks = [], logRows = [], addCols = [], recOut = [], bookRows = [], notes = []; const allCols = t.cols.slice();
-      let changed = 0, missRows = 0, checkN = 0, unsortedN = 0;
+      const blocks = [], logRows = [], mapRows = [], addCols = [], recOut = [], bookRows = [], notes = [], valRows = [], missRows0 = [], trRows = [], dictRows = []; const allCols = t.cols.slice();
+      let changed = 0, missRows = 0, checkN = 0, unsortedN = 0, applied = 0, waiting = 0, blocked = 0;
+      const gopt = { fuzzy: P.fuzzy, num9: !!P.num9 };
+      const STATE = { current: 'Approved and applied', none: 'Not approved: column unchanged', legacy: 'Approved in an earlier version: approve again', edited: 'Changed since approval: column unchanged', otherdata: 'Approved on other data: column unchanged', changed: 'Result changed since approval: column unchanged', invalid: 'Fails validation: column unchanged', failed: 'Integrity check failed: column unchanged', keep: 'Left as it is' };
+      const PILE = { block: 'Not written (blocks approval)', blank: 'Left blank', separate: 'Left blank, text kept in a separate column' };
       for (const col of cols) {
         const j = RT.ci(t, col); const cells = t.rows.map((r) => cellStr(r[j]));
         const recipe = recs[col] || recs[Object.keys(recs).find((k) => k.toLowerCase() === col.toLowerCase())] || null;
-        const res = HM.groupColumn(cells, { recipe, fuzzy: P.fuzzy, num9: !!P.num9, colName: col, parseDate: (s) => RT.date(s) });
+        const opt = { ...gopt, col, parseDate: (s) => RT.date(s) };
+        const res = HM.groupColumn(cells, { recipe, fuzzy: P.fuzzy, num9: !!P.num9, colName: col, parseDate: opt.parseDate });
+        if (res.kind === 'keep') {
+          blocks.push({ col, ...res, allCols, recipe, state: 'keep', why: res.typeAdvice ? res.typeAdvice.why : '' });
+          recOut.push({ column: col, recipe: HM.recipeFrom({ ...res, recipe }) });
+          trRows.push([col, STATE.keep, 'No', '', '', '', cells.length]); dictRows.push([col, col, 'Unchanged', '', res.typeAdvice ? res.typeAdvice.why : '']);
+          continue;
+        }
+        const run = Core.run(cells, recipe, { ...opt, res });
+        const tr = run.exec || Core.transform(cells, res);
         const G = res.groups; const out = res.output || 'name';
         const real = G.filter((g) => !g.missing && !g.unsorted && !g.multi);
-        const codeOf = (g) => (g.ocode !== '' ? HM.codeValue(g.ocode) : g.code ? HM.codeValue(g.values[0][0]) : null);
-        const MG = G.filter((g) => g.missing); const mg = MG[0] || null; const blankG = MG.find((g) => g.empty) || mg;
-        const gOf = new Map(res.rows.map((x) => [x.raw, G[x.gi]]));
-        const multiG = G.find((g) => g.multi) || (res.multiTarget ? G.find((g) => g.name === res.multiTarget) : null);
-        // which categories one cell belongs to
-        const cellCats = (s) => {
-          if (s == null || !HM.clean(s)) return { miss: true, g: blankG };
-          if (res.kind !== 'multi') { const g = gOf.get(HM.clean(s)); if (!g) return { keep: true }; if (g.unsorted) return { keep: true }; if (g.missing) return { miss: true, g }; return { cats: [g] }; }
-          const parts = HM.splitCell(s, res.seps); const set = []; let keep = false, miss = 0;
-          let firstMiss = null;
-          for (const p of parts) { const g = gOf.get(HM.clean(p)); if (!g || g.unsorted) keep = true; else if (g.missing) { miss++; if (!firstMiss) firstMiss = g; } else if (!set.includes(g)) set.push(g); }
-          if (keep) return { keep: true }; if (!set.length) return { miss: true, g: firstMiss || blankG };
-          set.sort((a, b) => G.indexOf(a) - G.indexOf(b)); return { cats: set };
-        };
-        const nameOut = (x, raw) => { if (x.keep) return raw; if (x.miss) { const m = x.g || mg; return res.missingOut === 'name' && m ? m.name : null; } if (x.cats.length === 1) return x.cats[0].name; return res.multiOut === 'list' || !multiG ? x.cats.map((g) => g.name).join('; ') : multiG.name; };
-        const codeOut = (x, raw) => { if (x.keep) return raw; if (x.miss) { const m = x.g || mg; return m && m.ocode !== '' ? HM.codeValue(m.ocode) : null; } const one = (g) => { const c = codeOf(g); return c == null ? g.name : c; }; if (x.cats.length === 1) return one(x.cats[0]); return res.multiOut === 'list' || !multiG ? x.cats.map((g) => String(one(g))).join('; ') : one(multiG); };
-        if (res.kind === 'keep') { blocks.push({ col, ...res, allCols, recipe }); recOut.push({ column: col, recipe: HM.recipeFrom({ ...res, recipe }) }); continue; }
-        const X = cells.map((s) => cellCats(s));
-        let vals = t.rows.map((r, i) => { const x = X[i]; if (x.keep || (x.miss && !(cells[i] != null && HM.clean(cells[i])) && res.missingOut !== 'name')) return r[j]; return nameOut(x, r[j]); });
-        let codeVals = null; const noCode = out !== 'name' && out !== 'dummies' ? real.filter((g) => codeOf(g) == null && g.n > 0).length + (multiG && multiG.multi && multiG.n && multiG.ocode === '' ? 1 : 0) : 0;
-        const seen = new Map(); const dup = []; if (out === 'code' || out === 'both') for (const g of G) { if (g.unsorted || (!g.n && !g.missing && (res.kind === 'words' || res.kind === 'multi'))) continue; const c = g.missing ? (g.ocode !== '' ? g.ocode : null) : codeOf(g); if (c == null) continue; const k = String(c); const was = seen.get(k); if (was && !(was.missing && g.missing) && !dup.includes(k)) dup.push(k); if (!was) seen.set(k, g); } // missing types may share a code
-        if (out === 'code' || out === 'both') codeVals = t.rows.map((r, i) => codeOut(X[i], r[j]));
-        if (out === 'code') { vals = codeVals; codeVals = null; }
-        vals.forEach((v, i) => { if (v !== t.rows[i][j]) changed++; });
-        if (P.out === 'add') addCols.push([`${col} (harmonized)`, j, vals]); else t.rows.forEach((r, i) => { r[j] = vals[i]; });
-        if (codeVals) addCols.push([`${col} code`, j + (P.out === 'add' ? 0.5 : 0), codeVals]);
-        if (out === 'dummies') {
-          const ref = res.ref && real.some((g) => g.name === res.ref) ? res.ref : null;
-          real.filter((g) => g.name !== ref && (g.n > 0 || res.kind !== 'words')).forEach((g, k) => { const nm = `${col}_${g.name.replace(/[^\w]+/g, '_').replace(/^_|_$/g, '')}`; addCols.push([nm, j + 0.5 + k * 1e-3, X.map((x) => (x.keep || x.miss ? null : x.cats.includes(g) ? 1 : 0))]); });
+        const codeOf = Core.codeOf;
+        // the recipe as it stands now, and the approval record it would get (only when it passes validation)
+        const proposed = HM.recipeFrom({ ...res, recipe });
+        const rec = run.ok ? null : Core.approvalRecord(cells, proposed, opt);
+        if (run.ok) {
+          applied++;
+          const vals = tr.main;
+          if (P.out === 'add') addCols.push([`${col} (harmonized)`, j, vals]); else t.rows.forEach((r, i) => { r[j] = vals[i]; });
+          vals.forEach((v, i) => { if (v !== cells[i] && !(v == null && cells[i] == null)) changed++; });
+          if (tr.extra) addCols.push([`${col} code`, j + (P.out === 'add' ? 0.5 : 0), tr.extra]);
+          tr.dummies.forEach(([name, v], k) => addCols.push([`${col}_${name.replace(/[^\w]+/g, '_').replace(/^_|_$/g, '')}`, j + 0.5 + k * 1e-3, v]));
+          if (tr.separate) addCols.push([`${col} not mapped`, j + 0.9, tr.separate]);
+          const typ = out === 'code' ? (tr.codes.some((v) => typeof v === 'number') ? 'Number codes' : 'Letter codes') : out === 'dummies' ? 'Unchanged (0/1 columns added)' : 'Category names';
+          dictRows.push([P.out === 'add' ? `${col} (harmonized)` : col, col, typ, (out === 'code' ? G.filter((g) => !g.unsorted).map((g) => { const c = g.missing ? (g.ocode !== '' ? g.ocode : '') : codeOf(g); return `${c == null ? '' : c} = ${g.name}${g.missing ? ' (missing)' : ''}`; }) : real.map((g) => g.name)).join('; '), `Mapping version ${run.version}`]);
+          if (tr.extra) dictRows.push([`${col} code`, col, tr.extra.some((v) => typeof v === 'number') ? 'Number codes' : 'Letter codes', G.filter((g) => !g.unsorted).map((g) => { const c = g.missing ? (g.ocode !== '' ? g.ocode : '') : codeOf(g); return `${c == null ? '' : c} = ${g.name}`; }).join('; '), '']);
+          tr.dummies.forEach(([name]) => dictRows.push([`${col}_${name.replace(/[^\w]+/g, '_').replace(/^_|_$/g, '')}`, col, '0/1', `1 = ${name}, 0 = another category, blank = missing or not sorted`, res.ref ? `Reference: ${res.ref}` : '']));
+          if (tr.separate) dictRows.push([`${col} not mapped`, col, 'Text as written', 'Entries that were not sorted into a category', res.pileWhy || '']);
+        } else {
+          if (run.validation.errors.length) blocked++; else waiting++;
+          dictRows.push([col, col, 'Unchanged', '', STATE[run.state] || run.state]);
         }
-        checkN += res.unsure; unsortedN += res.unsorted; for (const m of MG) missRows += m.n;
+        trRows.push([col, STATE[run.state] || run.state, run.ok ? 'Yes' : 'No', run.version, run.data, recipe && recipe.approval ? recipe.approval.at : '', cells.length]);
+        checkN += res.unsure; unsortedN += res.unsorted; for (const m of G.filter((g) => g.missing)) missRows += m.n;
+        for (const e of run.validation.errors) valRows.push([col, 'Blocking error', e.msg]);
+        for (const w of run.validation.warnings) valRows.push([col, 'Warning', w.msg]);
+        for (const p of run.validation.passed) valRows.push([col, 'Passed', p.msg]);
         const ex = (g) => (g.lo != null && res.kind === 'numbers' ? `lowest ${+g.lo.toFixed(4)}, highest ${+g.hi.toFixed(4)}` : g.values.slice(0, 6).map((v) => v[0]).join('; '));
         for (const g of G) if (!g.unsorted) bookRows.push([col, g.missing ? (g.ocode !== '' ? HM.codeValue(g.ocode) : '') : (() => { const c = codeOf(g); return c == null ? '' : c; })(), g.missing ? `${g.name} (missing)` : g.name, g.n, ex(g)]);
-        for (const g of G) for (const [raw, n, how] of g.values) logRows.push([col, raw, n, g.unsorted ? raw : g.missing ? (res.missingOut === 'name' ? g.name : '(blank)') : g.name, g.unsorted ? '' : g.missing ? (g.ocode !== '' ? g.ocode : '') : (() => { const c = codeOf(g); return c == null ? '' : c; })(), GHOW[how] || how]);
-        if (res.unsorted) notes.push(`${col}: ${res.unsortedEntries} ${res.unsortedEntries === 1 ? 'entry is' : 'entries are'} not sorted into a category yet, so ${res.unsortedEntries === 1 ? 'it stays' : 'they stay'} as written.`);
-        if (noCode) notes.push(`${col}: ${noCode} ${noCode === 1 ? 'category has' : 'categories have'} no code yet, so the name is written there.`);
-        if (dup.length) notes.push(`${col}: two categories share the code ${dup.join(', ')}.`);
+        for (const g of G) for (const [raw, n, how, note] of g.values) (run.ok ? logRows : mapRows).push([col, raw, n, g.unsorted ? PILE[res.pileRule] || PILE.block : g.missing ? (res.missingOut === 'name' ? g.name : '(blank)') : g.name, g.unsorted ? '' : g.missing ? (g.ocode !== '' ? g.ocode : '') : (() => { const c = codeOf(g); return c == null ? '' : c; })(), GHOW[how] || how, HM.CHECK_HOWS.has(how) ? 'Yes' : 'No', note || '']);
+        for (const g of G.filter((x) => x.missing)) for (const [raw, n] of g.values) missRows0.push([col, g.name, raw === '' ? '(empty cell)' : raw, n, cells.length ? RT.round((n / cells.length) * 100, 1) : 0, HM.missTypeWhy(raw)[1], res.missingOut === 'name' ? g.name : g.ocode !== '' ? g.ocode : '(blank)']);
+        if (run.ok) notes.push(`${col}: applied mapping version ${run.version}.`);
+        else notes.push(`${col}: ${STATE[run.state] || run.state}.${run.validation.errors.length ? ` ${run.validation.errors.length} blocking ${run.validation.errors.length === 1 ? 'error' : 'errors'}.` : ''}`);
+        const noCode = run.validation.errors.find((e) => e.id === 'nocode') ? 1 : 0; const dupE = run.validation.errors.find((e) => e.id === 'dupcode');
         const used = res.kind === 'words' || res.kind === 'multi' ? real.filter((g) => g.n > 0) : real; const schemes = HM.schemes(used, { ordered: res.ordered, counts: used.map((g) => g.n) });
-        blocks.push({ col, ...res, recipe, noCode, dup, schemes, allCols, libs: HM.LISTS.map((L) => [L.id, L.name]) });
-        recOut.push({ column: col, recipe: HM.recipeFrom({ ...res, recipe }) });
+        const preview = { rows: cells.length, sorted: tr.X.filter((x) => x.cats).length, missing: tr.X.filter((x) => x.miss).length, pile: tr.X.filter((x) => x.pile).length };
+        blocks.push({ col, ...res, recipe, noCode, dup: dupE ? dupE.codes || [] : [], schemes, allCols, libs: HM.LISTS.map((L) => [L.id, L.name]),
+          state: run.state, why: run.why, applied: run.ok, validation: run.validation, version: run.version, dataPrint: run.data, preview,
+          proposed, proposal: rec && rec.ok ? rec.approval : null, approvedAt: recipe && recipe.approval ? recipe.approval.at : '' });
+        recOut.push({ column: col, recipe: proposed });
       }
       addCols.sort((a, b) => b[1] - a[1]);
       for (const [name, j, vals] of addCols) { const at = Math.floor(j) + 1; t.cols.splice(at, 0, name); t.rows.forEach((r, i) => r.splice(at, 0, vals[i])); }
       const enc = new TextEncoder();
       const KW = { words: 'categories', multi: 'categories', numbers: 'ranges', dates: 'periods' };
-      return { table: t,
-        extras: [{ name: 'Code book', table: RT.table(['Column', 'Code', 'Category', 'Rows', 'Entries'], bookRows) }, { name: 'Change log', table: RT.table(['Column', 'Value as written', 'Rows', 'Becomes', 'Code', 'How'], logRows) }],
-        report: [RT.tiles([[changed, 'cells changed'], [unsortedN, 'not sorted'], [checkN, 'to check']]),
+      const meta = [['Engine', Core.ENGINE], ['Tool', 'TAL Category harmonizer'], ['Group close spellings', P.fuzzy || 'normal'], ['99, 999, -999, 9999 as missing', P.num9 ? 'Yes' : 'No'], ['Write the result', P.out === 'add' ? 'As a new column' : 'In place of the column'], ['Rows in the table', t.rows.length],
+        ['Quantile rule', 'Hyndman and Fan type 7 over every row, rounded to 10 decimals; a value equal to a limit goes into the higher range'], ['Where the data was processed', 'In this browser only']];
+      for (const b of blocks) meta.push([`Column "${b.col}"`, b.state === 'keep' ? 'Left as it is' : `mapping ${b.version}, data ${b.dataPrint}, ${STATE[b.state] || b.state}`]);
+      const RES = { table: t, tableName: applied ? 'Harmonized' : 'Unchanged',
+        extras: [{ name: 'Validation report', table: RT.table(['Column', 'Result', 'Check'], valRows) },
+          { name: 'Code book', table: RT.table(['Column', 'Code', 'Category', 'Rows', 'Entries'], bookRows) },
+          { name: 'Change log', table: RT.table(['Column', 'Value as written', 'Rows', 'Becomes', 'Code', 'How', 'Suggestion to confirm', 'Note'], logRows) },
+          { name: 'Mapping dictionary', table: RT.table(['Column', 'Status', 'Value as written', 'Rows', 'Would become', 'Code', 'How', 'Suggestion to confirm', 'Note'], [...logRows.map((r) => [r[0], 'Applied', ...r.slice(1)]), ...mapRows.map((r) => [r[0], 'Not applied (waiting for approval)', ...r.slice(1)])]) },
+          { name: 'Missingness report', table: RT.table(['Column', 'Missing kind', 'Value as written', 'Rows', '% of rows', 'Why this kind', 'Written as'], missRows0) },
+          { name: 'Data dictionary', table: RT.table(['Column', 'From', 'Type', 'Values', 'Note'], dictRows) },
+          { name: 'Transformation log', table: RT.table(['Column', 'Status', 'Applied', 'Mapping version', 'Data fingerprint', 'Approved at', 'Rows'], trRows) },
+          { name: 'Reproducibility', table: RT.table(['Item', 'Value'], meta) }],
+        report: [RT.tiles([[applied, 'columns applied'], [waiting, 'waiting for approval'], [blocked, 'with blocking errors'], [changed, 'cells changed'], [unsortedN, 'not sorted'], [checkN, 'to confirm']]),
           { type: 'groups', cols: blocks, file: { name: 'harmonizer-recipe.json', mime: 'application/json', data: enc.encode(HM.recipesToJson(recOut)) } }],
-        log: [...notes, ...blocks.map((b) => b.kind === 'keep' ? `${b.col}: left unchanged.` : `${b.col}: ${b.distinct} entries became ${b.groups.filter((g) => !g.missing && !g.unsorted && !g.multi).length} ${KW[b.kind] || 'categories'}${b.groups.some((g) => g.missing) ? ' and Missing' : ''}${b.approved ? ' (approved)' : ''}.`)] };
+        log: [...notes, ...blocks.map((b) => b.kind === 'keep' ? `${b.col}: left unchanged.` : `${b.col}: ${b.distinct} entries became ${b.groups.filter((g) => !g.missing && !g.unsorted && !g.multi).length} ${KW[b.kind] || 'categories'}${b.groups.some((g) => g.missing) ? ' and missing kinds' : ''}.`)] };
+      if (P.migration && typeof P.migration === 'object' && Array.isArray(P.migration.columns)) {
+        const M = P.migration;
+        const rows = M.columns.map((c) => { const r = trRows.find((x) => x[0] === c.col) || [];
+          return [c.col, M.status === 'migrated' ? (c.flags && c.flags.length ? 'Migrated, flagged for manual review' : 'Migrated') : String(M.status || ''), r[2] === 'Yes' ? 'Approved' : r.length ? `Waiting for approval (${r[1]})` : 'Not in this step', r[3] || '', r[4] || '', M.settings || '', (c.flags || []).join(' | ') || 'None', M.at || '', r[2] === 'Yes' ? r[5] || '' : '']; });
+        RES.extras.push({ name: 'Migration log', table: RT.table(MIG_COLS, rows) });
+        RES.log.push(`Migrated from the ${M.from || 'earlier harmonizer'} on ${M.at || 'an earlier date'}; earlier settings ${M.settings || ''}. Only approved columns are applied.`);
+      }
+      return RES;
     },
   });
   RT.tool({

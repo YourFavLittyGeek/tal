@@ -1,0 +1,29 @@
+-- A. approval gates execution
+OK   A1 the source table is not modified by a run
+FAIL A2 a column with no approval is left unchanged in the result
+FAIL A3 an old "approved: true" flag without an approval record does not execute
+FAIL A4 the engine has an approval controller
+-- B. quantiles
+FAIL B1 quarter cuts use every row: got [3,5], reference [5]
+FAIL B2 the range covers every row: got [1,100000]
+FAIL B3 the engine has a weighted quantile function
+-- C. coded output
+FAIL C1 a code column never mixes numbers and words: [1,"Never","Never",3,1,"Never"]
+FAIL C2 a category with no code is a blocking validation error
+FAIL C3 unsorted entries are never written as typed next to categories
+FAIL C4 unsorted entries block approval until a decision is made
+-- D. matching levels
+FAIL D1 a match that only reorders words is a suggestion, not "same words": ["current not","spelling","not current"]
+FAIL D2 a ready-made list match needs confirmation: ["present",1,"rule"]
+-- E. missing values
+FAIL E1 missing kinds are kept apart by default for a new column
+FAIL E2 empty, spaces only, N/A, not applicable, refused, not assessed and unknown stay apart: :7
+-- F. whole numbers
+FAIL F1 a few whole numbers are not assumed to be categories; TAL recommends and asks: words
+-- G. several answers
+FAIL G1 a cell with a known and an unknown part is counted and has an explicit policy: undefined
+-- H. race and ethnicity
+FAIL H1 nationality is never turned into a race: not sorted = 
+-- T. test files
+FAIL T1 no assertion that cannot fail: t_harm3.js, t_harm6.js
+1 of 19 checks passed, 18 failed

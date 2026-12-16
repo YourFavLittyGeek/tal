@@ -1,0 +1,53 @@
+OK   Sex starts with the missing kinds apart: Female(24) Male(24) Other(0) Empty cell(8 m) Not recorded(8 m) N/A (not applicable or not available)(8 m) Unknown(8 m) Declined or refused(16 m)
+OK   Categories step shows the kinds kept apart, with a switch
+OK   Codes step offers code sets for the kinds
+OK   Unknown 9, Declined 7, Not recorded and N/A 8, empty cells stay blank
+OK   two categories start on the 1 and 0 style
+OK   Male = 1, Female = 0
+OK   nothing written before approval
+OK   Sex can be approved
+  sex codes {"0":24,"1":24,"7":16,"8":16,"9":8,"(blank)":8}
+OK   output has the kind codes and blank cells
+OK   All entries table shows
+OK   filter shows only missing entries
+OK   N/A moved to Unknown with its rows
+OK   the move makes the approval stale, so the column is left as written until approved again
+OK   after approval N/A is coded 9
+OK   kinds merge back into one Missing group with one code
+OK   split again: every kind starts with the old code until changed
+OK   review lists each missing kind
+  smoking Never(24) Former(24) Current(24) Empty cell(12 m) Unknown(12 m)
+OK   Category table shows the categories
+OK   rename in the table
+OK   merge Past smoker into Never keeps every row
+OK   delete sends its entries back to be sorted: Not sorted yet(24) Never(48) Empty cell(12 m) Unknown(12 m)
+OK   missing rows have no Delete
+OK   undo brings them back: Never(24) Past smoker(24) Current(24) Empty cell(12 m) Unknown(12 m)
+OK   preview updates as you type the start
+OK   numbers from 1: Never=1 Past smoker=2 Current=3
+OK   first three letters: Never=Nev Past smoker=Pas Current=Cur
+OK   A, B, C in order
+OK   override one code by typing
+OK   two rows with the same code are marked
+OK   Approve is blocked while two categories share a code
+OK   the shared-code error is gone once codes differ
+OK   Approve is back once codes differ and suggestions are confirmed: 
+OK   A to Z sort: Current,Never,Past smoker
+OK   a banner keeps the earlier categories
+OK   Bring them back restores them: Current,Never,Past smoker
+OK   and the replaced ones can be brought back too
+OK   Dismiss removes the banner
+OK   changing Read as keeps the earlier work
+OK   brought back as words with the same categories
+OK   new ranges keep the earlier ranges
+OK   earlier ranges back: 18,40,65
+OK   Start over keeps the earlier work to bring back
+  race American Indian or Alaska Native(0) Asian(12) Black or African American(12) Native Hawaiian or Other Pacific Islander(0) White(24) More than one race(12) Other(0) Empty cell(12 m) Unknown(12 m) Declined or refused(12 m)
+OK   several answers per cell: rows counted per missing kind
+OK   Race approved after confirming: 
+  race codes {"0":12,"1":12,"2":24,"3":12,"77":12,"99":12,"(blank)":12}
+OK   declined; refused cells become 77, unknown 99
+OK   recipe file keeps the missing kinds and leaves out kept earlier work
+OK   loaded recipe gives the same missing kinds and codes
+errors 0 []
+fails 0

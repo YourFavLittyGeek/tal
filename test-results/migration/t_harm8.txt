@@ -1,0 +1,38 @@
+-- A. approval gates execution
+OK   A1 the source table is not modified by a run
+OK   A2 a column with no approval is left unchanged in the result
+OK   A3 an old "approved: true" flag without an approval record does not execute
+OK   A4 the engine has an approval controller
+OK   A5 a complete, valid mapping can be approved
+OK   A6 an approved mapping executes
+OK   A7 execution writes exactly what the approved mapping previewed
+OK   A8 an edit after approval stops execution (approval is stale)
+OK   A9 the engine reports the approval as stale after an edit
+OK   A10 an approval does not carry over to a different table with the same column name
+OK   A11 the engine reports other data
+OK   A12 the engine itself refuses to execute a stale approval (no output values)
+OK   A13 changing a grouping setting after approval stops execution
+-- B. quantiles
+OK   B1 quarter cuts use every row: got [5], reference [5]
+OK   B2 the range covers every row: got [1,150000]
+OK   B3 the engine has a weighted quantile function
+-- C. coded output
+OK   C1 a code column never mixes numbers and words: ["current smoker","never","Never","former","Current","never "]
+OK   C2 a category with no code is a blocking validation error
+OK   C3 unsorted entries are never written as typed next to categories
+OK   C4 unsorted entries block approval until a decision is made
+-- D. matching levels
+OK   D1 a match that only reorders words is a suggestion, not "same words": ["current not","wordorder","not current"]
+OK   D2 a ready-made list match needs confirmation: ["present",1,"rule"]
+-- E. missing values
+OK   E1 missing kinds are kept apart by default for a new column
+OK   E2 empty, spaces only, N/A, not applicable, refused, not assessed and unknown stay apart: blank:1 space:1 na:1 notappl:1 notassess:1 unknown:1 declined:1
+-- F. whole numbers
+OK   F1 a few whole numbers are not assumed to be categories; TAL recommends and asks: keep
+-- G. several answers
+OK   G1 a cell with a known and an unknown part is counted and has an explicit policy: 1
+-- H. race and ethnicity
+OK   H1 nationality is never turned into a race: not sorted = Chinese, Irish, Nigerian
+-- T. test files
+OK   T1 no assertion that cannot fail: none
+28 of 28 checks passed, 0 failed

@@ -1,0 +1,41 @@
+--- 1. no earlier setting runs without approval ---
+FAIL pipeline step "earlier harmonizer, chosen columns" (harmonize): table unchanged, input untouched
+FAIL the tool "harmonize" called on its own with "earlier harmonizer, chosen columns": table unchanged
+FAIL pipeline step "earlier harmonizer, your mapping" (harmonize): table unchanged, input untouched
+FAIL the tool "harmonize" called on its own with "earlier harmonizer, your mapping": table unchanged
+FAIL pipeline step "earlier harmonizer, quick replacements" (harmonize): table unchanged, input untouched
+FAIL the tool "harmonize" called on its own with "earlier harmonizer, quick replacements": table unchanged
+FAIL pipeline step "Free-text recoder step" (recode): table unchanged, input untouched
+FAIL the tool "recode" called on its own with "Free-text recoder step": table unchanged
+FAIL pipeline step "Free-text recoder, new column" (recode): table unchanged, input untouched
+FAIL the tool "recode" called on its own with "Free-text recoder, new column": table unchanged
+FAIL pipeline step "step saved as harmonize-v1" (harmonize-v1): table unchanged, input untouched
+FAIL the tool "harmonize-v1" called on its own with "step saved as harmonize-v1": table unchanged
+FAIL pipeline step "earlier harmonizer, rare values as Other" (harmonize): table unchanged, input untouched
+FAIL the tool "harmonize" called on its own with "earlier harmonizer, rare values as Other": table unchanged
+FAIL a sensitivity override that turns on an earlier setting does not run it
+OK   a sensitivity override of the recipes does not run anything
+--- 2. the migration preview ---
+FAIL every affected column is listed: none
+FAIL a preview compares what the earlier harmonizer wrote with the new proposal
+FAIL the migration log says each column waits for approval
+FAIL the log records the earlier settings fingerprint, mapping version and data fingerprint
+FAIL no migrated recipe arrives approved
+FAIL each migrated recipe records where it came from
+OK   the earlier result is never offered as a table to use
+FAIL an entry from your own earlier mapping is kept as yours (quit 2010 in Former)
+/home/user/app/t_harm10.js:54
+  ok(o.migration.columns.find((c) => c.col === 'Smoking').flags.some((f) => /blank/i.test(f)), 'an earlier "make unmatched values blank" is flagged for review: ' + J(o.migration.columns[0].flags)); }
+                 ^
+
+TypeError: Cannot read properties of undefined (reading 'columns')
+    at Object.<anonymous> (/home/user/app/t_harm10.js:54:18)
+    at Module._compile (node:internal/modules/cjs/loader:1781:14)
+    at Object..js (node:internal/modules/cjs/loader:1913:10)
+    at Module.load (node:internal/modules/cjs/loader:1505:32)
+    at Function._load (node:internal/modules/cjs/loader:1309:12)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:254:19)
+    at Function.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:171:5)
+    at node:internal/main/run_main_module:36:49
+
+Node.js v22.23.5

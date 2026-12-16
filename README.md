@@ -16,6 +16,9 @@ TAL is a browser-only toolkit for clinical research data: lab cleaning and ancho
 - `source/app/`: TAL source (vendored SheetJS 0.18.5 in `vendor/`, with its license).
 - `source/`: source of the older stand-alone lab cleaner.
 - `harmonizer-plan-v4.md`: harmonizer audit and plan.
+- `harmonizer-audit.md`, `harmonizer-report.md`: Dec 16 harmonizer audit, rebuild and results.
+- `legacy-migration-report.md`: Dec 16 migration of pipelines saved before Dec 15 to approval.
+- `test-results/`: outputs of the test runs (made-up data).
 - `sample-*-MADE-UP.*`: invented sample files to try the app.
 
 The working notes below were kept while building and describe each feature in detail.
@@ -141,3 +144,11 @@ Tests: source/app/t_harm5.js and t_harm6.js, made-up data only.
 - Codes step has a code style: numbers with a start and a step, 1 and 0 (you pick which is 1), letters (first letter, first letters, A B C in order) or your own. Any single code can still be typed over. Two categories with the same code block Approve.
 - Changing how a column is read, where categories come from, ranges, periods or Start over keeps your earlier categories with a "Bring them back" button.
 - Recipe files keep the missing kinds and code style; they leave out the kept earlier work. Recipe files still hold raw spellings: check that none identifies a person before sharing.
+
+## Dec 16: harmonizer correction and controlled rebuild
+
+Approval is now enforced inside the engine (`source/app/harmcore.js`): a column changes only when its exact mapping version was approved on this table and still passes validation. Any edit, another table or another column leaves it unchanged until approved again. Quantile ranges use exact type 7 quantiles (checked against NumPy). Full audit in `harmonizer-audit.md`, results and decisions in `harmonizer-report.md`, test outputs in `test-results/`. Made-up data only; recipe files hold raw spellings and earlier versions, so check them before sharing.
+
+## Dec 16: pipelines saved before Dec 15 now need approval
+
+Settings from the first harmonizer and the Free-text recoder no longer run on their own, by any route (harmonizer step, `harmonize-v1`, `recode`, sensitivity runner). They show a migration preview next to what they wrote before, and each column waits for its own approval. Old pipeline files now load all their steps, with every setting kept. The first edit saves a migration record with a copy of the original settings. Audit, design, flags and test results in `legacy-migration-report.md`; logs in `test-results/migration/`. Made-up data only.
