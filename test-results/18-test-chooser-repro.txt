@@ -1,0 +1,19 @@
+=== RESULTS
+binary01:
+   recommended: Mann-Whitney U test | Ran the Mann-Whitney U test | groups: Placebo n=30, Drug n=30
+binaryYesNo:
+   recommended: Chi-square test | Ran the Pearson's chi-square test | groups: Placebo n=30, Drug n=30
+caseCats:
+   recommended: Chi-square test | Ran the Pearson's chi-square test | groups: B n=20, A n=20
+pairedCat:
+   recommended: McNemar test | Ran the Wilcoxon signed-rank test | groups: Before (outcome column) n=30, After (second column) n=30
+textValues:
+   recommended: Mann-Whitney U test | Ran the Mann-Whitney U test | groups: A n=3, B n=3   (9 rows, 3 not numbers)
+unknownGroup:
+   recommended: Kruskal-Wallis test | Ran the Kruskal-Wallis test | groups: Drug n=10, Placebo n=10, Unknown n=10
+smallMW:
+   Mann-Whitney [1,2,3] vs [4,5,6,7]: p 0.0518 (exact two-sided p is 2/35 = 0.0571)
+sample:
+   recommended: Mann-Whitney U test | Ran the Mann-Whitney U test | groups: 1 n=14, 0 n=22
+caseCats summary:
+   B: Yes: 10 (50.0%); No: 10 (50.0%); yes: 0 (0.0%); NO: 0 (0.0%) | A: Yes: 0 (0.0%); No: 0 (0.0%); yes: 10 (50.0%); NO: 10 (50.0%)

@@ -1,0 +1,25 @@
+defaultTable:
+   cerebral amyloid angiopathy / Cerebral Amyloid Angiopathy / cerebral amyloid angiopathy | anticoagulants / Anticoagulants / anticoagulant agent | intracerebral hemorrhage / Cerebral Hemorrhage / brain hemorrhage
+reportShape:
+   [["type","title","text"],["type","title","text"],["type","title","text"],["type","text"]]
+match_CT:
+   CT -> Thrombectomy / thrombectomy
+match_AI:
+   AI -> Migraine Disorders / migraine
+match_hemorrhage:
+   hemorrhage -> Cerebral Hemorrhage / brain hemorrhage
+match_seizure:
+   seizure -> Seizures / seizure
+t2star:
+   T2*[tiab])"},{"type":"copy","title":"Embase , T2*:ti,ab,kw)"},{"type":"copy","title":"Scopus","text":"TITLE-ABS-KEY(\"susceptibility , T2*)"},{"type":"note","text":"The
+apostrophe:
+   'Alzheimer's disease':ti,ab,kw
+filters:
+   Scopus string: TITLE-ABS-KEY(migraine OR migraine*) AND LANGUAGE(english) AND PUBYEAR > 2014 AND PUBYEAR < 2025
+   Scopus has random/placebo: false
+yearsReversed:
+   (\"2024\"[dp] : \"2015\"[dp])
+shortSyn:
+   AD[tiab], AF[tiab]
+noNetwork:
+   fetch or XMLHttpRequest in the tool: false

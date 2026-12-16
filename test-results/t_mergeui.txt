@@ -1,0 +1,6 @@
+OK   one table loaded: second table shows "(choose a table)"
+OK   running without a second table asks for it
+OK   sample data: second table pre-chosen as before
+OK   result shows the new tiles
+OK   result offers the Who is missing where sheet
+t_mergeui: 5 passed, 0 failed; errors 0 []

@@ -1,0 +1,40 @@
+ok_nN:
+   (nothing flagged)
+      text: 45/120 (37.5%) and 45 of 120 (38%) had hypertension; 1,234/2,000 (61.7%) were women.
+bad_nN:
+   Problem: 45/120 is 37.5%, not 36%
+      text: 45/120 (36%) had diabetes.
+ok_ci:
+   (nothing flagged)
+      text: Anticoagulation was associated with ICH (HR 0.75, 95% CI 0.60-0.94; p = 0.01).
+bad_ci_outside:
+   Problem: estimate 2.5 is outside its CI 1.1 to 2.2
+      text: The adjusted OR was 2.5 (95% CI 1.1 to 2.2).
+bad_ci_p:
+   Problem: the CI excludes 1 but p = 0.08 (from the CI, p ≈ 0.004)
+      text: The OR was 1.8 (95% CI 1.2-2.7), p = 0.08.
+p_strict_mismatch:
+   (nothing flagged)
+      text: HR 0.75 (95% CI 0.60-0.94), p < 0.001.
+n_pct_with_N:
+   (nothing flagged)
+      text: Of all patients (N = 200), 45 (37.5%) had atrial fibrillation.
+pct_first:
+   (nothing flagged)
+      text: Atrial fibrillation was present in 37.5% (45/200).
+or_word:
+   Problem: estimate 75 is outside its CI 100 to 325
+      text: Patients took aspirin or clopidogrel 75 mg (range 100 to 325 mg in the other arm).
+over100:
+   Problem: 150% is over 100
+      text: Admissions rose by 150% over the decade.
+md:
+   (nothing flagged)
+      text: The mean difference was -2.1 (95% CI -1.5 to -0.4).
+consistency:
+   Check: "median nihss" is followed by different numbers: 8, 9
+      text: Median NIHSS was 8 at admission. In the results, median NIHSS was 9.
+maxNUsed:
+   maxN is computed and returned; uses of ".maxN" in the app: 2 mentions, all in checkNumbers itself
+speed:
+   250k characters in 38 ms (5779 items)

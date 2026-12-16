@@ -1,0 +1,29 @@
+=== RESULTS
+sample:
+   36 patients, 25 Hypertension = Yes, 69.4% share
+dateColGuess:
+   P1=No, P2=No, P3=No   (P1 has 2 readings 22 and 31 days before index; expected Yes)
+idColGuess:
+   P1=No, P2=No, P3=No   (expected P1=Yes)
+blankIndex:
+   P1=No, P2=No, P3=Yes (SBP>=140)   (same 2014 reading: P2 No, P3 with blank index Yes)
+noDateCol:
+   P1=Yes (code), P2=No, P3=No   (no date column: window not applied, no warning)
+sameDay:
+   P1=Yes (2 SBP>=140), P2=Yes (2 SBP>=140), P3=No   (P1 one reading entered twice; P2 two readings an hour apart)
+blankThreshold:
+   P1=Yes (SBP at least (blank)), P2=Yes (SBP at least (blank)), P3=No
+codeRange:
+   "I60-I69" -> [I60 I61 I62 I63 ...] hits I63.4: true; "I60-I69.9" -> [I60-I699] hits I63.4: false; "I63.0-I63.9" -> [I630 I631 I632 I633 ...] hits I63.4: true; "E11.0-E11.9" -> [E110 E111 E112 E113 ...] hits I63.4: false; "I10-I15" -> [I10 I11 I12 I13 ...] hits I63.4: false
+textNeg:
+   P1=Yes (text htn), P2=Yes (text htn), P3=Yes (text htn)   (all three notes say no hypertension)
+k2OneRule:
+   P1=No (code), P2=No, P3=No
+zeros:
+   00123=Yes (code), 123=Yes (code)
+blankBefore:
+   P1=No, P2=No, P3=No   (reading 31 days before, Days before left blank)
+badDates:
+   P1=Yes (SBP>=140), P2=Yes (SBP>=140), P3=No
+speed:
+   740 ms for 100k patients x 5 readings

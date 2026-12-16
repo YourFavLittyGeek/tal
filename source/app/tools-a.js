@@ -69,7 +69,8 @@
       } else extra = { anchorMode: 'fixed', fixedDate: fixed, fixedLabel: 'Fixed date', ...win };
       const res = labRun(t, P, extra);
       const T = E.tables(res, {});
-      const out = sheetOf(T, 'One row per patient');
+      // the wide sheet is "One row per anchor date" when every anchor date is kept (multi = each)
+      const out = sheetOf(T, 'One row per patient') || sheetOf(T, 'One row per anchor date');
       const miss = res.missing;
       return {
         table: out, extras: ['Matched values', 'Missing data', 'Coverage by lab', 'All rows cleaned'].map((n) => ({ name: n, table: sheetOf(T, n) })).filter((x) => x.table),
@@ -84,67 +85,204 @@
 
   /* ================= Combine and compare ================= */
   RT.tool({
-    id: 'merge', group: 'combine', name: 'Sheet merger', icon: 'merge',
+    id: 'merge', group: 'combine', name: 'Sheet merger', icon: 'merge', strictCols: true,
     desc: 'Joins two tables by patient ID (or any key columns) and reports who is missing from which table. Handles repeated keys and clashing column names.',
     inputs: [{ key: 'main', label: 'First table' }, { key: 'other', label: 'Second table' }],
     params: [{ key: 'k1', label: 'Key in the first table', type: 'col', guess: MRN, need: true }, { key: 'k2', label: 'Key in the second table', type: 'col', of: 'other', guess: MRN, need: true },
       { key: 'k1b', label: 'Second key in the first table (optional, e.g. date)', type: 'col' }, { key: 'k2b', label: 'Second key in the second table', type: 'col', of: 'other' },
       { key: 'how', label: 'Keep', type: 'select', def: 'left', options: [['left', 'All rows of the first table'], ['inner', 'Only patients in both'], ['outer', 'Everyone in either table']] },
-      { key: 'many', label: 'When the second table has several rows per key', type: 'select', def: 'first', options: [['first', 'Use the first row'], ['all', 'Keep all (rows repeat)'], ['count', 'Use the first row and add a count']] }],
+      { key: 'many', label: 'When the second table has several rows per key', type: 'select', def: 'first', options: [['first', 'Use the first row'], ['all', 'Keep all (rows repeat)'], ['count', 'Use the first row and add a count']] },
+      { key: 'mixdate', label: 'Second key: when one table has only a date and the other a date and time', type: 'select', def: 'flag', options: [['flag', 'Do not match them; flag as ambiguous'], ['day', 'Match them by calendar day']] }],
     run(I, P) {
-      const A = I.main, B = I.other, a1 = RT.ci(A, P.k1), b1 = RT.ci(B, P.k2), a2 = RT.ci(A, P.k1b), b2 = RT.ci(B, P.k2b);
-      const key = (r, i, j) => RT.mrn(r[i]) + (j >= 0 ? '|' + RT.str(r[j]).trim().toLowerCase() : '');
-      const bmap = RT.groupBy(B.rows, (r) => key(r, b1, b2));
-      const bCols = B.cols.map((c, j) => (j === b1 || j === b2 ? null : RT.uniq(c, A.cols)));
-      const cols = [...A.cols, ...bCols.filter((c) => c != null)]; if (P.many === 'count') cols.push(RT.uniq('Rows in second table', cols));
-      const pick = (r) => r ? B.cols.map((_, j) => (j === b1 || j === b2 ? undefined : r[j])).filter((_, j) => bCols[j] != null) : bCols.filter((c) => c != null).map(() => null);
-      const rows = []; const seenB = new Set(); let onlyA = 0, both = 0, multi = 0;
+      const A = I.main, B = I.other;
+      // Dec 2026 audit fixes (C1, H1-H4, M1-M3, L1-L3) and Selim's final ID and date rules (Dec 15): see tool-audits/02-sheet-merger-fixes-report.md
+      const colOf = (t, name, label, which) => { if (name == null || name === '') return -1; const j = RT.ci(t, name); if (j < 0) throw new Error(`Column "${name}" (${label}) is not in the ${which} table. Choose it again.`); return j; };
+      const a1 = colOf(A, P.k1, 'key', 'first'), b1 = colOf(B, P.k2, 'key', 'second'), a2 = colOf(A, P.k1b, 'second key', 'first'), b2 = colOf(B, P.k2b, 'second key', 'second');
+      if ((a2 >= 0) !== (b2 >= 0)) throw new Error('A second key was chosen for only one table. Choose it for both tables, or for neither.');
+      const policy = P.mixdate === 'day' ? 'day' : 'flag';
+      // IDs: trimmed only; leading zeros kept ("00123" is not "123"); letter case kept ("ab12" is not "AB12"); numbers never rounded; a trailing ".0" on an all-digit text ID is dropped
+      const idOf = (v) => {
+        if (v == null) return '';
+        if (typeof v === 'number') return isFinite(v) ? String(v) : '';
+        return RT.str(v).trim().replace(/^(\d+)\.0+$/, '$1');
+      };
+      // second key: when both columns hold dates, date-only values match by calendar day and date-and-time values to the minute;
+      // a date-only value against a date and time is ambiguous: flagged (default) or matched by calendar day if chosen. Otherwise compared as text ignoring case.
+      const dateCol = (t, j) => { let n = 0, d = 0; for (const r of t.rows) { const v = r[j]; if (RT.blank(v)) continue; if (++n > 500) break; if (typeof v !== 'number' && typeof v !== 'boolean' && RT.date(v) != null) d++; } return n > 0 && d / Math.min(n, 500) >= 0.8; };
+      const asDate = a2 >= 0 && dateCol(A, a2) && dateCol(B, b2);
+      const dt = (v) => { if (typeof v === 'number' || typeof v === 'boolean') return null; const ms = RT.date(v); if (ms == null) return null; const hasT = typeof v === 'object' && v && 'd' in v ? !!v.t : /\d{1,2}:\d{2}/.test(String(v)); return { day: Math.floor(ms / RT.DAY), min: Math.floor(ms / 60000), t: hasT }; };
+      const k2of = (v) => { if (RT.blank(v)) return null; if (asDate) { const d = dt(v); if (d) return { k: d.t ? 'T' + d.min : 'D' + d.day, day: d.day, t: d.t }; return { k: '\u0000' + RT.str(v).trim().toLowerCase() }; } return { k: RT.str(v).trim().toLowerCase() }; };
+      // a blank ID (or a blank second key) never matches anything
+      const keyOf = (r, i, j) => { const id = idOf(r[i]); if (!id) return null; if (j < 0) return { k: id, id }; const p = k2of(r[j]); return p ? { k: id + '|' + p.k, id, day: p.day, t: p.t } : null; };
+      const bmap = new Map(); const bNoKey = []; const bDay = new Map(); const bKeyOf = new Map();
+      for (const r of B.rows) { const kk = keyOf(r, b1, b2); if (!kk) { bNoKey.push(r); continue; } bKeyOf.set(r, kk.k); (bmap.get(kk.k) || bmap.set(kk.k, []).get(kk.k)).push(r);
+        if (kk.day != null) { const dk = kk.id + '|' + kk.day; const e = bDay.get(dk) || bDay.set(dk, { D: [], T: [] }).get(dk); e[kk.t ? 'T' : 'D'].push(r); } }
+      const cols = [...A.cols]; const bIdx = [];
+      B.cols.forEach((c, j) => { if (j === b1 || j === b2) return; bIdx.push(j); cols.push(RT.uniq(String(c), cols)); });
+      if (P.many === 'count') cols.push(RT.uniq('Rows in second table', cols));
+      const pick = (r) => bIdx.map((j) => (r ? r[j] : null));
+      const rows = []; const seenB = new Set(); const ambB = new Set(); const aCount = new Map(); const aFirst = new Map(); const aFound = new Set();
+      let both = 0, onlyA = 0, noKeyA = 0, ambA = 0, crossA = 0;
+      const multiKeys = new Set(); const ambRowsA = [];
       for (const r of A.rows) {
-        const k = key(r, a1, a2), list = bmap.get(k);
-        if (list) { seenB.add(k); both++; if (list.length > 1) multi++; }
-        else onlyA++;
+        const kk = keyOf(r, a1, a2);
+        let list = null, amb = false;
+        if (kk) {
+          aCount.set(kk.k, (aCount.get(kk.k) || 0) + 1); if (!aFirst.has(kk.k)) aFirst.set(kk.k, r);
+          const exact = bmap.get(kk.k) || [];
+          const e = kk.day != null ? bDay.get(kk.id + '|' + kk.day) : null; const other = e ? e[kk.t ? 'D' : 'T'] : [];
+          if (exact.length) list = policy === 'day' && other.length ? [...exact, ...other] : exact;
+          else if (other.length) { if (policy === 'day') { list = other; crossA++; } else { amb = true; other.forEach((b) => ambB.add(b)); } }
+        }
+        if (!kk) noKeyA++; else if (list) { list.forEach((b) => seenB.add(b)); aFound.add(kk.k); both++; if (list.length > 1) multiKeys.add(kk.k); } else if (amb) { ambA++; ambRowsA.push(r); } else onlyA++;
         if (!list && P.how === 'inner') continue;
         const use = !list ? [null] : P.many === 'all' ? list : [list[0]];
         for (const b of use) { const row = [...r, ...pick(b)]; if (P.many === 'count') row.push(list ? list.length : 0); rows.push(row); }
       }
-      const onlyB = [...bmap.keys()].filter((k) => !seenB.has(k));
-      if (P.how === 'outer') for (const k of onlyB) { const b = bmap.get(k)[0]; const row = A.cols.map((_, j) => (j === a1 ? b[b1] : j === a2 ? b[b2] : null)); row.push(...pick(b)); if (P.many === 'count') row.push(bmap.get(k).length); rows.push(row); }
-      const missT = RT.table(['Key', 'Found in'], [...A.rows.filter((r) => !bmap.has(key(r, a1, a2))).map((r) => [key(r, a1, a2), 'First table only']), ...onlyB.map((k) => [k, 'Second table only'])]);
+      const onlyB = [...bmap.keys()].filter((k) => !bmap.get(k).some((b) => seenB.has(b)));
+      const bRow = (b, n) => { const row = A.cols.map((_, j) => (j === a1 ? b[b1] : j === a2 ? b[b2] : null)); row.push(...pick(b)); if (P.many === 'count') row.push(n); return row; };
+      if (P.how === 'outer') {
+        for (const k of onlyB) { const list = bmap.get(k); for (const b of (P.many === 'all' ? list : [list[0]])) rows.push(bRow(b, list.length)); }
+        for (const b of bNoKey) rows.push(bRow(b, 1));
+      }
+      // who is missing where: one line per key, with the original values
+      const mCols = ['Key in first table', ...(a2 >= 0 ? ['Second key in first table'] : []), 'Key in second table', ...(b2 >= 0 ? ['Second key in second table'] : []), 'Found in', 'Rows'];
+      const mRows = [];
+      const AMB = 'Ambiguous: date only vs date and time, not matched';
+      const line = (ra, rb, found, n) => [ra ? ra[a1] : null, ...(a2 >= 0 ? [ra ? ra[a2] : null] : []), rb ? rb[b1] : null, ...(b2 >= 0 ? [rb ? rb[b2] : null] : []), found, n];
+      for (const [k, ra] of aFirst) if (!aFound.has(k) && !ambRowsA.includes(ra)) mRows.push(line(ra, null, 'First table only', aCount.get(k)));
+      for (const ra of ambRowsA) mRows.push(line(ra, null, 'First table: ' + AMB, 1));
+      for (const k of onlyB) { const list = bmap.get(k); const isAmb = list.some((b) => ambB.has(b)); mRows.push(line(null, list[0], isAmb ? 'Second table: ' + AMB : 'Second table only', list.length)); }
+      for (const r of A.rows) if (!keyOf(r, a1, a2)) mRows.push(line(r, null, a2 >= 0 ? 'First table, blank key: not matched' : 'First table, no ID: not matched', 1));
+      for (const b of bNoKey) mRows.push(line(null, b, b2 >= 0 ? 'Second table, blank key: not matched' : 'Second table, no ID: not matched', 1));
+      const missT = RT.table(mCols, mRows);
+      const repA = [...aCount.values()].filter((n) => n > 1).length;
+      const ids = aCount.size, found = aFound.size;
+      const pct = ids ? Math.round((found / ids) * 1000) / 10 : 0;
+      const dateRule = 'date-only values match by calendar day and date-and-time values match to the minute';
+      const notes = [];
+      if (I.main === I.other) notes.push('The first and second table are the same table. Check that this is what you want.');
+      if (noKeyA || bNoKey.length) notes.push(`${noKeyA} first-table rows and ${bNoKey.length} second-table rows have a blank ${a2 >= 0 ? 'key' : 'ID'}; they were not matched to anything (listed in "Who is missing where").`);
+      if (ambA) notes.push(`${ambA} first-table rows were not matched because one table had only a date and the other a date and time on that day (listed as ambiguous in "Who is missing where"). Choose "Match them by calendar day" to match them.`);
+      if (crossA) notes.push(`${crossA} first-table rows were matched by calendar day between a date-only value and a date and time, as chosen.`);
+      if (multiKeys.size && P.many === 'first') notes.push(`${multiKeys.size} keys had more than one row in the second table; the first row in file order was used. Sort the second table first, or change "When the second table has several rows" to keep all.`);
+      if (repA) notes.push(`${repA} keys appear on more than one row of the first table${P.many === 'all' && multiKeys.size ? '; with "Keep all", keys repeated in both tables give one row for every pair' : ''}.`);
+      if (a2 >= 0) notes.push(asDate ? `The second key was compared as a date: ${dateRule}; date only against date and time: ${policy === 'day' ? 'matched by calendar day (your choice)' : 'not matched, flagged as ambiguous'}.` : 'The second key was compared as text, ignoring letter case.');
       return { table: { cols, rows }, extras: [{ name: 'Who is missing where', table: missT }],
-        report: [RT.tiles([[both, 'rows matched'], [onlyA, 'first table only'], [onlyB.length, 'keys in second table only'], [multi, 'keys with several rows in the second table']]), multi && P.many === 'first' ? RT.note(`${multi} keys had more than one row in the second table; the first row was used. Change "When the second table has several rows" to keep all.`) : RT.note('')],
-        log: [`Joined on ${P.k1}${a2 >= 0 ? ' + ' + P.k1b : ''} = ${P.k2}${b2 >= 0 ? ' + ' + P.k2b : ''} (IDs compared after trimming and removing leading zeros).`, `Kept: ${P.how}.`] };
+        report: [RT.tiles([[both, 'first-table rows matched'], [onlyA, 'first-table rows not found'], [noKeyA, 'first-table rows with a blank key'], ...(asDate ? [[ambA, 'first-table rows ambiguous (date vs date and time)']] : []), [onlyB.length, 'keys only in the second table'], [multiKeys.size, 'keys with several rows in the second table']]), ...notes.map((n) => RT.note(n))],
+        log: [`Joined on ${P.k1}${a2 >= 0 ? ' + ' + P.k1b : ''} = ${P.k2}${b2 >= 0 ? ' + ' + P.k2b : ''}. IDs compared exactly after trimming spaces: leading zeros and letter case count, numbers are not rounded, a blank ID never matches.${a2 >= 0 ? (asDate ? ` Second key compared as a date: ${dateRule}; date only against date and time ${policy === 'day' ? 'matched by calendar day (chosen)' : 'not matched and flagged as ambiguous'}.` : ' Second key compared as text, ignoring letter case.') : ''}`,
+          `Kept: ${P.how}. ${found} of ${ids} first-table keys (${pct}%) were found in the second table.${P.many === 'first' && multiKeys.size ? ' Where the second table had several rows, the first row in file order was used.' : ''}`] };
     },
   });
   RT.tool({
-    id: 'diff', group: 'combine', name: 'Version diff', icon: 'diff',
+    id: 'diff', group: 'combine', name: 'Version diff', icon: 'diff', strictCols: true,
     desc: 'Compares two pulls of the same export and lists every added row, removed row and changed cell.',
     inputs: [{ key: 'main', label: 'New version' }, { key: 'other', label: 'Old version' }],
-    params: [{ key: 'keys', label: 'Columns that identify a row', type: 'cols', guess: MRN, help: 'For one row per patient, the MRN. For long data, add the date and lab or code.' }, { key: 'tol', label: 'Ignore number differences smaller than', type: 'num', def: 0 }],
+    params: [{ key: 'keys', label: 'Columns that identify a row', type: 'cols', guess: MRN, help: 'For one row per patient, the MRN. For long data, add the date and lab or code.' }, { key: 'tol', label: 'Ignore number differences smaller than', type: 'num', def: 0 },
+      { key: 'mixdate', label: 'Date keys: when one version has only a date and the other a date and time', type: 'select', def: 'flag', options: [['flag', 'Do not match them; flag as ambiguous'], ['day', 'Match them by calendar day']] }],
     run(I, P) {
-      const N = I.main, O = I.other, keys = P.keys.length ? P.keys : [N.cols[0]];
-      const kN = keys.map((k) => RT.ci(N, k)), kO = keys.map((k) => RT.ci(O, k));
-      if (kO.some((x) => x < 0)) throw new Error('The old version lacks one of the key columns.');
-      const key = (r, ix) => ix.map((i) => RT.lc(r[i])).join(' | ');
-      const mO = new Map(), mN = new Map(), dupN = [];
-      O.rows.forEach((r) => mO.set(key(r, kO), r)); N.rows.forEach((r) => { const k = key(r, kN); if (mN.has(k)) dupN.push(k); mN.set(k, r); });
-      const shared = N.cols.filter((c) => RT.ci(O, c) >= 0 && !keys.includes(c)); const out = []; const perCol = {}; let changedRows = 0;
-      for (const [k, r] of mN) {
-        const o = mO.get(k); if (!o) { out.push([k, 'Added', '', '', '']); continue; }
-        let ch = false;
-        for (const c of shared) {
-          const a = r[RT.ci(N, c)], b = o[RT.ci(O, c)]; const na = RT.num(a), nb = RT.num(b);
-          const same = na != null && nb != null ? Math.abs(na - nb) <= (+P.tol || 0) : RT.str(a).trim() === RT.str(b).trim();
-          if (!same) { ch = true; out.push([k, 'Changed', c, RT.str(b), RT.str(a)]); perCol[c] = (perCol[c] || 0) + 1; }
-        }
-        if (ch) changedRows++;
+      // Dec 2026 audit fixes D1-D14 with Selim's ID and date rules: see tool-audits/03-version-diff-fixes-report.md
+      const N = I.main, O = I.other;
+      const keys = (P.keys || []).filter((k) => k != null && k !== '');
+      if (!keys.length) throw new Error('Choose the columns that identify a row (for example the MRN).');
+      const colIn = (t, k, which) => { const j = RT.ci(t, k); if (j < 0) throw new Error(`Column "${k}" (key) is not in the ${which} version. Choose it again.`); return j; };
+      const kN = keys.map((k) => colIn(N, k, 'new')), kO = keys.map((k) => colIn(O, k, 'old'));
+      const tol = P.tol === '' || P.tol == null ? 0 : +P.tol;
+      if (!isFinite(tol) || tol < 0) throw new Error('"Ignore number differences smaller than" must be 0 or a positive number.');
+      const policy = P.mixdate === 'day' ? 'day' : 'flag';
+      const blank = (v) => RT.blank(v);
+      // IDs and other keys: trimmed only; leading zeros and letter case kept; numbers never rounded; a trailing ".0" on an all-digit text value is dropped
+      const idOf = (v) => (typeof v === 'number' ? (isFinite(v) ? String(v) : '') : RT.str(v).trim().replace(/^(\d+)\.0+$/, '$1'));
+      const sample = (t, j, f) => { let n = 0, d = 0; for (const r of t.rows) { const v = r[j]; if (blank(v)) continue; if (++n > 500) break; if (f(v)) d++; } return n > 0 && d / Math.min(n, 500) >= 0.8; };
+      const isDateVal = (v) => typeof v !== 'number' && typeof v !== 'boolean' && RT.date(v) != null;
+      const NUMTXT = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+      const isNumVal = (v) => (typeof v === 'number' ? isFinite(v) : typeof v === 'string' && NUMTXT.test(v.trim()) && !/^[+-]?0\d/.test(v.trim()));
+      const dt = (v) => { if (typeof v === 'number' || typeof v === 'boolean') return null; const ms = RT.date(v); if (ms == null) return null; const hasT = typeof v === 'object' && v && 'd' in v ? !!v.t : /\d{1,2}:\d{2}/.test(String(v)); return { day: Math.floor(ms / RT.DAY), min: Math.floor(ms / 60000), t: hasT }; };
+      const keyDate = kN.map((j, i) => sample(N, j, isDateVal) && sample(O, kO[i], isDateVal));
+      // a key is a list of parts; JSON keeps "p | q" + "r" apart from "p" + "q | r"
+      const keyOf = (r, ix) => { const parts = []; for (let i = 0; i < ix.length; i++) { const v = r[ix[i]]; if (blank(v)) return null;
+        if (keyDate[i]) { const d = dt(v); parts.push(d ? { s: d.t ? 'T' + d.min : 'D' + d.day, day: d.day, t: d.t } : { s: 'X' + RT.str(v).trim() }); } else parts.push({ s: 'S' + idOf(v) }); }
+        return { k: JSON.stringify(parts.map((p) => p.s)), day: JSON.stringify(parts.map((p) => (p.day != null ? 'd' + p.day : p.s))), parts }; };
+      const group = (t, ix) => { const m = new Map(), blanks = []; for (const r of t.rows) { const kk = keyOf(r, ix); if (!kk) { blanks.push(r); continue; } const e = m.get(kk.k) || m.set(kk.k, { kk, rows: [] }).get(kk.k); e.rows.push(r); } return { m, blanks }; };
+      const GN = group(N, kN), GO = group(O, kO);
+      // shared value columns, positions looked up once
+      const keySetN = new Set(kN);
+      const shared = []; N.cols.forEach((c, iN) => { if (keySetN.has(iN)) return; const iO = RT.ci(O, c); if (iO < 0 || kO.includes(iO)) return;
+        const kind = sample(N, iN, isDateVal) && sample(O, iO, isDateVal) ? 'date' : sample(N, iN, isNumVal) && sample(O, iO, isNumVal) ? 'num' : 'text'; shared.push({ c, iN, iO, kind }); });
+      const eps = 1e-9 * Math.max(1, tol);
+      const cmp = (a, b, kind) => {
+        const ba = blank(a), bb = blank(b); if (ba && bb) return 'same'; if (ba || bb) return 'changed';
+        const sa = RT.str(a).trim(), sb = RT.str(b).trim(); if (sa === sb) return 'same';
+        if (kind === 'num' && isNumVal(a) && isNumVal(b)) { const d = Math.abs(+sa - +sb); return d === 0 || d < tol - eps ? 'same' : 'changed'; }
+        if (kind === 'date') { const da = dt(a), db = dt(b); if (da && db && da.t === db.t && (da.t ? da.min === db.min : da.day === db.day)) return 'samedate'; }
+        return 'changed';
+      };
+      const sameRow = (r, o) => shared.every((s) => cmp(r[s.iN], o[s.iO], s.kind) !== 'changed');
+      // pair keys that differ only by a date-only value against a date and time on the same day
+      const onlyN = [...GN.m.keys()].filter((k) => !GO.m.has(k)), onlyO = [...GO.m.keys()].filter((k) => !GN.m.has(k));
+      const cross = (pa, pb) => pa.every((p, i) => p.s === pb[i].s || (p.day != null && pb[i].day != null && p.day === pb[i].day && p.t !== pb[i].t));
+      const pairN = new Map(), ambN = new Set(), ambO = new Set();
+      if (keyDate.some(Boolean) && onlyN.length && onlyO.length) {
+        const byDay = new Map(); for (const k of onlyO) { const e = GO.m.get(k); (byDay.get(e.kk.day) || byDay.set(e.kk.day, []).get(e.kk.day)).push(k); }
+        const candO = new Map();
+        for (const k of onlyN) { const e = GN.m.get(k); const c = (byDay.get(e.kk.day) || []).filter((ko) => cross(e.kk.parts, GO.m.get(ko).kk.parts)); if (c.length) { candO.set(k, c); } }
+        const usedO = new Map(); for (const c of candO.values()) for (const ko of c) usedO.set(ko, (usedO.get(ko) || 0) + 1);
+        for (const [k, c] of candO) { if (policy === 'day' && c.length === 1 && usedO.get(c[0]) === 1) pairN.set(k, c[0]); else { ambN.add(k); c.forEach((ko) => ambO.add(ko)); } }
       }
-      for (const k of mO.keys()) if (!mN.has(k)) out.push([k, 'Removed', '', '', '']);
-      const added = out.filter((x) => x[1] === 'Added').length, removed = out.filter((x) => x[1] === 'Removed').length;
+      const pairedO = new Set(pairN.values());
+      // output
+      const outCols = []; keys.forEach((k) => outCols.push(RT.uniq(String(N.cols[RT.ci(N, k)]), outCols)));
+      ['Change', 'Column', 'Old value', 'New value'].forEach((c) => outCols.push(RT.uniq(c, outCols)));
+      const out = []; const perCol = {}; let changedRows = 0, sameDateCells = 0, added = 0, removed = 0, addedRep = 0, removedRep = 0, crossN = 0;
+      const kvN = (r) => kN.map((j) => r[j]), kvO = (r) => kO.map((j) => r[j]);
+      const allCols = [...N.cols]; const goneIdx = []; O.cols.forEach((c, j) => { if (RT.ci(N, c) < 0) { goneIdx.push(j); allCols.push(RT.uniq(String(c), allCols)); } });
+      const arCols = []; ['Change', ...allCols].forEach((c) => arCols.push(RT.uniq(String(c), arCols)));
+      const arRows = [];
+      const rowN = (r) => [...r, ...goneIdx.map(() => null)];
+      const rowO = (o) => [...N.cols.map((c) => { const j = RT.ci(O, c); return j < 0 ? null : o[j]; }), ...goneIdx.map((j) => o[j])];
+      const addRow = (r, label) => { out.push([...kvN(r), label, '', '', '']); arRows.push([label, ...rowN(r)]); };
+      const remRow = (o, label) => { out.push([...kvO(o), label, '', '', '']); arRows.push([label, ...rowO(o)]); };
+      const compare = (r, o) => { let ch = false; for (const s of shared) { const a = r[s.iN], b = o[s.iO]; const v = cmp(a, b, s.kind); if (v === 'same') continue;
+        if (v === 'samedate') { sameDateCells++; out.push([...kvN(r), 'Same date, other format', s.c, RT.str(b), RT.str(a)]); continue; }
+        ch = true; out.push([...kvN(r), 'Changed', s.c, RT.str(b), RT.str(a)]); perCol[s.c] = (perCol[s.c] || 0) + 1; } if (ch) changedRows++; };
+      const repRows = [];
+      for (const [k, e] of GN.m) {
+        let oe = GO.m.get(k); if (!oe && pairN.has(k)) { oe = GO.m.get(pairN.get(k)); crossN++; }
+        if (!oe) { if (ambN.has(k)) { for (const r of e.rows) { out.push([...kvN(r), 'Ambiguous: date only vs date and time, not compared', '', '', '']); arRows.push(['Ambiguous (new version)', ...rowN(r)]); } } else for (const r of e.rows) { addRow(r, 'Added'); added++; } continue; }
+        if (e.rows.length === 1 && oe.rows.length === 1) { compare(e.rows[0], oe.rows[0]); continue; }
+        // repeated key: identical rows are paired first; the rest are listed as added or removed
+        const left = [...oe.rows]; const extraN = []; let pairs = 0;
+        for (const r of e.rows) { const i = left.findIndex((o) => sameRow(r, o)); if (i >= 0) { left.splice(i, 1); pairs++; } else extraN.push(r); }
+        extraN.forEach((r) => { addRow(r, 'Added (repeated key)'); addedRep++; }); left.forEach((o) => { remRow(o, 'Removed (repeated key)'); removedRep++; });
+        repRows.push([...kvN(e.rows[0]), oe.rows.length, e.rows.length, pairs, extraN.length, left.length]);
+      }
+      for (const [k, oe] of GO.m) { if (GN.m.has(k) || pairedO.has(k)) continue; if (ambO.has(k)) { for (const o of oe.rows) { out.push([...kvO(o), 'Ambiguous: date only vs date and time, not compared', '', '', '']); arRows.push(['Ambiguous (old version)', ...rowO(o)]); } } else for (const o of oe.rows) { remRow(o, 'Removed'); removed++; } }
+      for (const r of GN.blanks) { out.push([...kvN(r), 'Not compared: blank key (new version)', '', '', '']); arRows.push(['Blank key (new version)', ...rowN(r)]); }
+      for (const o of GO.blanks) { out.push([...kvO(o), 'Not compared: blank key (old version)', '', '', '']); arRows.push(['Blank key (old version)', ...rowO(o)]); }
+      const repKeys = repRows.length;
       const newCols = N.cols.filter((c) => RT.ci(O, c) < 0), goneCols = O.cols.filter((c) => RT.ci(N, c) < 0);
-      return { table: RT.table(['Row key', 'Change', 'Column', 'Old value', 'New value'], out),
-        report: [RT.tiles([[added, 'rows added'], [removed, 'rows removed'], [changedRows, 'rows changed'], [Object.values(perCol).reduce((a, b) => a + b, 0), 'cells changed']]),
+      const dateKeys = keys.filter((_, i) => keyDate[i]); const dateVals = shared.filter((s) => s.kind === 'date').map((s) => s.c);
+      const notes = [];
+      if (I.main === I.other) notes.push('The new and old version are the same table. Check that this is what you want.');
+      notes.push(`Rows matched by ${keys.join(' + ')}. Keys are compared exactly after trimming spaces: leading zeros and letter case count, numbers are not rounded, a blank key is never matched.`);
+      if (newCols.length) notes.push(`New columns: ${newCols.join(', ')}.`);
+      if (goneCols.length) notes.push(`Columns no longer there: ${goneCols.join(', ')}.`);
+      if (repKeys) notes.push(`${repKeys} keys appear on more than one row in at least one version. Identical rows were paired; the rest are listed as added or removed (see "Repeated keys"). Add a key column (such as the date or lab) so each row is unique.`);
+      if (GN.blanks.length || GO.blanks.length) notes.push(`${GN.blanks.length} new-version rows and ${GO.blanks.length} old-version rows have a blank key and were not compared.`);
+      if (dateKeys.length) notes.push(`Compared as dates: ${dateKeys.join(', ')}. Date-only values match by calendar day and date-and-time values to the minute; date only against date and time: ${policy === 'day' ? 'matched by calendar day (your choice)' : 'not matched, flagged as ambiguous'}.`);
+      if (ambN.size || ambO.size) notes.push(`${ambN.size} new-version keys and ${ambO.size} old-version keys were not compared because one version had only a date and the other a date and time on that day. Choose "Match them by calendar day" to compare them.`);
+      if (crossN) notes.push(`${crossN} keys were matched by calendar day between a date-only value and a date and time, as chosen.`);
+      if (sameDateCells) notes.push(`${sameDateCells} cells hold the same date written another way; they are listed as "Same date, other format" and not counted as changes.`);
+      if (dateVals.length) notes.push(`Value columns compared as dates: ${dateVals.join(', ')}.`);
+      notes.push(`Numbers are compared as numbers only in number columns${tol ? `, ignoring differences smaller than ${tol}` : ''}; text with a leading zero (such as a ZIP code) and code columns are compared as text, so "02134" and "2134" differ.`);
+      notes.push('In a pipeline, the next step receives this change list, not the data.');
+      const nChanged = Object.values(perCol).reduce((a, b) => a + b, 0);
+      return { table: RT.table(outCols, out),
+        extras: [{ name: 'Added and removed rows', table: RT.table(arCols, arRows) }, ...(repKeys ? [{ name: 'Repeated keys', table: RT.table([...outCols.slice(0, keys.length), 'Rows in old version', 'Rows in new version', 'Identical pairs', 'Added', 'Removed'], repRows) }] : [])],
+        report: [RT.tiles([[added + addedRep, 'rows added'], [removed + removedRep, 'rows removed'], [changedRows, 'rows changed'], [nChanged, 'cells changed'], [repKeys, 'keys on several rows'], [GN.blanks.length + GO.blanks.length, 'rows with a blank key'], ...(dateKeys.length ? [[ambN.size + ambO.size, 'keys ambiguous (date vs date and time)']] : [])]),
           Object.keys(perCol).length ? RT.bars('Changed cells per column', Object.entries(perCol).sort((a, b) => b[1] - a[1])) : RT.note('No cell changed in rows found in both versions.'),
-          RT.note([newCols.length ? `New columns: ${newCols.join(', ')}.` : '', goneCols.length ? `Columns no longer there: ${goneCols.join(', ')}.` : '', dupN.length ? `${dupN.length} keys repeat in the new version; add a key column so each row is unique.` : ''].filter(Boolean).join(' '))] };
+          ...notes.map((n) => RT.note(n))],
+        log: [`Compared on ${keys.join(' + ')}: ${added + addedRep} rows added, ${removed + removedRep} removed, ${changedRows} changed (${nChanged} cells).`] };
     },
   });
   RT.tool({
@@ -157,14 +295,23 @@
       { key: 'keep', label: 'Copy the other cohort columns to every period', type: 'bool', def: true }],
     run(I, P) {
       const C = I.main, X = I.other, cm = RT.ci(C, P.mrn), cs = RT.ci(C, P.start), ce = RT.ci(C, P.end), cv = RT.ci(C, P.ev);
-      const per = RT.groupBy(X.rows, (r) => RT.mrn(r[RT.ci(X, P.mrn2)]));
-      const xs = RT.ci(X, P.xs), xe = RT.ci(X, P.xe);
+      // shared fixes A (exact IDs; a blank ID never matches) and D (exposure rows not used are counted and listed with the reason;
+      // only a blank stop date means "still on"; an unreadable stop date leaves that row out)
+      const xm = RT.ci(X, P.mrn2), xs = RT.ci(X, P.xs), xe = RT.ci(X, P.xe); const notUsed = []; const usedRow = new Set();
+      const cohortIds = new Set(C.rows.map((r) => RT.mrn(r[cm])).filter(Boolean));
+      const per = new Map();
+      X.rows.forEach((x, i) => {
+        const m = RT.mrn(x[xm]); const why = !m ? 'no patient ID' : !cohortIds.has(m) ? 'patient not in the cohort' : RT.date(x[xs]) == null ? 'start date missing or unreadable' : xe >= 0 && !RT.blank(x[xe]) && RT.date(x[xe]) == null ? 'stop date unreadable' : xe >= 0 && RT.date(x[xe]) != null && RT.date(x[xe]) < RT.date(x[xs]) ? 'stop before start' : '';
+        if (why) { notUsed.push([i + 1, RT.str(x[xm]), RT.str(x[xs]), xe >= 0 ? RT.str(x[xe]) : '', why]); return; }
+        (per.get(m) || per.set(m, []).get(m)).push([x, i]);
+      });
       const other = P.keep ? C.cols.map((c, j) => j).filter((j) => ![cm, cs, ce, cv].includes(j)) : [];
-      const rows = []; let skipped = 0, nExp = 0;
+      const rows = []; let skipped = 0, nExp = 0, blankC = 0;
       for (const r of C.rows) {
         const s = RT.date(r[cs]), e = RT.date(r[ce]); if (s == null || e == null || e <= s) { skipped++; continue; }
         const T = RT.days(s, e), ev = RT.truthy(r[cv]) === true || RT.num(r[cv]) === 1 ? 1 : 0;
-        const ivs = (per.get(RT.mrn(r[cm])) || []).map((x) => { const a = RT.date(x[xs]); const b = xe >= 0 ? RT.date(x[xe]) : null; return a == null ? null : [Math.max(0, RT.days(s, a)), b == null ? T : Math.min(T, RT.days(s, b))]; }).filter((v) => v && v[1] > v[0]).sort((a, b) => a[0] - b[0]);
+        const m = RT.mrn(r[cm]); if (!m) blankC++;
+        const ivs = (m ? per.get(m) || [] : []).map(([x, i]) => { const a = RT.date(x[xs]); const b = xe >= 0 ? RT.date(x[xe]) : null; const v = [Math.max(0, RT.days(s, a)), b == null ? T : Math.min(T, RT.days(s, b))]; if (v[1] > v[0]) usedRow.add(i); return v; }).filter((v) => v[1] > v[0]).sort((a, b) => a[0] - b[0]);
         const merged = []; for (const v of ivs) { const l = merged[merged.length - 1]; if (l && v[0] <= l[1]) l[1] = Math.max(l[1], v[1]); else merged.push([...v]); }
         if (merged.length) nExp++;
         const cuts = [0]; for (const [a, b] of merged) cuts.push(a, b); cuts.push(T);
@@ -174,8 +321,14 @@
           rows.push([r[cm], a, b, on, b === T ? ev : 0, ...other.map((j) => r[j])]);
         }
       }
-      return { table: RT.table(['MRN', 'Start (days)', 'Stop (days)', 'Exposed', 'Event', ...other.map((j) => C.cols[j])], rows),
-        report: [RT.tiles([[C.rows.length - skipped, 'patients'], [rows.length, 'periods'], [nExp, 'patients ever exposed'], [skipped, 'skipped (dates missing or end before start)']]), RT.note('Times are days from the follow-up start. Overlapping exposure periods were merged. In R: coxph(Surv(start, stop, event) ~ exposed, data = ...).')] };
+      for (const [, list] of per) for (const [x, i] of list) if (!usedRow.has(i)) notUsed.push([i + 1, RT.str(x[xm]), RT.str(x[xs]), xe >= 0 ? RT.str(x[xe]) : '', 'outside follow-up, or the patient was skipped']);
+      notUsed.sort((a, b) => a[0] - b[0]);
+      const why = new Map(); notUsed.forEach((r) => why.set(r[4], (why.get(r[4]) || 0) + 1));
+      const tvNotes = [];
+      if (notUsed.length) tvNotes.push(`${notUsed.length} exposure row${notUsed.length > 1 ? 's were' : ' was'} not used: ${[...why].map(([k, n]) => `${n} ${k}`).join('; ')}. See "Exposure rows not used".`);
+      if (blankC) tvNotes.push(`${blankC} cohort row${blankC > 1 ? 's have' : ' has'} no patient ID; ${blankC > 1 ? 'they get' : 'it gets'} no exposure (a blank ID never matches).`);
+      return { table: RT.table(['MRN', 'Start (days)', 'Stop (days)', 'Exposed', 'Event', ...other.map((j) => C.cols[j])], rows), extras: notUsed.length ? [{ name: 'Exposure rows not used', table: RT.table(['Exposure row', 'Patient ID', 'Start', 'Stop', 'Reason'], notUsed) }] : [],
+        report: [RT.tiles([[C.rows.length - skipped, 'patients'], [rows.length, 'periods'], [nExp, 'patients ever exposed'], [skipped, 'skipped (dates missing or end before start)'], [notUsed.length, 'exposure rows not used']]), ...tvNotes.map((x) => RT.note(x)), RT.note('Times are days from the follow-up start. Overlapping exposure periods were merged. In R: coxph(Surv(start, stop, event) ~ exposed, data = ...).')] };
     },
   });
 
@@ -194,12 +347,14 @@
     run(I, P) {
       const t = I.main, im = RT.ci(t, P.mrn), id = RT.ci(t, P.date), iw = RT.ci(t, P.what);
       const terms = P.how === 'code' ? RT.codeList(P.terms) : RT.lines(String(P.terms).replace(/,/g, '\n'));
+      if (P.how === 'code' && terms.bad.length) throw new Error(`TAL could not read ${terms.bad.map((x) => `"${x}"`).join(', ')} as a code or range. Type it another way (for example I60-I69 or A00-B99).`); // shared fix I
       if (!terms.length) throw new Error('Type at least one code or word.');
+      if (+P.minN > 1 && (P.within === '' || P.within == null)) throw new Error('Fill in "...within this many days" (0 means the same day).'); // shared fix J
       const res = P.how === 'regex' ? terms.map((x) => new RegExp(x, 'i')) : null;
       const hit = (v) => (P.how === 'code' ? RT.codeHit(v, terms) : P.how === 'text' ? terms.some((x) => RT.lc(v).includes(x.toLowerCase())) : res.some((re) => re.test(RT.str(v))));
       const lo = RT.date(P.from), hi = RT.date(P.to); let badDate = 0;
       const ev = t.rows.filter((r) => hit(r[iw])).map((r) => ({ m: RT.mrn(r[im]), d: RT.date(r[id]), w: RT.str(r[iw]) })).filter((x) => { if (x.d == null) { badDate++; return false; } return (lo == null || x.d >= lo) && (hi == null || x.d <= hi + RT.DAY - 1); });
-      const rows = []; const N = Math.max(1, +P.minN || 1), W = +P.within || 0;
+      const rows = []; const N = Math.max(1, +P.minN || 1), W = +P.within || 0; const blankEv = ev.filter((x) => !x.m).length; // shared fix A: blank IDs never form a patient
       for (const [m, list] of RT.groupBy(ev, (x) => x.m)) {
         if (!m) continue; list.sort((a, b) => a.d - b.d);
         let pickI = -1;
@@ -210,7 +365,7 @@
       }
       const allM = new Set(t.rows.map((r) => RT.mrn(r[im])).filter(Boolean));
       return { table: RT.table(['MRN', 'Index date', 'Matched on', 'Qualifying events', 'First qualifying', 'Last qualifying'], rows),
-        report: [RT.tiles([[allM.size, 'patients in the table'], [rows.length, 'with an index date'], [ev.length, 'matching events'], [badDate, 'matches with no usable date']]), RT.note(N > 1 ? `Index = the first of ${N} qualifying events within ${W} days.` : '')] };
+        report: [RT.tiles([[allM.size, 'patients in the table'], [rows.length, 'with an index date'], [ev.length, 'matching events'], [badDate, 'matches with no usable date'], [blankEv, 'matches with a blank patient ID (not used)']]), RT.note(N > 1 ? `Index = the first of ${N} qualifying events within ${W} days.` : ''), ...(P.how === 'code' && terms.some((x) => typeof x !== 'string') ? [RT.note(`Code ranges read as: ${RT.codeText(terms.filter((x) => typeof x !== 'string'))} (every code from the first to the last, inclusive).`)] : [])] };
     },
   });
   RT.tool({
@@ -238,7 +393,7 @@
         if (e == null && su != null) e = s + su * RT.DAY; if (e == null && P.nostop !== 'ongoing') e = s + +P.nostop * RT.DAY;
         if (e != null) e += (+P.grace || 0) * RT.DAY;
         const lab = P.by === 'any' ? 'Drug' : P.by === 'class' ? n.cls || g : n.generic || g;
-        const k = RT.mrn(r[im]); (per.get(k) || per.set(k, []).get(k)).push({ s, e, lab });
+        const k = RT.mrn(r[im]); if (!k) continue; (per.get(k) || per.set(k, []).get(k)).push({ s, e, lab }); // shared fix A: a blank ID never matches
       }
       const labs = [...new Set([...per.values()].flat().map((x) => x.lab))].sort();
       const out = RT.copy(A), ia = RT.ci(A, P.anchor), iam = RT.ci(A, P.mrn), L = (+P.look || 0) * RT.DAY;
@@ -246,7 +401,7 @@
       for (const lab of labs) {
         const at = [], inLb = [], since = [], sinceStop = [];
         for (const r of A.rows) {
-          const a = RT.date(r[ia]); const list = (per.get(RT.mrn(r[iam])) || []).filter((x) => x.lab === lab);
+          const a = RT.date(r[ia]); const list = (per.get(RT.mrn(r[iam]) || '\u0000') || []).filter((x) => x.lab === lab);
           if (a == null) { at.push(''); inLb.push(''); since.push(''); sinceStop.push(''); continue; }
           const on = list.filter((x) => x.s <= a && (x.e == null || x.e >= a));
           const lb = list.filter((x) => x.s <= a && (x.e == null || x.e >= a - L));
@@ -276,7 +431,7 @@
     run(I, P) {
       const C = I.main, cm = RT.ci(C, P.mrn), cs = RT.ci(C, P.start), ce = RT.ci(C, P.evd), cd = RT.ci(C, P.death), cl = RT.ci(C, P.last);
       let evMap = null;
-      if (I.other && P.emrn && P.edate) { const X = I.other, xm = RT.ci(X, P.emrn), xd = RT.ci(X, P.edate); evMap = RT.groupBy(X.rows.map((r) => [RT.mrn(r[xm]), RT.date(r[xd])]).filter((x) => x[1] != null), (x) => x[0]); }
+      if (I.other && P.emrn && P.edate) { const X = I.other, xm = RT.ci(X, P.emrn), xd = RT.ci(X, P.edate); evMap = RT.groupBy(X.rows.map((r) => [RT.mrn(r[xm]), RT.date(r[xd])]).filter((x) => x[0] && x[1] != null), (x) => x[0]); }
       const adm = RT.date(P.admin), maxd = RT.num(P.maxd), div = P.unit === 'years' ? 365.25 : P.unit === 'months' ? 30.4375 : 1;
       const out = RT.copy(C); const T = [], Ev = [], End = [], Why = []; let bad = 0, onIdx = 0;
       for (const r of C.rows) {
@@ -780,16 +935,18 @@
       { key: 'custom', label: 'Your own mappings: name = generic | class', type: 'textarea', def: '', help: 'Checked first. Example: ASA 81 = aspirin | Antiplatelet' }],
     run(I, P) {
       const t = RT.copy(I.main), j = RT.ci(t, P.col), js = RT.ci(t, P.sig), norm = medNormalizer(P.custom);
-      const G = [], C = [], Gr = [], D = [], U = [], F = [], DD = [], PR = []; const un = new Map(); const byGroup = new Map();
+      const G = [], C = [], Gr = [], D = [], U = [], F = [], DD = [], PR = [], NT = []; const un = new Map(); const byGroup = new Map();
+      // shared fix H (Tool 12 M4), flag only: text that says the drug is not taken is marked; the drug is still mapped as before
+      const NOTTAKEN = /\b(allerg\w*|intoleran\w*|stopped|discontinued|d\/c'?d|held|on hold|not taking|no longer|refused|declined|never took)\b|^\s*no\s+\w/i;
       for (const r of t.rows) {
         const n = norm(r[j]); G.push(n.generic || ''); C.push(n.cls || ''); Gr.push(n.group || '');
         if (!n.matched && !RT.blank(r[j])) un.set(RT.str(r[j]), (un.get(RT.str(r[j])) || 0) + 1);
         if (n.group) byGroup.set(n.group, (byGroup.get(n.group) || 0) + 1);
-        const d = RT.parseDose(js >= 0 ? `${RT.str(r[j])} ${RT.str(r[js])}` : r[j]); D.push(d.dose ?? ''); U.push(d.unit); F.push(d.perDay != null ? RT.round(d.perDay, 3) : ''); DD.push(d.daily ?? ''); PR.push(d.prn ? 'Yes' : '');
+        const d = RT.parseDose(js >= 0 ? `${RT.str(r[j])} ${RT.str(r[js])}` : r[j]); D.push(d.dose ?? ''); U.push(d.unit); F.push(d.perDay != null ? RT.round(d.perDay, 3) : ''); DD.push(d.daily ?? ''); PR.push(d.prn ? 'Yes' : ''); NT.push(n.matched && NOTTAKEN.test(`${RT.str(r[j])} ${js >= 0 ? RT.str(r[js]) : ''}`) ? 'Check' : '');
       }
-      [['Generic name', G], ['Drug class', C], ['Drug group', Gr], ['Dose', D], ['Dose unit', U], ['Times per day', F], ['Daily dose', DD], ['As needed', PR]].forEach(([n, v]) => RT.addCol(t, n, v));
+      [['Generic name', G], ['Drug class', C], ['Drug group', Gr], ['Dose', D], ['Dose unit', U], ['Times per day', F], ['Daily dose', DD], ['As needed', PR], ['Possibly not taken', NT]].forEach(([n, v]) => RT.addCol(t, n, v)); const nNT = NT.filter(Boolean).length;
       return { table: t, extras: un.size ? [{ name: 'Not recognised', table: RT.table(['Medication text', 'Rows'], [...un].sort((a, b) => b[1] - a[1])) }] : [],
-        report: [RT.tiles([[t.rows.length - [...un.values()].reduce((a, b) => a + b, 0), 'rows recognised'], [un.size, 'names not recognised']]), RT.bars('Rows per drug group', [...byGroup].sort((a, b) => b[1] - a[1])), RT.note('The built-in list has about 190 drugs common in neurology and vascular research, not a full formulary. Add others as your own mappings.')] };
+        report: [RT.tiles([[t.rows.length - [...un.values()].reduce((a, b) => a + b, 0), 'rows recognised'], [un.size, 'names not recognised']]), RT.bars('Rows per drug group', [...byGroup].sort((a, b) => b[1] - a[1])), ...(nNT ? [RT.note(`${nNT} row${nNT > 1 ? 's mention' : ' mentions'} an allergy, a stop or "no" next to the drug. They are still mapped to the drug; "Possibly not taken" marks them for checking.`)] : []), RT.note('The built-in list has about 190 drugs common in neurology and vascular research, not a full formulary. Add others as your own mappings.')] };
     },
   });
   if (typeof module !== 'undefined' && module.exports) module.exports = RT;

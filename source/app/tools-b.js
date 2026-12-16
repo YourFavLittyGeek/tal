@@ -13,50 +13,67 @@
     desc: 'Defines a condition from several sources at once, for example hypertension = an I10 code, or 2 systolic readings of 140 or more, or an antihypertensive. Each patient gets Yes/No and which rules were met.',
     inputs: [{ key: 'main', label: 'Patients (one row per patient)' }],
     params: [{ key: 'mrn', label: 'Patient ID', type: 'col', guess: MRN, need: true }, { key: 'name', label: 'Phenotype name', type: 'text', def: 'Hypertension' },
-      { key: 'crit', label: 'Rules', type: 'list', def: [], fields: [{ key: 'label', label: 'Name', type: 'text' }, { key: 'table', label: 'Table', type: 'table' }, { key: 'col', label: 'Column', type: 'tcol' }, { key: 'test', label: 'Test', type: 'select', options: [['code', 'code starts with'], ['text', 'text contains'], ['ge', 'number at least'], ['le', 'number at most'], ['yes', 'is yes / 1']] }, { key: 'value', label: 'Value(s)', type: 'text' }, { key: 'n', label: 'Times needed', type: 'num' }] },
+      { key: 'crit', label: 'Rules', type: 'list', def: [], fields: [{ key: 'label', label: 'Name', type: 'text' }, { key: 'table', label: 'Table', type: 'table' }, { key: 'col', label: 'Column', type: 'tcol' }, { key: 'test', label: 'Test', type: 'select', options: [['code', 'code starts with'], ['text', 'text contains'], ['ge', 'number at least'], ['le', 'number at most'], ['yes', 'is yes / 1']] }, { key: 'value', label: 'Value(s)', type: 'text' }, { key: 'n', label: 'Times needed', type: 'num' }, { key: 'idcol', label: 'Patient ID column (blank = guess)', type: 'tcol' }, { key: 'datecol', label: 'Date column (blank = guess)', type: 'tcol' }] },
       { key: 'combine', label: 'Phenotype is Yes when', type: 'select', def: 'any', options: [['any', 'any rule is met'], ['all', 'all rules are met'], ['k2', 'at least 2 rules are met']] },
       { key: 'idx', label: 'Index date column (optional, limits rules to a window)', type: 'col', guess: /index|anchor/i }, { key: 'before', label: 'Days before index', type: 'num', def: 365 }, { key: 'after', label: 'Days after index', type: 'num', def: 0 }],
     run(I, P, ctx) {
       const t = RT.copy(I.main), im = RT.ci(t, P.mrn), ii = RT.ci(t, P.idx);
       const tables = (ctx.ws && ctx.ws.tables) || {}; const crit = (P.crit || []).filter((c) => c.table && c.col);
       if (!crit.length) throw new Error('Add at least one rule: pick a table, a column and a test.');
-      const idxOf = new Map(t.rows.map((r) => [RT.mrn(r[im]), ii >= 0 ? RT.date(r[ii]) : null]));
+      // shared fixes A (exact IDs, blank never matches), C (rule columns can be chosen; better guesses; columns used are reported),
+      // H (negated text matches are counted and flagged, still counted as before), I (code ranges, several codes per cell), J (blank values stop)
+      const idxOf = new Map(); t.rows.forEach((r) => { const m = RT.mrn(r[im]); if (m) idxOf.set(m, ii >= 0 ? RT.date(r[ii]) : null); });
+      if (ii >= 0) { if (P.before === '' || P.before == null || P.after === '' || P.after == null) throw new Error('Fill in "Days before index" and "Days after index" (0 is allowed), or clear the index date column.'); }
+      const used = [], notes = [];
+      const NEG = /\b(no|not|denies|denied|without|negative for|free of|absence of|ruled out|r\/o)\b[^.;:]{0,40}$/i;
       const hitsPer = crit.map((c, k) => {
         const T = tables[c.table] || (ctx.tableByName ? ctx.tableByName(c.table) : null); if (!T) throw new Error(`Rule ${k + 1}: the table "${c.table}" is not loaded.`);
-        const cm = RT.ci(T, RT.guessCol(T.cols, MRN) || T.cols[0]), cc = RT.ci(T, c.col), cd = RT.ci(T, RT.guessCol(T.cols, /date|time/i)); if (cc < 0) throw new Error(`Rule ${k + 1}: column "${c.col}" is not in ${c.table}.`);
+        const pick = (chosen, guess, what) => { if (chosen) { const j = RT.ci(T, chosen); if (j < 0) throw new Error(`Rule ${k + 1}: ${what} column "${chosen}" is not in ${c.table}. Choose it again.`); return [j, false]; } const g = guess(); return [g ? RT.ci(T, g) : -1, !!g]; };
+        const [cm, cmG] = pick(c.idcol, () => RT.guessCol(T.cols, [MRN, /mrn|patient|subject|record/i], /visit|encounter|accession|order|date|name/i), 'patient ID');
+        if (cm < 0) throw new Error(`Rule ${k + 1}: TAL can't tell which column of ${c.table} holds the patient ID. Choose it in the rule.`);
+        const [cd, cdG] = pick(c.datecol, () => RT.guessCol(T.cols, /date|time/i, /birth|\bdob\b|death|died/i), 'date');
+        const cc = RT.ci(T, c.col); if (cc < 0) throw new Error(`Rule ${k + 1}: column "${c.col}" is not in ${c.table}.`);
+        if ((c.test === 'ge' || c.test === 'le') && (RT.num(c.value) == null)) throw new Error(`Rule ${k + 1}: type the number to compare with.`);
         const vals = c.test === 'code' ? RT.codeList(c.value || '') : String(c.value || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
+        if (c.test === 'code' && vals.bad.length) throw new Error(`Rule ${k + 1}: TAL could not read ${vals.bad.map((x) => `"${x}"`).join(', ')} as a code or range. Type it another way (for example I60-I69).`);
         const test = (v) => c.test === 'code' ? RT.codeHit(v, vals) : c.test === 'text' ? vals.some((x) => RT.lc(v).includes(x)) : c.test === 'ge' ? RT.num(v) != null && RT.num(v) >= +c.value : c.test === 'le' ? RT.num(v) != null && RT.num(v) <= +c.value : yes(v);
-        const cnt = new Map();
+        const cnt = new Map(); let negHits = 0, blankIds = 0;
         for (const r of T.rows) {
-          if (!test(r[cc])) continue; const m = RT.mrn(r[cm]); const ix = idxOf.get(m);
-          if (ii >= 0 && ix != null && cd >= 0) { const d = RT.date(r[cd]); if (d == null) continue; const dd = RT.days(ix, d); if (dd < -(+P.before || 0) || dd > (+P.after || 0)) continue; }
+          if (!test(r[cc])) continue; const m = RT.mrn(r[cm]); if (!m) { blankIds++; continue; } const ix = idxOf.get(m);
+          if (ii >= 0 && ix != null && cd >= 0) { const d = RT.date(r[cd]); if (d == null) continue; const dd = RT.days(ix, d); if (dd < -(+P.before) || dd > +P.after) continue; }
+          if (c.test === 'text') { const low = RT.lc(r[cc]); if (vals.some((x) => { const at = low.indexOf(x); return at >= 0 && NEG.test(low.slice(0, at)); })) negHits++; }
           cnt.set(m, (cnt.get(m) || 0) + 1);
         }
-        return { label: c.label || `${c.col} ${c.test} ${c.value || ''}`.trim(), n: Math.max(1, +c.n || 1), cnt };
+        const label = c.label || `${c.col} ${c.test} ${c.value || ''}`.trim();
+        used.push(`Rule ${k + 1} (${label}): patient ID "${T.cols[cm]}"${cmG ? ' (guessed)' : ''}${ii >= 0 ? `, date ${cd >= 0 ? `"${T.cols[cd]}"${cdG ? ' (guessed)' : ''}` : 'none (window not applied)'}` : ''}`);
+        if (negHits) notes.push(`Rule ${k + 1}: ${negHits} matching row${negHits > 1 ? 's look' : ' looks'} negated ("no", "denies", "without"... before the word). "Text contains" still counts ${negHits > 1 ? 'them' : 'it'}; check those rows.`);
+        if (blankIds) notes.push(`Rule ${k + 1}: ${blankIds} matching row${blankIds > 1 ? 's have' : ' has'} no patient ID and ${blankIds > 1 ? 'were' : 'was'} not counted.`);
+        return { label, n: Math.max(1, +c.n || 1), cnt };
       });
+      const blankPts = t.rows.filter((r) => !RT.mrn(r[im])).length; if (blankPts) notes.push(`${blankPts} patient row${blankPts > 1 ? 's have' : ' has'} no patient ID, so no rule can be met for ${blankPts > 1 ? 'them' : 'it'} (shown as No).`);
       const need = P.combine === 'all' ? crit.length : P.combine === 'k2' ? 2 : 1; const R = [], W = []; const per = hitsPer.map(() => 0); let pos = 0;
-      for (const r of t.rows) { const m = RT.mrn(r[im]); const met = hitsPer.map((h, k) => { const ok = (h.cnt.get(m) || 0) >= h.n; if (ok) per[k]++; return ok; }); const y = met.filter(Boolean).length >= need; if (y) pos++; R.push(y ? 'Yes' : 'No'); W.push(hitsPer.filter((_, k) => met[k]).map((h) => h.label).join('; ')); }
+      for (const r of t.rows) { const m = RT.mrn(r[im]); const met = hitsPer.map((h, k) => { const ok = !!m && (h.cnt.get(m) || 0) >= h.n; if (ok) per[k]++; return ok; }); const y = met.filter(Boolean).length >= need; if (y) pos++; R.push(y ? 'Yes' : 'No'); W.push(hitsPer.filter((_, k) => met[k]).map((h) => h.label).join('; ')); }
       RT.addCol(t, P.name || 'Phenotype', R); RT.addCol(t, `${P.name || 'Phenotype'}: rules met`, W);
-      return { table: t, report: [RT.tiles([[t.rows.length, 'patients'], [pos, `${P.name || 'phenotype'} = Yes`], [t.rows.length ? RT.round((pos / t.rows.length) * 100, 1) + '%' : '', 'share']]), RT.bars('Patients meeting each rule', hitsPer.map((h, k) => [h.label, per[k]]))] };
+      return { table: t, report: [RT.tiles([[t.rows.length, 'patients'], [pos, `${P.name || 'phenotype'} = Yes`], [t.rows.length ? RT.round((pos / t.rows.length) * 100, 1) + '%' : '', 'share']]), RT.bars('Patients meeting each rule', hitsPer.map((h, k) => [h.label, per[k]])), RT.note(`Columns used. ${used.join('. ')}. Choose the ID and date columns in a rule if a guess is wrong.`), ...notes.map((x) => RT.note(x))] };
     },
   });
   RT.tool({
     id: 'comorb', group: 'clinical', name: 'Comorbidity scores', icon: 'heart',
     desc: 'Charlson index (Charlson and updated Quan weights) and Elixhauser categories with the van Walraven score, from ICD-10 diagnosis codes.',
     inputs: [{ key: 'main', label: 'Diagnoses (MRN, ICD-10 code, date)' }, { key: 'other', label: 'Patients with index date (optional)', need: false }],
-    params: [{ key: 'mrn', label: 'Diagnoses: patient ID', type: 'col', guess: MRN, need: true }, { key: 'code', label: 'Diagnoses: ICD-10 code', type: 'col', guess: /icd|code|dx|diag/i, need: true }, { key: 'date', label: 'Diagnoses: date', type: 'col', guess: /date/i },
-      { key: 'pmrn', label: 'Patients: ID', type: 'col', of: 'other', guess: MRN }, { key: 'pidx', label: 'Patients: index date', type: 'col', of: 'other', guess: /index|anchor|date/i },
+    params: [{ key: 'mrn', label: 'Diagnoses: patient ID', type: 'col', guess: MRN, need: true }, { key: 'code', label: 'Diagnoses: ICD-10 code', type: 'col', guess: [/icd/i, /code|\bdx\b|diag/i], not: /date|time|desc|name|text/i, need: true }, { key: 'date', label: 'Diagnoses: date', type: 'col', guess: [/(diag|dx|code|encounter|visit|service|admi|event).*(date|time)|(date|time).*(diag|dx|code|encounter|visit|service)/i, /date/i], not: /birth|\bdob\b|death|died/i },
+      { key: 'pmrn', label: 'Patients: ID', type: 'col', of: 'other', guess: MRN }, { key: 'pidx', label: 'Patients: index date', type: 'col', of: 'other', guess: [/index|anchor/i, /date/i], not: /birth|\bdob\b|death|died/i },
       { key: 'look', label: 'Use codes from this many days before the index date (blank = all before)', type: 'num', def: 365 },
       { key: 'which', label: 'Scores', type: 'select', def: 'both', options: [['both', 'Charlson and Elixhauser'], ['charlson', 'Charlson only'], ['elix', 'Elixhauser only']] }],
     run(I, P) {
       const D = I.main, dm = RT.ci(D, P.mrn), dc = RT.ci(D, P.code), dd = RT.ci(D, P.date);
       const CH = REF.CHARLSON.map(([k, n, c, w1, w2]) => ({ k, n, pre: RT.codeList(c), w1, w2 })), EL = REF.ELIX.map(([k, n, c, w]) => ({ k, n, pre: RT.codeList(c), w }));
       let pts = null, idx = new Map();
-      if (I.other && P.pmrn) { const O = I.other, om = RT.ci(O, P.pmrn), oi = RT.ci(O, P.pidx); pts = O.rows.map((r) => RT.mrn(r[om])); if (oi >= 0) O.rows.forEach((r) => idx.set(RT.mrn(r[om]), RT.date(r[oi]))); }
-      const per = new Map(); let used = 0, skipped = 0;
+      if (I.other && P.pmrn) { const O = I.other, om = RT.ci(O, P.pmrn), oi = RT.ci(O, P.pidx); pts = O.rows.map((r) => RT.mrn(r[om])); if (oi >= 0) O.rows.forEach((r) => { const m = RT.mrn(r[om]); if (m) idx.set(m, RT.date(r[oi])); }); }
+      const per = new Map(); let used = 0, skipped = 0, badD = 0, blankD = 0; // shared fix D: unreadable dates counted apart; A: blank IDs never match
       for (const r of D.rows) {
-        const m = RT.mrn(r[dm]); if (!m) continue; const ix = idx.get(m);
-        if (ix != null && dd >= 0) { const d = RT.date(r[dd]); if (d == null || d > ix + RT.DAY - 1 || (P.look !== '' && P.look != null && RT.days(d, ix) > +P.look)) { skipped++; continue; } }
+        const m = RT.mrn(r[dm]); if (!m) { blankD++; continue; } const ix = idx.get(m);
+        if (ix != null && dd >= 0) { const d = RT.date(r[dd]); if (d == null) { badD++; continue; } if (d > ix + RT.DAY - 1 || (P.look !== '' && P.look != null && RT.days(d, ix) > +P.look)) { skipped++; continue; } }
         used++; const s = per.get(m) || per.set(m, new Set()).get(m); const code = r[dc];
         for (const c of CH) if (RT.codeHit(code, c.pre)) s.add('c_' + c.k);
         for (const c of EL) if (RT.codeHit(code, c.pre)) s.add('e_' + c.k);
@@ -81,7 +98,8 @@
         rows.push(row);
       }
       const dist = new Map(); scores.forEach((x) => { const k = x >= 5 ? '5 or more' : String(x); dist.set(k, (dist.get(k) || 0) + 1); });
-      return { table: { cols, rows }, report: [RT.tiles([[rows.length, 'patients'], [used, 'codes used'], [skipped, 'codes outside the window'], [scores.length ? St.median(scores) : '', 'median Charlson index']]), doC ? RT.bars('Patients by Charlson index', [...dist].sort((a, b) => (a[0] > b[0] ? 1 : -1))) : RT.note(''),
+      return { table: { cols, rows }, report: [RT.tiles([[rows.length, 'patients'], [used, 'codes used'], [skipped, 'codes outside the window'], [badD, 'codes with an unreadable date (not used)'], [scores.length ? St.median(scores) : '', 'median Charlson index']]), doC ? RT.bars('Patients by Charlson index', [...dist].sort((a, b) => (a[0] > b[0] ? 1 : -1))) : RT.note(''),
+        RT.note(`Columns used: patient ID "${P.mrn}", code "${P.code}"${P.date ? `, date "${P.date}"` : ''}${I.other && P.pidx ? `, index date "${P.pidx}"` : ''}. A cell with several codes is read code by code.${blankD ? ` ${blankD} diagnosis row${blankD > 1 ? 's have' : ' has'} no patient ID and ${blankD > 1 ? 'were' : 'was'} not used.` : ''}`),
         RT.note('ICD-10 only, using the Quan 2005 coding algorithms. Mild liver disease, uncomplicated diabetes and non-metastatic cancer are not counted when the more severe form is present. Check the code lists against your reference before publication.')] };
     },
   });
@@ -90,9 +108,9 @@
     desc: 'CHA₂DS₂-VASc and HAS-BLED from yes/no and age columns you already have.',
     inputs: [{ key: 'main', label: 'Patients' }],
     params: [{ key: 'age', label: 'Age', type: 'col', guess: /^age/i }, { key: 'sex', label: 'Sex', type: 'col', guess: /^sex|gender/i }, { key: 'chf', label: 'Heart failure', type: 'col', guess: /chf|heart.?fail/i }, { key: 'htn', label: 'Hypertension', type: 'col', guess: /htn|hypertens/i },
-      { key: 'dm', label: 'Diabetes', type: 'col', guess: /diab|dm$/i }, { key: 'stroke', label: 'Prior stroke, TIA or thromboembolism', type: 'col', guess: /stroke|tia|thrombo/i }, { key: 'vasc', label: 'Vascular disease (MI, PAD, aortic plaque)', type: 'col', guess: /vasc|mi$|pad|cad/i },
-      { key: 'renal', label: 'HAS-BLED: abnormal renal function', type: 'col', guess: /renal|ckd|dialysis/i }, { key: 'liver', label: 'HAS-BLED: abnormal liver function', type: 'col', guess: /liver|cirrho/i }, { key: 'bleed', label: 'HAS-BLED: prior major bleeding', type: 'col', guess: /bleed/i },
-      { key: 'inr', label: 'HAS-BLED: labile INR', type: 'col', guess: /labile|inr/i }, { key: 'drugs', label: 'HAS-BLED: antiplatelet or NSAID use', type: 'col', guess: /antiplatelet|nsaid|aspirin/i }, { key: 'alc', label: 'HAS-BLED: alcohol (8+ drinks a week)', type: 'col', guess: /alcohol|etoh/i }],
+      { key: 'dm', label: 'Diabetes', type: 'col', guess: /diab|dm$/i }, { key: 'stroke', label: 'Prior stroke, TIA or thromboembolism', type: 'col', guess: /stroke|\btia\b|thrombo|embol/i, not: /dementia|risk|score|outcome|follow/i }, { key: 'vasc', label: 'Vascular disease (MI, PAD, aortic plaque)', type: 'col', guess: [/^vascular|vascular dis|peripheral art|\bpad\b|\bcad\b|\bmi\b|myocard|aortic plaque/i, /vasc/i], not: /cerebro|risk|score|outcome|follow/i },
+      { key: 'renal', label: 'HAS-BLED: abnormal renal function', type: 'col', guess: /renal|ckd|dialysis/i }, { key: 'liver', label: 'HAS-BLED: abnormal liver function', type: 'col', guess: /liver|cirrho/i }, { key: 'bleed', label: 'HAS-BLED: prior major bleeding', type: 'col', guess: /bleed/i, not: /follow|outcome|after|within|post|incident|new|\bat\b|\d+\s*(y|yr|year|mo|month|d|day)/i },
+      { key: 'inr', label: 'HAS-BLED: labile INR', type: 'col', guess: /labile/i }, { key: 'drugs', label: 'HAS-BLED: antiplatelet or NSAID use', type: 'col', guess: /antiplatelet|nsaid|aspirin/i }, { key: 'alc', label: 'HAS-BLED: alcohol (8+ drinks a week)', type: 'col', guess: /alcohol|etoh/i }],
     run(I, P) {
       const t = RT.copy(I.main), g = (r, k) => (P[k] ? r[RT.ci(t, P[k])] : null); const A = [], B = []; const miss = new Set();
       for (const r of t.rows) {
@@ -101,7 +119,8 @@
         B.push(y('htn') + y('renal') + y('liver') + y('stroke') + y('bleed') + y('inr') + (age > 65 ? 1 : 0) + y('drugs') + y('alc'));
       }
       RT.addCol(t, 'CHA2DS2-VASc', A); RT.addCol(t, 'HAS-BLED', B);
-      return { table: t, report: [RT.tiles([[RT.round(St.median(A), 1), 'median CHA₂DS₂-VASc'], [RT.round(St.median(B), 1), 'median HAS-BLED']]), RT.note(miss.size ? `No column chosen for: ${[...miss].join(', ')}. Those items counted as 0, so scores may be too low.` : 'HAS-BLED "H" here is any hypertension; the score defines it as uncontrolled (systolic over 160).')] };
+      const usedCols = this.params.filter((p) => P[p.key]).map((p) => `${p.label.replace(/^HAS-BLED: /, '')} = "${P[p.key]}"`); // shared fix C: show which column fed each item
+      return { table: t, report: [RT.tiles([[RT.round(St.median(A), 1), 'median CHA₂DS₂-VASc'], [RT.round(St.median(B), 1), 'median HAS-BLED']]), RT.note(`Columns used: ${usedCols.join('; ')}. TAL fills these from column names; check each is a baseline history column, not a lab value or a follow-up outcome.`), RT.note(miss.size ? `No column chosen for: ${[...miss].join(', ')}. Those items counted as 0, so scores may be too low.` : 'HAS-BLED "H" here is any hypertension; the score defines it as uncontrolled (systolic over 160).')] };
     },
   });
   RT.tool({
@@ -117,6 +136,7 @@
     run(I, P) {
       const t = RT.copy(I.main), S0 = REF.SCALES[P.scale]; const cols = P.items || [];
       if (!cols.length) throw new Error('Tick the item columns, in order.');
+      if (!S0 && (RT.num(P.min) == null || RT.num(P.max) == null)) throw new Error('My own scale: fill in the lowest and highest item values.'); // shared fix J
       const spec = S0 ? S0.items : cols.map((c) => [c, +P.min, +P.max]);
       if (S0 && cols.length !== spec.length) throw new Error(`${S0.name} has ${spec.length} items; you ticked ${cols.length} columns.`);
       const rev = new Set(String(P.rev || '').split(/[,\s]+/).map((x) => +x - 1).filter((x) => x >= 0));
@@ -163,6 +183,14 @@
     enh: { name: 'Enhancement', terms: ['enhancement', 'enhancing'] },
   };
   RT.REPORT_FINDINGS = FINDINGS;
+  // shared fix H (Tool 17 X1-X3). A negation word covers the rest of its clause (no 7-word limit), and stops where a new,
+  // affirmed finding starts: a comma, "and" or "with" followed by a count or describing word ("No hemorrhage, scattered
+  // microbleeds"), or a "there is" / "is seen" phrase. Plain list items keep the negation ("No infarct, hemorrhage or microbleeds").
+  const POSCUE = '(?:\\d+|one|single|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|several|few|a few|multiple|numerous|innumerable|countless|scattered|a|an|mild|moderate|severe|small|large|tiny|extensive|chronic|old|subacute|punctate|focal|bilateral|lobar|deep|right|left|there)\\b';
+  const NEG_BREAK_RE = new RegExp(`(?:,\\s*(?:and\\s+|with\\s+)?|\\b(?:and|with|plus)\\s+)(?=${POSCUE})|\\b(?:is|are|was|were)\\s+(?:seen|noted|present|identified|demonstrated|visualized|evident)\\b|\\bthere\\s+(?:is|are)\\b`, 'gi');
+  const clauseHead = (head) => { let cut = 0, b; NEG_BREAK_RE.lastIndex = 0; while ((b = NEG_BREAK_RE.exec(head))) { cut = b.index + b[0].length; if (!b[0].length) NEG_BREAK_RE.lastIndex++; } return head.slice(cut); };
+  // "Microbleeds: none", "Microbleeds: 0", "Microbleeds - absent" (structured templates) read as Absent; "Microbleeds: 3" gives the count
+  const COLON_NEG_RE = /^\s*[:=\-–]\s*(?:none|no|nil|absent|negative|not seen|not identified|0)\b(?![.,]\d)/i, COLON_NUM_RE = /^\s*[:=]\s*(\d+)\b(?![.,]\d)/;
   const WORDNUM = { one: 1, single: 1, a: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
   RT.mineText = (text, finding) => {
     const sents = RT.str(text).replace(/\r/g, '').split(/(?<=[.;!?])\s+|\n+/); let status = '', count = null, grade = null, size = null, snip = '';
@@ -171,12 +199,14 @@
       termRe.lastIndex = 0; let m;
       while ((m = termRe.exec(s))) {
         const pre = s.slice(Math.max(0, m.index - 60), m.index).replace(/[()]/g, ' '), post = s.slice(m.index + m[0].length);
-        const preWords = pre.split(/\s+/).slice(-7).join(' ');
+        const head = clauseHead(s.slice(0, m.index).replace(/[()]/g, ' '));
+        const preWords = head.split(/\s+/).slice(-7).join(' ');
         let st = 'present';
-        if (NEG_PRE_RE.test(preWords) || NEG_POST_RE.test(post)) st = 'absent'; else if (UNC_RE.test(preWords) || /^[^.;]{0,20}\b(cannot be excluded|not excluded|is possible|is suspected|versus)\b/i.test(post)) st = 'uncertain';
+        if (NEG_PRE_RE.test(head) || NEG_POST_RE.test(post) || COLON_NEG_RE.test(post)) st = 'absent'; else if (UNC_RE.test(preWords) || /^[^.;]{0,20}\b(cannot be excluded|not excluded|is possible|is suspected|versus)\b/i.test(post)) st = 'uncertain';
         if (rank[st] > rank[status]) { status = st; snip = s.trim().slice(0, 160); }
         if (st === 'present') {
-          if (finding.count) { const c = (pre.split(/\s+/).slice(-4).join(' ').match(/(\d+|one|single|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|several|few|multiple|numerous|innumerable|scattered|countless)\s*(?:\w+\s+){0,3}$/i)); if (c) { const w = c[1].toLowerCase(); const v = /^\d+$/.test(w) ? +w : WORDNUM[w] ?? w; if (typeof v === 'number') count = Math.max(count || 0, v); else if (count == null) count = w; } }
+          if (finding.count && COLON_NUM_RE.test(post)) count = Math.max(typeof count === 'number' ? count : 0, +post.match(COLON_NUM_RE)[1]);
+          else if (finding.count) { const c = (pre.split(/\s+/).slice(-4).join(' ').match(/(\d+|one|single|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|several|few|multiple|numerous|innumerable|scattered|countless)\s*(?:\w+\s+){0,3}$/i)); if (c) { const w = c[1].toLowerCase(); const v = /^\d+$/.test(w) ? +w : WORDNUM[w] ?? w; if (typeof v === 'number') count = Math.max(count || 0, v); else if (count == null) count = w; } }
           if (finding.size) { const z = s.slice(m.index).match(/(\d+(?:\.\d+)?)\s*(mm|cm)\b/i) || pre.match(/(\d+(?:\.\d+)?)\s*(mm|cm)\b(?!.*\d\s*(mm|cm))/i); if (z) { const v = +z[1] * (z[2].toLowerCase() === 'cm' ? 10 : 1); size = Math.max(size || 0, v); } }
         }
       }
@@ -242,7 +272,10 @@
       const ov = t.rows.map((r) => r[jo]), gv = t.rows.map((r) => r[jg]);
       const numShare = ov.filter((v) => !RT.blank(v)).filter((v) => RT.num(v) != null).length / Math.max(1, ov.filter((v) => !RT.blank(v)).length);
       const distinctN = new Set(ov.filter((v) => !RT.blank(v)).map(RT.lc)).size;
-      const kind = P.otype !== 'auto' ? P.otype : numShare > 0.95 ? (distinctN <= 7 ? 'ord' : 'num') : 'cat';
+      // shared fix C (Tool 18 S1): an outcome holding only 0 and 1 is yes/no, so it gets the same test as Yes/No text
+      const only01 = ov.filter((v) => !RT.blank(v)).every((v) => RT.num(v) === 0 || RT.num(v) === 1);
+      const kind = P.otype !== 'auto' ? P.otype : numShare > 0.95 ? (only01 && P.goal !== 'relate' && P.goal !== 'paired' ? 'cat' : distinctN <= 7 ? 'ord' : 'num') : 'cat';
+      const tnotes = []; if (P.otype === 'auto' && kind === 'cat' && only01 && numShare > 0.95) tnotes.push('The outcome holds only 0 and 1, so it is treated as yes/no categories.');
       let res, main, alt, why = '';
       if (P.goal === 'relate' || P.goal === 'paired') {
         const pairs = t.rows.map((r) => [RT.num(r[jo]), RT.num(r[jg])]).filter(([a, b]) => a != null && b != null); const x = pairs.map((p) => p[0]), y = pairs.map((p) => p[1]);
@@ -251,9 +284,9 @@
         else { const d = x.map((v, i) => y[i] - v); const normal = kind === 'num' && Math.abs(St.skew(d)) < 1 && d.length >= 10; [main, alt] = advise(kind, 2, true, normal); res = normal ? St.pairedT(y, x) : St.wilcoxon(y, x); why = `${pairs.length} pairs; the differences ${normal ? 'look roughly symmetric' : 'are skewed, the sample is small, or the outcome is ordinal'}.`; rows.push(['Before (outcome column)', pairs.length, describeNum(x)], ['After (second column)', pairs.length, describeNum(y)]); }
       } else {
         const groups = RT.groupBy(t.rows.map((r, i) => [RT.str(gv[i]).trim(), ov[i]]).filter(([g, v]) => g && !RT.blank(v)), (x) => x[0]);
-        const names = [...groups.keys()]; if (names.length < 2) throw new Error('The group column needs at least two groups.'); if (names.length > 12) throw new Error('The group column has more than 12 values; is it the right column?');
+        const names = [...groups.keys()]; { const vg = RT.variantNote('Group column', RT.variants(names)); if (vg) tnotes.push(vg); } if (names.length < 2) throw new Error('The group column needs at least two groups.'); if (names.length > 12) throw new Error('The group column has more than 12 values; is it the right column?');
         if (kind === 'cat') {
-          const cats = [...new Set([...groups.values()].flat().map((x) => RT.str(x[1]).trim()))];
+          const cats = [...new Set([...groups.values()].flat().map((x) => RT.str(x[1]).trim()))]; { const vo = RT.variantNote('Outcome', RT.variants(cats)); if (vo) tnotes.push(vo); }
           const tab = names.map((g) => cats.map((c) => groups.get(g).filter((x) => RT.str(x[1]).trim() === c).length));
           const cs = St.chisq(tab);
           if (names.length === 2 && cats.length === 2 && cs.minE < 5) { res = St.fisher2(tab[0][0], tab[0][1], tab[1][0], tab[1][1]); main = "Fisher's exact test"; alt = 'chi-square is unreliable here'; why = `An expected count is ${RT.fmt(cs.minE, 1)}, under 5.`; }
@@ -261,6 +294,7 @@
           names.forEach((g, i) => rows.push([g, St.sum(tab[i]), cats.map((c, k) => `${c}: ${tab[i][k]} (${RT.fmt((tab[i][k] / St.sum(tab[i])) * 100, 1)}%)`).join('; ')]));
         } else {
           const G = names.map((g) => groups.get(g).map((x) => RT.num(x[1])).filter((v) => v != null));
+          { const drop = [...groups.values()].flat().filter((x) => RT.num(x[1]) == null).map((x) => RT.str(x[1]).trim()); if (drop.length) { const m = new Map(); drop.forEach((k) => m.set(k, (m.get(k) || 0) + 1)); tnotes.push(`${drop.length} outcome value${drop.length > 1 ? 's are' : ' is'} not a number and ${drop.length > 1 ? 'were' : 'was'} left out: ${RT.listCounts([...m])}.`); } } // shared fix D
           const normal = kind === 'num' && G.every((a) => a.length >= 3 && Math.abs(St.skew(a)) < 1) && G.every((a) => a.length >= 15);
           [main, alt] = advise(kind, names.length, false, normal);
           res = names.length === 2 ? (normal ? St.ttest(G[0], G[1]) : St.mannWhitney(G[0], G[1])) : normal ? St.anova(G) : St.kruskal(G);
@@ -270,13 +304,15 @@
       }
       rep.push({ type: 'pick', main, alt, why });
       rep.push(RT.tiles([[res.statName ? `${res.statName} = ${RT.fmt(res.stat)}` : '—', res.df != null ? `df ${typeof res.df === 'number' ? RT.fmt(res.df, 1) : res.df}` : 'test statistic'], [St.fmtP(res.p), 'p-value'], [res.lo != null ? `${RT.fmt(res.diff ?? res.stat)} (${RT.fmt(res.lo)} to ${RT.fmt(res.hi)})` : '', res.lo != null ? (res.diff != null ? 'difference, 95% CI' : 'estimate, 95% CI') : '']]));
+      tnotes.forEach((x) => rep.push(RT.note(x)));
       rep.push(RT.note(`Ran the ${res.name}. The test assumes independent rows (one per patient) unless it is a paired test. Normal-approximation p-values are used for rank tests.`));
       return { table: RT.table(['Group', 'n', 'Summary'], rows), report: rep };
     },
   });
   const designMatrix = (t, covs, rowsIdx) => {
     const spec = []; for (const c of covs) {
-      const j = RT.ci(t, c); const vals = rowsIdx.map((i) => t.rows[i][j]); const numOk = vals.filter((v) => !RT.blank(v)).every((v) => RT.num(v) != null);
+      const j = RT.ci(t, c); if (j < 0) throw new Error(`Column "${c}" is not in the table. Choose it again.`); const vals = rowsIdx.map((i) => t.rows[i][j]); const numOk = vals.filter((v) => !RT.blank(v)).every((v) => RT.num(v) != null);
+      const tx = RT.textInNumbers(vals); if (tx) throw new Error(`"${c}" is mostly numbers but has text: ${RT.listCounts(tx)}. TAL won't turn a number column into categories. Fix or clear those values, or leave the column out.`); // shared fix F
       const lv = [...new Set(vals.filter((v) => !RT.blank(v)).map((v) => RT.str(v).trim()))].sort();
       if (numOk && lv.length > 2) spec.push({ name: c, j, kind: 'num' });
       else if (numOk && lv.length === 2 && lv.every((x) => x === '0' || x === '1')) spec.push({ name: c, j, kind: 'num' });
@@ -296,11 +332,12 @@
       { key: 'exact', label: 'Match exactly on (optional)', type: 'col' }, { key: 'seed', label: 'Random seed for ties and order', type: 'num', def: 2026 }],
     run(I, P) {
       const t = I.main, jt = RT.ci(t, P.trt); if (!P.covs || !P.covs.length) throw new Error('Pick at least one covariate.');
-      const idx = t.rows.map((_, i) => i).filter((i) => treat01(t.rows[i][jt]) != null);
+      const idx = t.rows.map((_, i) => i).filter((i) => treat01(t.rows[i][jt]) != null); const noTrt = t.rows.length - idx.length; // shared fix D
+      let calIn = 0.2; if (P.cal !== '' && P.cal != null) { calIn = +P.cal; if (!(calIn > 0)) throw new Error('The caliper must be a number above 0 (blank means 0.2).'); } // shared fix J
       const { X, keep, spec } = designMatrix(t, P.covs, idx); const y = keep.map((i) => treat01(t.rows[i][jt]));
       if (y.filter((v) => v === 1).length < 2 || y.filter((v) => v === 0).length < 2) throw new Error('Need at least two treated and two untreated patients with complete covariates.');
       const fit = St.logistic(X, y); const ps = fit.pred; const lg = ps.map((p) => Math.log(Math.max(p, 1e-9) / Math.max(1 - p, 1e-9)));
-      const cal = (+P.cal || 0.2) * St.sd(lg); const je = RT.ci(t, P.exact);
+      const cal = calIn * St.sd(lg); const je = RT.ci(t, P.exact);
       let seed = +P.seed || 1; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
       const T = keep.map((_, k) => k).filter((k) => y[k] === 1).sort(() => rnd() - 0.5), C = keep.map((_, k) => k).filter((k) => y[k] === 0);
       const used = new Set(), pairs = []; const R = +P.ratio || 1;
@@ -314,9 +351,11 @@
       const bal = spec.map((s, k) => { const col = (set) => set.map((i) => X[i][k]); const tb = T, cb = C, ta = [...matchedT], ca = pairs.map((p) => p[1]); const sm = (a, b) => (s.kind === 'lvl' || spec[k].kind === 'num' && new Set(col(a).concat(col(b))).size <= 2 ? St.smdBin(St.mean(col(a)), St.mean(col(b))) : St.smdCont(col(a), col(b))); return [s.name, RT.round(sm(tb, cb), 3), ta.length && ca.length ? RT.round(sm(ta, ca), 3) : '']; });
       const hist = (set) => { const b = new Array(20).fill(0); set.forEach((k) => b[Math.min(19, Math.floor(ps[k] * 20))]++); return b; };
       return { table: out, extras: [{ name: 'Balance', table: RT.table(['Covariate', 'SMD before', 'SMD after'], bal) }, { name: 'Model', table: RT.table(['Term', 'Coefficient', 'SE', 'p'], ['Intercept', ...spec.map((s) => s.name)].map((n, k) => [n, RT.round(fit.coef[k], 4), RT.round(fit.se[k], 4), St.fmtP(fit.p[k])])) }],
-        report: [RT.tiles([[T.length, 'treated'], [C.length, 'untreated'], [matchedT.size, 'treated matched'], [pairs.length, 'controls matched'], [idx.length - keep.length, 'left out (missing covariates)']]),
+        report: [RT.tiles([[T.length, 'treated'], [C.length, 'untreated'], [matchedT.size, 'treated matched'], [pairs.length, 'controls matched'], [idx.length - keep.length, 'left out (missing covariates)'], [noTrt, 'left out (treatment not readable)']]),
           { type: 'love', title: 'Balance: standardized mean differences (aim for under 0.1)', rows: bal },
           { type: 'hist2', title: 'Propensity scores: treated above, untreated below', a: hist(T), b: hist(C) },
+          ...P.covs.map((c) => { const j = RT.ci(t, c); const nb = t.rows.map((r) => r[j]).filter((v) => !RT.blank(v)); return nb.some((v) => RT.num(v) == null) ? RT.variantNote(`"${c}"`, RT.variants(nb)) : ''; }).filter(Boolean).map((x) => RT.note(x)),
+          ...(noTrt ? [RT.note(`${noTrt} row${noTrt > 1 ? 's have' : ' has'} a treatment value that is not 1/0 or Yes/No and ${noTrt > 1 ? 'were' : 'was'} left out.`)] : []),
           RT.note(`${fit.separation ? 'Warning: some covariates almost perfectly predict treatment; scores near 0 or 1 cannot match well. ' : ''}Caliper ${RT.fmt(cal, 3)} on the logit scale. Matching without replacement, greedy nearest neighbour in random order. Analyse the matched set with methods that account for matching.`)] };
     },
   });
@@ -324,7 +363,7 @@
     const jo = RT.ci(t, over.out || P.out), je = RT.ci(t, P.exp); const cut = over.ecut ?? P.ecut, ocut = over.ocut ?? P.ocut;
     const ex = (v) => (cut !== '' && cut != null ? (RT.num(v) == null ? null : RT.num(v) >= +cut ? 1 : 0) : treat01(v));
     const ov = (v) => (ocut !== '' && ocut != null ? (RT.num(v) == null ? null : RT.num(v) >= +ocut ? 1 : 0) : P.otype === 'bin' ? treat01(v) : RT.num(v));
-    const covs = (over.covs || P.covs || []).filter((c) => RT.ci(t, c) >= 0);
+    const covs = over.covs || P.covs || []; const gone = covs.filter((c) => RT.ci(t, c) < 0); if (gone.length) return { n: '', err: `column ${gone.map((c) => `"${c}"`).join(', ')} is not in the table, so this analysis was not run` }; // shared fix D: never dropped silently
     const idx = rowsIdx.filter((i) => ex(t.rows[i][je]) != null && ov(t.rows[i][jo]) != null);
     const { X, keep } = designMatrix(t, covs, idx); const xs = keep.map((i) => ex(t.rows[i][je])), ys = keep.map((i) => ov(t.rows[i][jo]));
     const bin = P.otype === 'bin' || (ocut !== '' && ocut != null);
@@ -373,14 +412,20 @@
   /* ================= Setup and export ================= */
   const safeName = (s, taken, max = 26) => { let n = RT.str(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, ''); if (!/^[a-z]/.test(n)) n = 'v_' + n; n = n.slice(0, max).replace(/_+$/, '') || 'var'; let k = n, i = 2; while (taken.has(k)) k = `${n.slice(0, max - 3)}_${i++}`; taken.add(k); return k; };
   const IDENT = /mrn|name|dob|birth|address|street|zip|postal|phone|email|ssn|social|accession|medical.?record/i;
-  const inferType = (t, j) => {
+  // shared fix K (Dec 2026): ID columns (by name) are text, so leading zeros and long numbers survive exports
+  const IDCOL = /^(mrn|id)$|\bmrn\b|medical.?record|record.?(id|no|number)|patient.?(id|no|number)|subject.?id|study.?id|\bcsn\b|accession|encounter.?(id|no|number)|(^|[\s_])id$/i;
+  RT.isIdCol = (name) => IDCOL.test(RT.str(name).trim());
+  const inferType = (t, j, opt) => {
     const vals = t.rows.map((r) => r[j]).filter((v) => !RT.blank(v)); const d = new Set(vals.map((v) => RT.str(v).trim()));
     if (!vals.length) return { type: 'text' };
-    if (RT.isDateCol(t, j)) return { type: 'date', time: vals.some((v) => /\d{2}:\d{2}/.test(RT.str(v))) };
+    if (RT.isIdCol(t.cols[j])) return { type: 'text', id: true };
+    // shared fix E: the shared date reader decides (US dates and date-times count); unreadable entries are counted
+    if (RT.isDateCol(t, j)) { const bad = vals.filter((v) => !RT.dateText(v)); return { type: 'date', time: vals.some((v) => RT.hasTime(v)), bad: bad.length, badVals: [...new Set(bad.map((v) => RT.str(v).trim()))].slice(0, 10) }; }
+    const maxcat = opt && opt.maxcat != null ? opt.maxcat : 12;
     const nums = vals.map(RT.num);
     if (nums.every((x) => x != null)) { if (d.size <= 2 && [...d].every((x) => x === '0' || x === '1')) return { type: 'yesno' }; return { type: 'number', int: nums.every((x) => Number.isInteger(x)), min: Math.min(...nums), max: Math.max(...nums) }; }
     if ([...d].every((x) => RT.truthy(x) != null) && d.size <= 4) return { type: 'yesno' };
-    if (d.size <= 12 && d.size < vals.length / 2) return { type: 'cat', levels: [...d].sort() };
+    if (d.size <= maxcat && d.size < vals.length / 2) return { type: 'cat', levels: [...d].sort() };
     return { type: 'text' };
   };
   RT.inferType = inferType;
@@ -408,11 +453,12 @@
       if (P.mode === 'list') {
         const jn = RT.ci(t, P.lname), jl = RT.ci(t, P.llabel), jt = RT.ci(t, P.ltype), jc = RT.ci(t, P.lchoice); if (jn < 0) throw new Error('Choose the name column of the variable list.');
         for (const r of t.rows) { if (RT.blank(r[jn])) continue; const ty = RT.lc(r[jt]); const ch = RT.str(r[jc]); let type = /date/.test(ty) ? 'date' : /int|num|cont|float|dec/.test(ty) ? 'number' : /yes|bool|bin/.test(ty) ? 'yesno' : /note|long|free/.test(ty) ? 'notes' : ch ? 'cat' : 'text'; const info = type === 'cat' ? { levels: ch.split(/[|;,]/).map((x) => x.replace(/^\s*\d+\s*[=,:]\s*/, '').trim()).filter(Boolean) } : { int: /int/.test(ty) }; map.push([RT.str(r[jn]), add(RT.str(r[jn]), RT.str(r[jl]) || RT.str(r[jn]), type, info), type]); }
-      } else t.cols.forEach((c, j) => { const inf = inferType(t, j); map.push([c, add(c, c, inf.type, inf), inf.type]); });
+      } else t.cols.forEach((c, j) => { const inf = inferType(t, j); map.push([c, add(c, c, inf.type, inf), inf.id ? 'text (ID)' : inf.type]); });
+      const vnotes = P.mode === 'list' ? [] : t.cols.map((c, j) => { const inf = inferType(t, j); return inf.type === 'cat' ? RT.variantNote(`"${c}"`, RT.variants(t.rows.map((r) => r[j]))) : ''; }).filter(Boolean); // shared fix G
       const csv = RT.toCsv({ cols: REDCAP_HEAD, rows }).replace(/^﻿/, '');
       return { table: RT.table(REDCAP_HEAD, rows), extras: [{ name: 'Name changes', table: RT.table(['Original', 'REDCap field', 'Type'], map) }],
         report: [RT.tiles([[rows.length, 'fields (with record_id)'], [rows.filter((r) => r[10] === 'y').length, 'marked as identifiers'], [rows.filter((r) => r[3] === 'radio').length, 'multiple choice']]), { type: 'files', files: [{ name: `${form}_data_dictionary.csv`, data: csv, mime: 'text/csv', label: 'Save the REDCap dictionary (.csv)' }] },
-          RT.note('Field names are lowercase with underscores, at most 26 characters. Check choices and validation in REDCap\'s Data Dictionary page before you upload into a project in production.')] };
+          ...vnotes.map((x) => RT.note(x)), RT.note('Field names are lowercase with underscores, at most 26 characters. ID columns are text fields, so leading zeros are kept. Check choices and validation in REDCap\'s Data Dictionary page before you upload into a project in production.')] };
     },
   });
   RT.tool({
@@ -421,41 +467,111 @@
     inputs: [{ key: 'main', label: 'Final analysis table' }],
     params: [{ key: 'maxcat', label: 'Text columns with at most this many values become coded categories', type: 'num', def: 12 }, { key: 'base', label: 'File name', type: 'text', def: 'analysis' }],
     run(I, P) {
-      const t = I.main, taken = new Set(), base = safeName(P.base || 'analysis', new Set(), 40); const vars = t.cols.map((c, j) => { const inf = inferType(t, j); let levels = null; if (inf.type === 'cat' && inf.levels.length <= (+P.maxcat || 12)) levels = inf.levels; if (inf.type === 'yesno') levels = null; return { orig: c, name: safeName(c, taken, 32), j, inf, levels }; });
-      const out = { cols: vars.map((v) => v.name), rows: t.rows.map((r) => vars.map((v) => { const x = r[v.j]; if (RT.blank(x)) return ''; if (v.levels) return v.levels.indexOf(RT.str(x).trim()) + 1; if (v.inf.type === 'yesno') { const tr = RT.truthy(x); return tr == null ? RT.num(x) : tr ? 1 : 0; } if (v.inf.type === 'date') return RT.iso(RT.date(x)); return x; })) };
+      // shared fixes J (blank = 12; 0 = no coded categories; more than 12 now works), K (ID columns as text), E (date-times keep their time),
+      // D (unreadable dates counted and listed), F ("90+" in a number column is reported), G (spelling variants reported)
+      const mc = P.maxcat === '' || P.maxcat == null ? 12 : +P.maxcat; if (!(mc >= 0) || !Number.isInteger(mc)) throw new Error('"At most this many values" must be a whole number (0 means no coded categories).');
+      const t = I.main, taken = new Set(), base = safeName(P.base || 'analysis', new Set(), 40); const vars = t.cols.map((c, j) => { const inf = inferType(t, j, { maxcat: Math.max(mc, 1) }); let levels = null; if (inf.type === 'cat' && mc > 0 && inf.levels.length <= mc) levels = inf.levels; if (inf.type === 'yesno') levels = null; return { orig: c, name: safeName(c, taken, 32), j, inf, levels }; });
+      const badDates = []; const notes = [];
+      const out = { cols: vars.map((v) => v.name), rows: t.rows.map((r, i) => vars.map((v) => { const x = r[v.j]; if (RT.blank(x)) return ''; if (v.levels) return v.levels.indexOf(RT.str(x).trim()) + 1; if (v.inf.type === 'yesno') { const tr = RT.truthy(x); return tr == null ? RT.num(x) : tr ? 1 : 0; } if (v.inf.type === 'date') { const d = RT.date(x); if (d == null) { if (badDates.length < 5000) badDates.push([i + 1, v.orig, RT.str(x)]); return ''; } return RT.iso(d, v.inf.time); } return x; })) };
+      if (badDates.length) notes.push(`${badDates.length} date entr${badDates.length > 1 ? 'ies' : 'y'} could not be read and ${badDates.length > 1 ? 'were' : 'was'} written blank; see "Dates not written".`);
+      for (const v of vars) {
+        if (v.inf.type === 'text' && !v.inf.id) { const tx = RT.textInNumbers(t.rows.map((r) => r[v.j])); if (tx) notes.push(`"${v.orig}" is mostly numbers but has text (${RT.listCounts(tx)}), so it was written as text. Fix those values to export it as a number.`); }
+        if (v.inf.type === 'cat') { const vn = RT.variantNote(`"${v.orig}"`, RT.variants(t.rows.map((r) => r[v.j]))); if (vn) notes.push(vn); }
+      }
+      const idVars = vars.filter((v) => v.inf.id);
+      if (idVars.length) notes.push(`Kept as text so leading zeros stay: ${idVars.map((v) => v.orig).join(', ')}.`);
+      if (vars.some((v) => v.inf.type === 'date' && v.inf.time)) notes.push('Date-and-time columns are written as yyyy-mm-dd hh:mm. SPSS reads them as text; Stata and R convert them.');
       const q = (s) => String(s).replace(/"/g, "'");
       const dateVars = vars.filter((v) => v.inf.type === 'date');
-      const sps = [`* SPSS syntax: run from the folder that holds ${base}.csv.`, `GET DATA /TYPE=TXT /FILE="${base}.csv" /DELCASE=LINE /DELIMITERS="," /QUALIFIER='"' /ARRANGEMENT=DELIMITED /FIRSTCASE=2 /VARIABLES=`, ...vars.map((v) => `  ${v.name} ${v.inf.type === 'number' || v.levels || v.inf.type === 'yesno' ? 'F8.2' : v.inf.type === 'date' ? 'SDATE10' : 'A255'}`), '.', 'VARIABLE LABELS', ...vars.map((v, i) => `  ${v.name} "${q(v.orig)}"${i === vars.length - 1 ? '.' : ''}`), ...vars.filter((v) => v.levels || v.inf.type === 'yesno').map((v) => `VALUE LABELS ${v.name} ${v.levels ? v.levels.map((l, k) => `${k + 1} "${q(l)}"`).join(' ') : '1 "Yes" 0 "No"'}.`), 'EXECUTE.'].join('\n');
-      const doF = [`* Stata do-file: run from the folder that holds ${base}.csv.`, `import delimited using "${base}.csv", clear varnames(1) encoding("utf-8")`, ...vars.map((v) => `label variable ${v.name} "${q(v.orig).slice(0, 80)}"`), ...vars.filter((v) => v.levels || v.inf.type === 'yesno').map((v) => `label define ${v.name.slice(0, 28)}_l ${v.levels ? v.levels.map((l, k) => `${k + 1} "${q(l)}"`).join(' ') : '1 "Yes" 0 "No"'}\nlabel values ${v.name} ${v.name.slice(0, 28)}_l`), ...dateVars.map((v) => `gen ${v.name.slice(0, 26)}_d = date(${v.name}, "YMD")\nformat ${v.name.slice(0, 26)}_d %td`)].join('\n');
-      const R = [`# R script: run from the folder that holds ${base}.csv.`, `d <- read.csv("${base}.csv", stringsAsFactors = FALSE, check.names = FALSE)`, ...vars.filter((v) => v.levels).map((v) => `d$${v.name} <- factor(d$${v.name}, levels = ${'c(' + v.levels.map((_, k) => k + 1).join(', ') + ')'}, labels = c(${v.levels.map((l) => `"${q(l)}"`).join(', ')}))`), ...dateVars.map((v) => `d$${v.name} <- as.Date(d$${v.name})`), `labels <- c(${vars.map((v) => `${v.name} = "${q(v.orig)}"`).join(', ')})`, 'for (n in names(labels)) attr(d[[n]], "label") <- labels[[n]]', 'str(d)'].join('\n');
-      const dict = RT.table(['Variable', 'Original column', 'Type', 'Codes'], vars.map((v) => [v.name, v.orig, v.levels ? 'coded category' : v.inf.type, v.levels ? v.levels.map((l, k) => `${k + 1} = ${l}`).join('; ') : v.inf.type === 'yesno' ? '1 = Yes; 0 = No' : '']));
-      return { table: out, extras: [{ name: 'Variable dictionary', table: dict }],
+      const sps = [`* SPSS syntax: run from the folder that holds ${base}.csv.`, `GET DATA /TYPE=TXT /FILE="${base}.csv" /DELCASE=LINE /DELIMITERS="," /QUALIFIER='"' /ARRANGEMENT=DELIMITED /FIRSTCASE=2 /VARIABLES=`, ...vars.map((v) => `  ${v.name} ${v.inf.type === 'number' || v.levels || v.inf.type === 'yesno' ? 'F8.2' : v.inf.type === 'date' ? (v.inf.time ? 'A16' : 'SDATE10') : 'A255'}`), '.', 'VARIABLE LABELS', ...vars.map((v, i) => `  ${v.name} "${q(v.orig)}"${i === vars.length - 1 ? '.' : ''}`), ...vars.filter((v) => v.levels || v.inf.type === 'yesno').map((v) => `VALUE LABELS ${v.name} ${v.levels ? v.levels.map((l, k) => `${k + 1} "${q(l)}"`).join(' ') : '1 "Yes" 0 "No"'}.`), 'EXECUTE.'].join('\n');
+      const doF = [`* Stata do-file: run from the folder that holds ${base}.csv.`, `import delimited using "${base}.csv", clear varnames(1) encoding("utf-8")${idVars.length ? ` stringcols(${idVars.map((v) => vars.indexOf(v) + 1).join(' ')})` : ''}`, ...vars.map((v) => `label variable ${v.name} "${q(v.orig).slice(0, 80)}"`), ...vars.filter((v) => v.levels || v.inf.type === 'yesno').map((v) => `label define ${v.name.slice(0, 28)}_l ${v.levels ? v.levels.map((l, k) => `${k + 1} "${q(l)}"`).join(' ') : '1 "Yes" 0 "No"'}\nlabel values ${v.name} ${v.name.slice(0, 28)}_l`), ...dateVars.map((v) => (v.inf.time ? `gen double ${v.name.slice(0, 26)}_t = clock(${v.name}, "YMDhm")\nformat ${v.name.slice(0, 26)}_t %tc` : `gen ${v.name.slice(0, 26)}_d = date(${v.name}, "YMD")\nformat ${v.name.slice(0, 26)}_d %td`))].join('\n');
+      const R = [`# R script: run from the folder that holds ${base}.csv.`, `d <- read.csv("${base}.csv", stringsAsFactors = FALSE, check.names = FALSE${idVars.length ? `, colClasses = c(${idVars.map((v) => `${v.name} = "character"`).join(', ')})` : ''})`, ...vars.filter((v) => v.levels).map((v) => `d$${v.name} <- factor(d$${v.name}, levels = ${'c(' + v.levels.map((_, k) => k + 1).join(', ') + ')'}, labels = c(${v.levels.map((l) => `"${q(l)}"`).join(', ')}))`), ...dateVars.map((v) => (v.inf.time ? `d$${v.name} <- as.POSIXct(d$${v.name}, format = "%Y-%m-%d %H:%M", tz = "UTC")` : `d$${v.name} <- as.Date(d$${v.name})`)), `labels <- c(${vars.map((v) => `${v.name} = "${q(v.orig)}"`).join(', ')})`, 'for (n in names(labels)) attr(d[[n]], "label") <- labels[[n]]', 'str(d)'].join('\n');
+      const dict = RT.table(['Variable', 'Original column', 'Type', 'Codes'], vars.map((v) => [v.name, v.orig, v.levels ? 'coded category' : v.inf.id ? 'text (ID)' : v.inf.type === 'date' && v.inf.time ? 'date and time' : v.inf.type, v.levels ? v.levels.map((l, k) => `${k + 1} = ${l}`).join('; ') : v.inf.type === 'yesno' ? '1 = Yes; 0 = No' : '']));
+      return { table: out, extras: [{ name: 'Variable dictionary', table: dict }, ...(badDates.length ? [{ name: 'Dates not written', table: RT.table(['Row', 'Column', 'Value'], badDates) }] : [])],
         report: [RT.tiles([[vars.length, 'variables'], [vars.filter((v) => v.levels).length, 'coded categories'], [vars.filter((v) => v.name !== v.orig).length, 'renamed']]),
           { type: 'files', files: [{ name: `${base}.csv`, data: RT.toCsv(out), mime: 'text/csv', label: 'Data (.csv)' }, { name: `${base}.sps`, data: sps, mime: 'text/plain', label: 'SPSS syntax (.sps)' }, { name: `${base}.do`, data: doF, mime: 'text/plain', label: 'Stata do-file (.do)' }, { name: `${base}.R`, data: R, mime: 'text/plain', label: 'R script (.R)' }] },
-          RT.note('Save the data file and the script into the same folder, then run the script.')] };
+          ...notes.map((x) => RT.note(x)), RT.note('Save the data file and the script into the same folder, then run the script.')] };
     },
   });
   RT.tool({
     id: 'deid', group: 'setup', name: 'De-identifier', icon: 'shield',
     desc: 'Replaces MRNs with study IDs, shifts dates by a fixed random number of days per patient, drops identifier columns and scrubs names, numbers and emails from free text. The key is kept as a separate table.',
     inputs: [{ key: 'main', label: 'Table' }, { key: 'other', label: 'Earlier key (optional, keeps the same study IDs)', need: false }],
+    // Dec 2026 audit fixes I1-I10: see tool-audits/23-deidentifier-and-shared-fixes-report.md
     params: [{ key: 'mrn', label: 'Patient ID column', type: 'col', guess: MRN, need: true }, { key: 'prefix', label: 'Study ID prefix', type: 'text', def: 'S' },
-      { key: 'drop', label: 'Columns to remove', type: 'cols', guess: /name|address|street|phone|email|ssn|social|zip|postal|accession|contact/i, not: /lab|test|drug|med|site|scale/i },
-      { key: 'shift', label: 'Shift dates by a random number of days per patient', type: 'bool', def: false }, { key: 'maxShift', label: 'Largest shift (days, either way)', type: 'num', def: 30 },
-      { key: 'scrub', label: 'Free-text columns to scrub', type: 'cols', guess: /note|comment|text|report|impression|narrative/i }],
+      { key: 'drop', label: 'Columns to remove', type: 'cols', emptyOk: true, guess: /name|address|street|city|phone|fax|email|ssn|social|zip|postal|accession|contact|birth|\bdob\b|insurance|member|account|acct|encounter|\bcsn\b|\bfin\b|visit.?(id|no|number)|license|licence|passport|device|serial|\bip\b|url|photo/i, not: /\blab|test|drug|medication|site|scale/i },
+      { key: 'shift', label: 'Shift dates by a random number of days per patient', type: 'bool', def: true }, { key: 'maxShift', label: 'Largest shift (days, either way)', type: 'num', def: 30 },
+      { key: 'keyShift', label: 'Earlier key: patients with no date shift in it', type: 'select', def: 'stop', options: [['stop', 'Stop and tell me'], ['new', 'Give them a new shift (their dates will differ from earlier exports)']] },
+      { key: 'scrub', label: 'Free-text columns to scrub', type: 'cols', emptyOk: true, guess: /note|comment|text|report|impression|narrative/i },
+      { key: 'keepUnits', label: 'Free text: keep numbers followed by a clinical unit (15 mL, 7 mm) and blood pressures', type: 'bool', def: false }],
     run(I, P) {
       const t = I.main, jm = RT.ci(t, P.mrn); const key = new Map();
-      if (I.other) { const K = I.other, km = RT.ci(K, RT.guessCol(K.cols, /mrn|patient/i) || K.cols[0]), ks = RT.ci(K, RT.guessCol(K.cols, /study/i) || K.cols[1]), kd = RT.ci(K, RT.guessCol(K.cols, /shift/i)); K.rows.forEach((r) => key.set(RT.mrn(r[km]), { id: RT.str(r[ks]), sh: kd >= 0 ? RT.num(r[kd]) || 0 : 0 })); }
-      let n = key.size; const used = new Set([...key.values()].map((v) => v.id)); const mx = Math.max(1, +P.maxShift || 30);
-      const idOf = (m) => { if (!key.has(m)) { let id; do { id = `${P.prefix || 'S'}${String(++n).padStart(4, '0')}`; } while (used.has(id)); used.add(id); const a = new Uint32Array(1); (root.crypto || require('crypto').webcrypto).getRandomValues(a); let sh = (a[0] % (2 * mx + 1)) - mx; if (sh === 0) sh = 1; key.set(m, { id, sh }); } return key.get(m); };
-      const drop = new Set((P.drop || []).map((c) => RT.ci(t, c))); const scrub = new Set((P.scrub || []).map((c) => RT.ci(t, c)));
-      const dcols = new Set(t.cols.map((_, j) => j).filter((j) => RT.isDateCol(t, j)));
+      let mx = 30;
+      if (P.shift) { if (P.maxShift !== '' && P.maxShift != null) { mx = +P.maxShift; if (!Number.isInteger(mx) || mx < 1) throw new Error('Largest shift must be a whole number of days, 1 or more.'); } }
+      const rng = (n) => { const lim = Math.floor(4294967296 / n) * n; const a = new Uint32Array(1); const c = root.crypto || require('crypto').webcrypto; do c.getRandomValues(a); while (a[0] >= lim); return a[0] % n; };
+      const drawShift = () => { let sh; do sh = rng(2 * mx + 1) - mx; while (sh === 0); return sh; }; // I10: draw again on 0, every other shift equally likely
+      let noShift = 0;
+      if (I.other) {
+        const K = I.other, km = RT.ci(K, RT.guessCol(K.cols, [/^mrn$/i, /mrn|patient/i]) || K.cols[0]), ks = RT.ci(K, RT.guessCol(K.cols, /study/i) || K.cols[1]), kd = RT.ci(K, RT.guessCol(K.cols, /shift/i));
+        K.rows.forEach((r) => { const m = RT.mrn(r[km]); if (!m) return; const sh = kd >= 0 ? RT.num(r[kd]) : null; key.set(m, { id: RT.str(r[ks]).trim(), sh: sh == null || sh === 0 ? null : Math.round(sh) }); }); // I6: key MRNs are read exactly as written
+        if (P.shift) { const miss = [...key.values()].filter((v) => v.sh == null); noShift = miss.length; if (miss.length && P.keyShift !== 'new') throw new Error(`The earlier key has ${miss.length} patient${miss.length > 1 ? 's' : ''} with no date shift (or a shift of 0), so their dates would stay real. Choose "Give them a new shift" under "Earlier key", or turn date shifting off.`); miss.forEach((v) => { v.sh = drawShift(); v.newShift = true; }); }
+      }
+      // I3: blank patient IDs never share a study ID; those rows are left out and counted. IDs keep their leading zeros (shared fix A).
+      const blankRows = []; t.rows.forEach((r, i) => { if (!RT.mrn(r[jm])) blankRows.push(i + 1); });
+      // I8: new patients get study IDs in random order, not in row order
+      const fresh = [...new Set(t.rows.map((r) => RT.mrn(r[jm])).filter((m) => m && !key.has(m)))];
+      for (let i = fresh.length - 1; i > 0; i--) { const k = rng(i + 1); [fresh[i], fresh[k]] = [fresh[k], fresh[i]]; }
+      let n = key.size; const used = new Set([...key.values()].map((v) => v.id));
+      for (const m of fresh) { let id; do { id = `${P.prefix || 'S'}${String(++n).padStart(4, '0')}`; } while (used.has(id)); used.add(id); key.set(m, { id, sh: P.shift ? drawShift() : null, isNew: true }); }
+      const drop = new Set((P.drop || []).map((c) => RT.ci(t, c)).filter((j) => j >= 0 && j !== jm)); const scrub = new Set((P.scrub || []).map((c) => RT.ci(t, c)).filter((j) => j >= 0));
+      // I1: a date column is any column where TAL's date reader can read at least half of the filled cells (US, day-first, ISO,
+      // month names, date-times, Excel dates), or a column named like a date with at least one readable date. Day/month order is
+      // worked out per column; every readable date is shifted, the rest are listed.
       const keepJ = t.cols.map((_, j) => j).filter((j) => !drop.has(j));
-      const rows = t.rows.map((r) => { const k = idOf(RT.mrn(r[jm])); return keepJ.map((j) => { if (j === jm) return k.id; const v = r[j]; if (P.shift && dcols.has(j)) { const d = RT.date(v); return d == null ? v : RT.iso(d + k.sh * RT.DAY, /\d{2}:\d{2}/.test(RT.str(v))); } if (scrub.has(j)) return E.scrubText(v); return v; }); });
+      const dinfo = new Map(); const ambig = [];
+      for (const j of keepJ) {
+        if (j === jm || scrub.has(j)) continue;
+        const named = /date|\bdob\b|birth|admi|discharge|death|died|dt$|_dt\b|time/i.test(t.cols[j]);
+        let nb = 0, ok = 0; const txt = [];
+        for (const r of t.rows) { const v = r[j]; if (RT.blank(v)) continue; nb++; if (RT.dateText(v)) { ok++; if (typeof v === 'string' && txt.length < 500) txt.push(v.trim()); } }
+        if (!nb || !(ok / nb >= 0.5 || (named && ok > 0))) continue;
+        const det = E.detectDateOrder ? E.detectDateOrder(txt) : { order: 'unknown', amb: 0 };
+        const order = det.order === 'dmy' || det.order === 'mdy' ? det.order : RT.dateOrder;
+        if (det.order !== 'dmy' && det.order !== 'mdy' && det.amb > 0) ambig.push(t.cols[j]);
+        dinfo.set(j, { order, shifted: 0, notShifted: 0 });
+      }
+      const readD = (v, order) => { if (v == null || v === '') return null; if (typeof v === 'object' && 'd' in v) return v.d; if (v instanceof Date) return RT.date(v); if (typeof v === 'number') return null; const s = String(v).trim(); if (!/\D/.test(s)) return null; return E.parseDate(s, order); };
+      const notShifted = []; const blankSet = new Set(blankRows);
+      const rows = [];
+      t.rows.forEach((r, i) => {
+        if (blankSet.has(i + 1)) return;
+        const k = key.get(RT.mrn(r[jm]));
+        rows.push(keepJ.map((j) => {
+          if (j === jm) return k.id; const v = r[j];
+          if (P.shift && dinfo.has(j)) { const di = dinfo.get(j); if (RT.blank(v)) return v; const d = readD(v, di.order); if (d == null) { di.notShifted++; if (notShifted.length < 5000) notShifted.push([i + 1, t.cols[j], RT.str(v)]); return v; } di.shifted++; return RT.iso(d + k.sh * RT.DAY, RT.hasTime(v)); }
+          if (scrub.has(j)) return E.scrubText(v, { keepUnits: !!P.keepUnits });
+          return v;
+        }));
+      });
       const cols = keepJ.map((j) => (j === jm ? 'Study ID' : t.cols[j]));
-      const keyT = RT.table(['MRN', 'Study ID', 'Date shift (days)'], [...key].map(([m, v]) => [m, v.id, P.shift ? v.sh : 0]));
-      return { table: { cols, rows }, extras: [{ name: 'ID key (keep separately)', table: keyT }],
-        report: [RT.tiles([[key.size, 'study IDs'], [drop.size, 'columns removed'], [P.shift ? dcols.size : 0, 'date columns shifted'], [scrub.size, 'text columns scrubbed']]), RT.note('The key links study IDs back to MRNs: save it separately, store it where your IRB says, and never send it with the data. Text scrubbing catches common patterns only; read free text before sharing it.')] };
+      // I6: the key keeps each MRN exactly as written (leading zeros kept); a blank shift means no shift was given
+      const keyT = RT.table(['MRN', 'Study ID', 'Date shift (days)'], [...key].map(([m, v]) => [m, v.id, v.sh == null ? '' : v.sh]));
+      const extras = [{ name: 'ID key (keep separately)', table: keyT }];
+      if (notShifted.length) extras.push({ name: 'Dates not shifted', table: RT.table(['Row', 'Column', 'Value'], notShifted) });
+      if (blankRows.length) extras.push({ name: 'Rows left out (no patient ID)', table: RT.table(['Row'], blankRows.map((x) => [x])) });
+      const nNot = [...dinfo.values()].reduce((a, d) => a + d.notShifted, 0);
+      const notes = [];
+      if (!P.shift && dinfo.size) notes.push(`Dates were not shifted: ${dinfo.size} date column${dinfo.size > 1 ? 's keep' : ' keeps'} real dates (${[...dinfo.keys()].map((j) => t.cols[j]).join(', ')}). Turn on date shifting to change this.`);
+      if (P.shift && nNot) notes.push(`${nNot} cell${nNot > 1 ? 's' : ''} in date columns could not be read as dates and ${nNot > 1 ? 'were' : 'was'} left as written; see "Dates not shifted" and check them before sharing.`);
+      if (P.shift && ambig.length) notes.push(`Day and month order could not be worked out from the values in ${ambig.map((c) => `"${c}"`).join(', ')}, so TAL's date setting (${RT.dateOrder}) was used. Check one known date.`);
+      if (blankRows.length) notes.push(`${blankRows.length} row${blankRows.length > 1 ? 's have' : ' has'} no patient ID and ${blankRows.length > 1 ? 'were' : 'was'} left out, so different patients are never merged under one study ID (row numbers in "Rows left out").`);
+      if (noShift && P.shift) notes.push(`${noShift} patient${noShift > 1 ? 's' : ''} from the earlier key had no date shift and got a new one; their dates differ from earlier exports. The new shifts are in the key.`);
+      if (drop.size) notes.push(`Columns removed: ${[...drop].map((j) => t.cols[j]).join(', ')}.`);
+      const maybe = keepJ.filter((j) => j !== jm && /name|address|phone|email|zip|birth|dob|insurance|account|ssn|mrn|record/i.test(t.cols[j])); if (maybe.length) notes.push(`Kept, but the name suggests an identifier: ${maybe.map((j) => t.cols[j]).join(', ')}. Remove them if they identify patients.`);
+      notes.push('The key links study IDs back to MRNs: save it separately, store it where your IRB says, and never send it with the data. Text scrubbing catches common patterns only (names after a title or "Patient", emails, phone and long numbers, dates, street addresses, ages over 89); it misses most plain names and towns. Read free text before sharing it.');
+      return { table: { cols, rows }, extras,
+        report: [RT.tiles([[key.size, 'study IDs'], [drop.size, 'columns removed'], [P.shift ? dinfo.size : 0, 'date columns shifted'], [nNot, 'date cells not shifted'], [blankRows.length, 'rows left out (no ID)'], [scrub.size, 'text columns scrubbed']]), ...notes.map((x) => RT.note(x))],
+        log: [`Study ID column replaces "${t.cols[jm]}". ${P.shift ? `Dates shifted by a random whole number of days per patient between -${mx} and ${mx} (never 0).` : 'Dates not shifted.'}`] };
     },
   });
   RT.tool({

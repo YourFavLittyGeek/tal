@@ -1,0 +1,24 @@
+sha256:
+   true, true, true, true, true
+sampleCohort:
+   MRN: id | Age: continuous | Sex: categorical [F, Female, M, Male] | Index Date: date | Hypertension: binary | Diabetes: categorical [No, Yes] | Heart failure: categorical [N, Y] | Prior stroke: binary | Vascular disease: binary | Smoking status: categorical [1 ppd, Never smoker, Unknown, current … 8 levels] | Race: categorical [AA, Asian, Black or African American, Caucasian … 8 levels] | Education years: continuous | Anticoagulant: binary | NIHSS admission: continuous | ICH at follow-up: binary | mRS 90 days: continuous | Death Date: date | Last Follow-up: date
+sampleLab:
+   MRN: continuous | Lab Name: categorical [CREATININE, SERUM, GLUCOSE, HEMOGLOBIN, INR … 10 levels] | Result Value: continuous (9 text left out) | Reference Range: categorical [0.1-2.2, 0.59 - 1.04, 0.9-1.1, 11.6-15.0 … 12 levels] | Units: categorical [/uL, 10^9/L, K/uL, g/L … 19 levels] | Result Date: categorical [01/07/2023 08:02 AM, 01/07/2025 12:11 PM, 01/12/2024 03:56 PM, 01/13/2025 08:34 PM … 1210 levels]
+studyId:
+   Study ID: categorical [S0001, S0002, S0003, S0004] | Patient ID: continuous | study_id: id
+repeatedMrn:
+   MRN: continuous | Value: continuous
+dateCells:
+   Index date: categorical [[object Object]]
+dateTime:
+   Arrival: categorical [2024-01-05 08:30, 2024-01-06 09:15, 2024-01-07 10:00]
+missingWords:
+   Smoker: categorical [., No, Unknown, Yes … 6 levels]   nMissing=1
+ageText:
+   Age: categorical [33, 45, 49, 62 … 8 levels]
+levelOrder:
+   Grade: categorical [Grade 1, Grade 10, Grade 2, Grade 3]
+fingerprint:
+   same table: 70cf41cebbed | rows and columns swapped: 70cf41cebbed | "1.0" for 1: 0a31a184985e | " 1 " for 1: 70cf41cebbed
+speed:
+   1032 ms for 200,000 rows x 10 columns (describe + fingerprint, the fingerprint is computed twice)

@@ -45,6 +45,7 @@
   /* ---------- built-in kinds ---------- */
   // rules run in order on the normalised text; a matched span is removed before later rules look,
   // so "american indian" is never read again as "indian", and "non smoker" never as "smoker".
+  const SHORT_NOT = new Set(['no', 'not', 'non', 'none', 'nil', 'yes', 'neg', 'pos', 'na', 'nk', 'unk']);
   const R = (cat, re, note, fallback) => ({ cat, re: new RegExp(re, 'g'), note, fallback });
   const KINDS = {};
   KINDS.smoking = {
@@ -162,6 +163,9 @@
     if (opt.num9 && SENTINEL.test(s0)) return { to: null, how: 'blank', why: 'missing-value code' };
     if (K.exact && Object.prototype.hasOwnProperty.call(K.exact, s0)) { const to = K.exact[s0]; return to ? { to, how: 'rule', why: `"${s0}" is a standard code` } : { to: undefined, how: 'unmatched', why: 'number code: give it a label in the mapping' }; }
     if (isNum(s0) && kind !== 'yesno') return { to: undefined, how: 'unmatched', why: 'number code: give it a label in the mapping' };
+    // shared fix H (Tool 9 H3): "not positive", "non-positive", "not yes" are negated Yes words. They are left unsorted
+    // for the study team instead of being read as Yes ("not present" stays No through the No rule).
+    if (kind === 'yesno' && /\b(not|non)[\s-]*(yes|positive|confirmed|known|true|diagnosed)\b/.test(s0)) return { to: undefined, how: 'unmatched', why: 'says "not" before a Yes word; sort it yourself' };
     let s = s0, why = 'built-in rule';
     let hits = scan(s, K);
     if (!hits.strong && !hits.unknown) {
@@ -715,6 +719,7 @@
       for (const g of full) {
         if (g.fromRecipe || !g.n) continue;
         const a = H.norm(g.name); if (!/^[a-z]{1,4}$/.test(a)) continue;
+        if (SHORT_NOT.has(a)) continue; // shared fix H (Tool 9 H2): an answer word such as "no" is never a short form of another answer
         const fits = full.filter((h) => { if (h === g || !h.n) return false; const b = H.norm(h.name); if (b.length <= a.length) return false; const w = b.split(' '); return b.startsWith(a) && w[0].startsWith(a) ? true : (w.length >= 2 && w.length === a.length && w.map((x) => x[0]).join('') === a); });
         if (fits.length !== 1) continue;
         const h = fits[0];

@@ -1,0 +1,6 @@
+OK   sample data: Cohort v2 is the new version, v1 the old
+OK   result shows the new tiles
+OK   result offers the Added and removed rows sheet
+OK   sample reads the right way round (Site is new)
+OK   missing saved key gives a clear message on the page
+t_diffui: 5 passed, 0 failed; errors 0 []

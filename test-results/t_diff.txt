@@ -1,0 +1,2 @@
+speed 100k x 40: 953 ms
+t_diff: 44 passed, 0 failed

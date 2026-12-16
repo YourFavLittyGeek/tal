@@ -1,4 +1,4 @@
 rows | group ms | approve ms | run ms | whole tool (2 columns approved) ms | heap after, MB | peak heap seen, MB
-10000 | 40 | 28 | 18 | 98 (Smoking:Yes Race:Yes) | 27 | 27 | ok=true
-100000 | 43 | 136 | 83 | 670 (Smoking:Yes Race:Yes) | 138 | 138 | ok=true
-500000 | 137 | 537 | 393 | 3271 (Smoking:Yes Race:Yes) | 277 | 277 | ok=true
+10000 | 55 | 41 | 25 | 140 (Smoking:Yes Race:Yes) | 16 | 16 | ok=true
+100000 | 60 | 183 | 146 | 944 (Smoking:Yes Race:Yes) | 142 | 142 | ok=true
+500000 | 159 | 876 | 650 | 3551 (Smoking:Yes Race:Yes) | 614 | 614 | ok=true

@@ -1,0 +1,26 @@
+--- tool page with settings from the earlier harmonizer ---
+OK   running the earlier settings changes nothing in the table
+OK   the page says the earlier settings no longer run on their own
+OK   Migration preview and Migration log sheets are shown
+OK   looking at the preview saves nothing in the settings
+OK   each affected column is shown, none applied
+OK   Smoking can be approved after its suggestions are confirmed
+OK   the first edit saved a migration record with time and earlier settings fingerprint
+OK   the record keeps a copy of the original settings
+OK   the earlier settings stay in the step, unchanged
+OK   only Smoking carries an approval
+OK   the approved recipe records where it came from
+OK   only the approved column changed
+OK   the migration log shows Smoking approved, with its version and migration time
+OK   Race still waits for approval: Waiting for approval (Not approved: column unchanged)
+OK   an approval copied from another column does not apply Race
+--- a pipeline file saved before Dec 15 ---
+OK   all 3 steps load (earlier versions dropped the Free-text recoder and earlier harmonizer steps): 3
+OK   they load as harmonizer steps, with their settings and their earlier tool name kept
+OK   running the old pipeline changes nothing: unchanged, unchanged, unchanged
+OK   every old step shows a migration preview
+OK   saving the pipeline again keeps every earlier setting
+--- a new pipeline ---
+OK   a new harmonizer step without approval changes nothing and has no migration
+errors 0 
+21 of 21 checks passed, 0 failed

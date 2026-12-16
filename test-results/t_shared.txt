@@ -1,0 +1,85 @@
+--- A. IDs keep leading zeros; a blank ID never matches ---
+OK   A RT.mrn keeps zeros, trims, reads "123.0" and 123 as 123, blank stays blank
+OK   A case is kept (merger rule)
+OK   A Tool 4: exposure for 00123 is not given to patient 123
+OK   A Tool 4: blank-ID cohort rows get no exposure, with a note
+OK   A/D Tool 4: the blank-ID exposure row is listed as not used
+OK   A Tool 5: 00123 and 123 stay two patients
+OK   A Tool 5: a blank-ID match is not a patient; it is counted
+OK   A Tool 6: only 123 is exposed; 00123 and the blank ID are not (00123=No, 123=Yes, =No)
+OK   A Tool 7: a blank-ID or 123 event is not given to a blank-ID patient or 00123
+OK   A Tool 13: 00123 Yes, 123 No, the blank ID No
+OK   A Tool 13: blank IDs are named in a note
+OK   A Tool 14: 00123 and 123 scored apart; the blank ID is not a patient
+--- B. A chosen column that is gone stops with its name; none chosen still guesses ---
+OK   B Tool 4: saved "End" missing stops, no swap to "Last visit"
+OK   B Tool 5: saved "Date" missing stops
+OK   B a missing name in a column list stops with its name
+OK   B nothing chosen: the column is still guessed
+--- C. Column guesses ---
+OK   C Tool 14: code column is "ICD code", not "Diagnosis date"
+OK   C Tool 14: index date guess skips "Date of birth"
+OK   C Tool 14: the columns used are shown
+OK   C Tool 15: stroke = "Prior stroke/TIA", bleeding = "Prior major bleeding" (got Prior stroke/TIA, Prior major bleeding)
+OK   C Tool 13: no ID-like column: stops instead of using the first column
+OK   C Tool 18: a 0/1 outcome is treated as yes/no (Chi-square test)
+--- D. Unreadable values are counted and listed, not dropped quietly ---
+OK   D Tool 4: the 4 unusable exposure rows are listed with their reason
+OK   D Tool 4 (S6): an unreadable stop is not taken as "still on"
+OK   D Tool 4: a blank stop still means "still on"; tile counts 4
+OK   D Tool 14: an unreadable diagnosis date is counted in its own tile
+OK   D Tool 22: an unreadable date is not written and is listed
+OK   D Tool 20: an analysis naming a missing column says it was not run
+--- E. One date reader for type detection, US dates and date-times ---
+OK   E US dates read as dates; digit-only text does not
+OK   E a date-time is told apart from a date
+OK   E Tool 22: the time is written
+OK   E Tool 22: Stata reads it with clock() and R with as.POSIXct
+OK   E Tool 21: US dates get a REDCap date field
+--- F. Text in a number column ---
+OK   F RT.textInNumbers finds "90+"
+OK   F Tool 19: "90+" in Age stops with the value named, instead of making Age a set of categories
+OK   F Tool 22: a note lists "90+" in a number column
+--- G. Spelling and case variants are pointed out ---
+OK   G RT.variants groups Male/male/M and Female/F
+OK   G Tool 22: a note names the variants and points to Category harmonizer
+OK   G Tool 18: "drug" and "Drug" are pointed out
+--- H. Negation in text matching ---
+OK   H Tool 17 X1: a comma and "scattered" end the negation
+OK   H Tool 17 X2: a long negated list keeps "No"
+OK   H Tool 17 X3: "Microbleeds: none" and ": 0" are Absent
+OK   H Tool 17 X3: "Microbleeds: 3" gives a count of 3
+OK   H Tool 17: cases that worked before still work
+OK   H Tool 17: "and 2 microbleeds" ends the negation; "no evidence of X or Y" keeps it
+OK   H Tool 9 H3: "not positive", "non-positive", "not yes" are left unsorted, not Yes
+OK   H Tool 9: "not present" stays No, "positive" Yes, "no" No
+OK   H Tool 12: "stopped" is marked for checking; the drug is still mapped
+OK   H Tool 12: a note counts the marked rows
+--- I. Code lists: ranges and several codes in one cell ---
+OK   I A00-B99 covers A41.9 and B20, not C00
+OK   I I60-I69.9 covers I63.4, not I70
+OK   I I1-I15 covers I10 and I15.0, not I16 or I200
+OK   I unreadable entries and reversed ranges are reported
+OK   I several codes in one cell, or code plus text, are read
+OK   I plain codes unchanged
+OK   I Tool 5: A00-B99 finds both patients
+OK   I Tool 5: an unreadable code stops with its text
+OK   I Tool 14: both cells with the same two codes score the same, metastasis counted
+OK   I Charlson/Elixhauser lists load
+--- J. A blank number setting means "not set" ---
+OK   J Tool 5: two-event rule with "within" blank stops
+OK   J Tool 5: within 0 (same day) is allowed
+OK   J Tool 13: "days before" blank with an index column stops
+OK   J Tool 13: a blank threshold stops
+OK   J Tool 16: own scale with blank lowest/highest stops
+OK   J Tool 19: a blank caliper means 0.2
+OK   J Tool 19: a caliper of 0 stops
+OK   J Tool 22: a non-whole category limit stops
+OK   J Tool 22: a blank category limit means 12
+--- K. ID columns stay text in exports ---
+OK   K Tool 22: Stata reads MRN as text (stringcols)
+OK   K Tool 22: R reads the MRN column (written as mrn) as character
+OK   K Tool 22: the dictionary says text (ID)
+OK   K Tool 22: leading zeros are written
+OK   K Tool 21: the MRN column becomes a text field
+t_shared: 73 passed, 0 failed

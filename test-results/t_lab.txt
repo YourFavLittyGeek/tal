@@ -4,11 +4,11 @@ page 2 lab rows 11
 page 3 matchBox shown true cleanOnly shown false
 tester labs 8
 page 4
-results shown true runMsg Done in 95 ms. Results update as you change settings. recipeMsg 
+results shown true runMsg Done in 141 ms. Results update as you change settings. recipeMsg 
 sendTal visible true
 tables added 1
 clean-only: matchBox hidden true cleanOnly shown true
-clean-only results true Done in 29 ms. Results update as you change settings.
+clean-only results true Done in 47 ms. Results update as you change settings.
 fixed no date -> page 3 msg In step 3, enter the date.
 chip 1 page 1
 errors 0 []

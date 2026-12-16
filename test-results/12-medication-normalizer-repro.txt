@@ -1,0 +1,36 @@
+=== RESULTS
+sample:
+   95 rows recognised, 0 names not recognised
+freqWords:
+   "metoprolol 25 mg three times daily" -> metoprolol [Beta blocker] dose 25 mg x1 = 25
+   "gabapentin 300 mg four times daily" -> gabapentin [Gabapentinoid] dose 300 mg x1 = 300
+   "metoprolol 25 mg TID" -> metoprolol [Beta blocker] dose 25 mg x3 = 75
+   "gabapentin 300 mg every 8 hours" -> gabapentin [Gabapentinoid] dose 300 mg x = 
+   "warfarin 5 mg every other day" -> warfarin [Vitamin K antagonist] dose 5 mg x = 
+   "aspirin 81 mg three times a day" -> aspirin [Antiplatelet (COX inhibitor)] dose 81 mg x3 = 243
+combos:
+   "carbidopa/levodopa 25/100 mg TID" -> (none) [] dose 100 mg x3 = 300
+   "carbidopa-levodopa 25/100" -> (none) [] dose   x = 
+   "levodopa/carbidopa 25/100" -> levodopa/carbidopa [Dopaminergic] dose   x = 
+   "sacubitril-valsartan 24/26 mg BID" -> valsartan [Angiotensin receptor blocker] dose 26 mg x2 = 52
+   "amlodipine-benazepril 5/10 mg daily" -> benazepril [ACE inhibitor] dose 10 mg x1 = 10
+hyphenBrand:
+   "Solu-Medrol" -> methylprednisolone [Corticosteroid] dose   x = 
+   "Solu-Medrol 125 mg IV" -> methylprednisolone [Corticosteroid] dose 125 mg x = 
+negation:
+   "allergic to aspirin" -> aspirin [Antiplatelet (COX inhibitor)] dose   x = 
+   "warfarin stopped" -> warfarin [Vitamin K antagonist] dose   x = 
+   "no ASA" -> aspirin [Antiplatelet (COX inhibitor)] dose   x = 
+   "ASA allergy" -> aspirin [Antiplatelet (COX inhibitor)] dose   x = 
+liquid:
+   "levetiracetam" + "10 ml of 100 mg/ml twice daily" -> levetiracetam [Antiseizure (SV2A)] dose 10 ml x2 = 20
+strengthVsDose:
+   "Eliquis 5 mg tablet" + "take 2.5 mg BID" -> apixaban [DOAC] dose 5 mg x2 = 10
+blankRecognised:
+   3 rows recognised, 1 names not recognised (4 rows: 2 blank, 1 known, 1 unknown)
+customGroup:
+   Antiplatelet / group: Antiplatelet
+tabRange:
+   "oxycodone 5 mg take 1-2 tablets every 6 hours as needed" -> (none) [] dose 5 mg x =  PRN
+speed:
+   629 ms for 300k rows

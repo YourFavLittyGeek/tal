@@ -94,6 +94,7 @@
   ];
   const UNIT_MAP = {};
   for (const [canon, keys] of UNIT_ALIASES) for (const k of keys) UNIT_MAP[k] = canon;
+  const KNOWN_UNITS = new Set(UNIT_ALIASES.map(([canon]) => canon));
   // Turns the many ways a unit is typed into one key: "micrograms per deciliter", "mcg/dL", "µg/dl" and "ug / dL" all become "ug/dl".
   function unitKey(u) {
     let k = String(u).toLowerCase().normalize('NFKC')
@@ -136,6 +137,9 @@
     if (!raw) return { unit: a.unit, how: a.unitless ? 'same' : 'missing' };
     const ok = [a.unit, ...Object.keys(a.conv)];
     if (ok.includes(u)) return { unit: u, how: u === a.unit ? 'same' : 'convert' };
+    // A real unit this lab has no conversion for (mg/L for a lab kept in mg/dL, nmol/L, ...) is not a misspelling:
+    // it is left out as unrecognised, never read as a nearby unit.
+    if (KNOWN_UNITS.has(u)) return { unit: u, how: 'unknown' };
     // a misspelling of one of this lab's units: only if exactly one unit is that close
     const key = unitKey(raw);
     if (key.length >= 3) {
@@ -148,7 +152,15 @@
 
   // Default plausible ranges. They catch values that cannot be real (typing errors, a wrong unit, 1,000,000), not abnormal results,
   // so they sit well outside clinical ranges. src says where each limit comes from.
+  // ratios and look-alike names that must not be read as the single test they mention
+  const BUNCR_RE = /ratio|(?:\bbun|urea(?:\s*nitrogen)?)\s*(?:\/|:|to\b)\s*(?:creat|\bcr\b)/i;
+  const RATIO_RE = /ratio|\b(?:hdl|ldl|chol\w*|tc)\s*\/\s*(?:hdl|ldl|chol\w*)\b/i;
+  const NO_DEFAULT = 'No default plausible range yet; type one to use it';
   const ANALYTES = [
+    { id: 'buncr', name: 'BUN/Creatinine ratio', re: /(?:\bbun|urea(?:\s*nitrogen)?)\s*(?:\/|:|to\b|-)\s*(?:creat\w*|\bcr\b)/i, unit: 'ratio', conv: {}, min: null, max: null, unitless: true, src: NO_DEFAULT },
+    { id: 'nonhdl', name: 'Non-HDL cholesterol', re: /non.?hdl|non.?high density/i, unit: 'mg/dL', conv: { 'mmol/L': 38.67, 'mg/L': 0.1 }, min: null, max: null, src: NO_DEFAULT },
+    { id: 'ica', name: 'Calcium, ionized', re: /(?:ionized|ionised|free)\s*(?:calcium|\bca\b)|(?:calcium|\bca\b),?\s*(?:ionized|ionised|free)\b|\bica\b/i, unit: 'mmol/L', conv: { 'mg/dL': 1 / 4.008, 'mEq/L': 0.5, 'mg/L': 1 / 40.078 }, min: null, max: null, src: NO_DEFAULT },
+    { id: 'urea', name: 'Urea', re: /\burea\b/i, not: /nitrogen|\bbun\b|ratio|\/|creat/i, unit: 'mmol/L', conv: { 'mg/dL': 1 / 6.006, 'g/L': 1000 / 60.06, 'mg/L': 1 / 60.06 }, min: null, max: null, src: NO_DEFAULT },
     { id: 'egfr', name: 'eGFR', re: /\begfr\b|\bgfr\b|glomerular/i, unit: 'mL/min/1.73m²', conv: {}, min: 0, max: 250, norm: [60, 120], src: 'Judgement' },
     { id: 'hba1c', name: 'HbA1c', re: /a1c|glycated|glycosylated/i, unit: '%', conv: { 'mmol/mol': (x) => x * 0.09148 + 2.152 }, min: 3, max: 20, norm: [4, 5.6], src: 'Judgement' },
     { id: 'anc', name: 'Neutrophils (absolute)', re: /\banc\b|neutrophil|\bneut\b|\bsegs?\b/i, not: /%|percent|\bpct\b|ratio/i, unit: '10^3/µL', conv: { '10^9/L': 1, '/µL': 0.001 }, min: 0, max: 500, norm: [1.5, 8], src: 'Judgement' },
@@ -162,33 +174,33 @@
     { id: 'inr', name: 'INR', re: /\binr\b|international normali/i, unit: 'ratio', conv: {}, min: 0.5, max: 50, unitless: true, norm: [0.8, 1.2], src: 'MIMIC-III code removes over 50' },
     { id: 'aptt', name: 'aPTT', re: /\bptt\b|\baptt\b|partial thromboplastin/i, unit: 's', conv: {}, min: 10, max: 150, norm: [25, 35], src: 'MIMIC-III code removes over 150; raise it if your lab reports higher' },
     { id: 'pt', name: 'PT', re: /prothrombin time|\bpt\b|\bprotime\b/i, unit: 's', conv: {}, min: 5, max: 150, norm: [11, 13.5], src: 'MIMIC-III code removes over 150' },
-    { id: 'fibrinogen', name: 'Fibrinogen', re: /fibrinogen/i, unit: 'mg/dL', conv: { 'g/L': 100 }, min: 20, max: 2000, norm: [200, 400], src: 'Judgement' },
-    { id: 'creat', name: 'Creatinine', re: /creatinine|\bcreat\b|\bcr\b/i, not: /clearance|kinase|ratio/i, unit: 'mg/dL', conv: { 'µmol/L': 1 / 88.4 }, min: 0.05, max: 80, norm: [0.6, 1.2], src: 'Highest reported 73.8 mg/dL (Case Rep Nephrol 2021); MIMIC-III code removes over 150' },
-    { id: 'bun', name: 'BUN', re: /\bbun\b|urea nitrogen|\burea\b/i, unit: 'mg/dL', conv: { 'mmol/L': 2.801 }, min: 1, max: 300, norm: [7, 20], src: 'MIMIC-III code removes over 300' },
-    { id: 'glucose', name: 'Glucose', re: /glucose|\bglu\b/i, not: /tolerance|\bgtt\b|6-phosphate|g6pd/i, unit: 'mg/dL', conv: { 'mmol/L': 18.016 }, min: 5, max: 2700, norm: [70, 100], src: 'Highest recorded 2,656 mg/dL (Guinness World Records, 2008)' },
+    { id: 'fibrinogen', name: 'Fibrinogen', re: /fibrinogen/i, unit: 'mg/dL', conv: { 'g/L': 100, 'mg/L': 0.1 }, min: 20, max: 2000, norm: [200, 400], src: 'Judgement' },
+    { id: 'creat', name: 'Creatinine', re: /creatinine|\bcreat\b|\bcr\b/i, not: /clearance|kinase|ratio|(?:\bbun|urea(?:\s*nitrogen)?)\s*(?:\/|:|to\b)/i, unit: 'mg/dL', conv: { 'µmol/L': 1 / 88.4, 'mmol/L': 1000 / 88.4, 'mg/L': 0.1 }, min: 0.05, max: 80, norm: [0.6, 1.2], src: 'Highest reported 73.8 mg/dL (Case Rep Nephrol 2021); MIMIC-III code removes over 150' },
+    { id: 'bun', name: 'BUN', re: /\bbun\b|urea nitrogen/i, not: BUNCR_RE, unit: 'mg/dL', conv: { 'mmol/L': 2.801, 'mg/L': 0.1 }, min: 1, max: 300, norm: [7, 20], src: 'MIMIC-III code removes over 300' },
+    { id: 'glucose', name: 'Glucose', re: /glucose|\bglu\b/i, not: /tolerance|\bgtt\b|6-phosphate|g6pd/i, unit: 'mg/dL', conv: { 'mmol/L': 18.016, 'mg/L': 0.1 }, min: 5, max: 2700, norm: [70, 100], src: 'Highest recorded 2,656 mg/dL (Guinness World Records, 2008)' },
     { id: 'na', name: 'Sodium', re: /sodium|\bna\b/i, unit: 'mmol/L', conv: { 'mEq/L': 1 }, min: 90, max: 260, norm: [135, 145], src: 'Survival at 99 reported (acutecaretesting.org case); 254 reported (Int Urol Nephrol 2015;47:871-2); MIMIC-III code removes over 200' },
     { id: 'k', name: 'Potassium', re: /potassium|\bk\b/i, not: /vitamin|\bvit\b/i, unit: 'mmol/L', conv: { 'mEq/L': 1 }, min: 1, max: 15, norm: [3.5, 5], src: 'Highest in a survivor 14.0 (South Med J 2005;98:729-32); MIMIC-III code removes over 30' },
     { id: 'cl', name: 'Chloride', re: /chloride|\bcl\b/i, unit: 'mmol/L', conv: { 'mEq/L': 1 }, min: 50, max: 180, norm: [98, 107], src: 'Judgement' },
     { id: 'hco3', name: 'Bicarbonate', re: /bicarb|\bhco3\b|\bco2\b|carbon dioxide/i, not: /partial|\bpco2\b/i, unit: 'mmol/L', conv: { 'mEq/L': 1 }, min: 2, max: 60, norm: [22, 29], src: 'Judgement' },
-    { id: 'ca', name: 'Calcium', re: /calcium|\bca\b/i, not: /ionized|ionised|\bca\s*-?\s*\d|cancer antigen|carbohydrate antigen|creatinine/i, unit: 'mg/dL', conv: { 'mmol/L': 4.008, 'mEq/L': 2.004 }, min: 2, max: 20, norm: [8.5, 10.5], src: 'Judgement' },
-    { id: 'mg', name: 'Magnesium', re: /magnesium|\bmg\b(?!\s*\/)/i, unit: 'mg/dL', conv: { 'mmol/L': 2.431, 'mEq/L': 1.215 }, min: 0.3, max: 10, norm: [1.7, 2.2], src: 'Judgement' },
-    { id: 'phos', name: 'Phosphorus', re: /phosphorus|phosphate|\bphos\b|\bpo4\b/i, not: /alkaline|phosphatase|\balk\b/i, unit: 'mg/dL', conv: { 'mmol/L': 3.097 }, min: 0.2, max: 25, norm: [2.5, 4.5], src: 'Judgement' },
+    { id: 'ca', name: 'Calcium', re: /calcium|\bca\b/i, not: /ionized|ionised|\bfree\b|\bica\b|\bca\s*-?\s*\d|cancer antigen|carbohydrate antigen|creatinine/i, unit: 'mg/dL', conv: { 'mmol/L': 4.008, 'mEq/L': 2.004, 'mg/L': 0.1 }, min: 2, max: 20, norm: [8.5, 10.5], src: 'Judgement' },
+    { id: 'mg', name: 'Magnesium', re: /magnesium|\bmg\b(?!\s*\/)/i, unit: 'mg/dL', conv: { 'mmol/L': 2.431, 'mEq/L': 1.215, 'mg/L': 0.1 }, min: 0.3, max: 10, norm: [1.7, 2.2], src: 'Judgement' },
+    { id: 'phos', name: 'Phosphorus', re: /phosphorus|phosphate|\bphos\b|\bpo4\b/i, not: /alkaline|phosphatase|\balk\b/i, unit: 'mg/dL', conv: { 'mmol/L': 3.097, 'mg/L': 0.1 }, min: 0.2, max: 25, norm: [2.5, 4.5], src: 'Judgement' },
     { id: 'alb', name: 'Albumin', re: /albumin/i, not: /micro|ratio|globulin|prealbumin/i, unit: 'g/dL', conv: { 'g/L': 0.1 }, min: 0.5, max: 10, norm: [3.5, 5], src: 'MIMIC-III code removes over 10' },
     { id: 'tprot', name: 'Total protein', re: /total protein|protein,?\s*total|\btp\b/i, unit: 'g/dL', conv: { 'g/L': 0.1 }, min: 1, max: 20, norm: [6, 8.3], src: 'Judgement' },
-    { id: 'bili', name: 'Bilirubin', re: /bilirubin|\bbili\b|\btbil\b/i, not: /direct|indirect|conjugated|\bdbil\b/i, unit: 'mg/dL', conv: { 'µmol/L': 1 / 17.1 }, min: 0, max: 150, norm: [0.1, 1.2], src: 'MIMIC-III code removes over 150' },
+    { id: 'bili', name: 'Bilirubin', re: /bilirubin|\bbili\b|\btbil\b/i, not: /direct|indirect|conjugated|\bdbil\b/i, unit: 'mg/dL', conv: { 'µmol/L': 1 / 17.1, 'mg/L': 0.1 }, min: 0, max: 150, norm: [0.1, 1.2], src: 'MIMIC-III code removes over 150' },
     { id: 'alt', name: 'ALT', re: /\balt\b|alanine amino|\bsgpt\b/i, unit: 'U/L', conv: { 'µkat/L': 60 }, min: 0, max: 20000, norm: [7, 56], src: 'Judgement' },
     { id: 'ast', name: 'AST', re: /\bast\b|aspartate amino|\bsgot\b/i, unit: 'U/L', conv: { 'µkat/L': 60 }, min: 0, max: 20000, norm: [10, 40], src: 'Judgement' },
-    { id: 'alp', name: 'Alkaline phosphatase', re: /alkaline phos|\balk\.?\s*phos|\balp\b/i, unit: 'U/L', conv: { 'µkat/L': 60 }, min: 0, max: 10000, norm: [40, 130], src: 'Judgement' },
+    { id: 'alp', name: 'Alkaline phosphatase', re: /alkaline phos|\balk\.?\s*phos|\balp\b|phosphatase,?\s*alk/i, unit: 'U/L', conv: { 'µkat/L': 60 }, min: 0, max: 10000, norm: [40, 130], src: 'Judgement' },
     { id: 'ggt', name: 'GGT', re: /\bggt\b|gamma.?glutamyl|\bgamma.?gt\b/i, unit: 'U/L', conv: { 'µkat/L': 60 }, min: 0, max: 10000, norm: [9, 48], src: 'Judgement' },
     { id: 'ldh', name: 'LDH', re: /\bldh\b|lactate dehydrogenase|lactic dehydrogenase/i, unit: 'U/L', conv: { 'µkat/L': 60 }, min: 0, max: 50000, norm: [140, 280], src: 'Judgement' },
     { id: 'lactate', name: 'Lactate', re: /lactate|lactic acid|\blactic\b/i, not: /dehydrogenase|\bldh\b/i, unit: 'mmol/L', conv: { 'mg/dL': 1 / 9.008, 'mEq/L': 1 }, min: 0.1, max: 50, norm: [0.5, 2.2], src: 'MIMIC-III code removes over 50' },
     { id: 'ck', name: 'CK', re: /\bck\b|\bcpk\b|creatine kinase|creatine phosphokinase/i, not: /\bmb\b|ck-?mb|isoenzyme/i, unit: 'U/L', conv: { 'µkat/L': 60 }, min: 0, max: 1000000, norm: [30, 200], src: 'Judgement; rhabdomyolysis can reach the hundreds of thousands' },
     { id: 'ntbnp', name: 'NT-proBNP', re: /nt.?pro.?bnp|n.?terminal/i, unit: 'pg/mL', conv: { 'ng/L': 1, 'pmol/L': 8.457 }, min: 0, max: 100000, norm: [0, 125], src: 'Judgement' },
     { id: 'bnp', name: 'BNP', re: /\bbnp\b|natriuretic/i, not: /nt.?pro|n.?terminal/i, unit: 'pg/mL', conv: { 'ng/L': 1, 'pmol/L': 3.47 }, min: 0, max: 50000, norm: [0, 100], src: 'Judgement' },
-    { id: 'ldl', name: 'LDL', re: /\bldl\b|low density/i, unit: 'mg/dL', conv: { 'mmol/L': 38.67 }, min: 1, max: 1000, norm: [0, 130], src: 'Judgement' },
-    { id: 'hdl', name: 'HDL', re: /\bhdl\b|high density/i, unit: 'mg/dL', conv: { 'mmol/L': 38.67 }, min: 1, max: 300, norm: [40, 60], src: 'Judgement' },
-    { id: 'chol', name: 'Total cholesterol', re: /cholesterol/i, not: /\bldl\b|\bhdl\b|low density|high density|non.?hdl|ratio/i, unit: 'mg/dL', conv: { 'mmol/L': 38.67 }, min: 20, max: 2000, norm: [125, 200], src: 'Judgement' },
-    { id: 'tg', name: 'Triglycerides', re: /triglycer|\btg\b|\btrig\b/i, unit: 'mg/dL', conv: { 'mmol/L': 88.57 }, min: 5, max: 20000, norm: [0, 150], src: 'Judgement' },
+    { id: 'ldl', name: 'LDL', re: /\bldl\b|low density/i, not: RATIO_RE, unit: 'mg/dL', conv: { 'mmol/L': 38.67, 'mg/L': 0.1 }, min: 1, max: 1000, norm: [0, 130], src: 'Judgement' },
+    { id: 'hdl', name: 'HDL', re: /\bhdl\b|high density/i, not: /non.?hdl|non.?high density|ratio|\b(?:hdl|ldl|chol\w*|tc)\s*\/\s*(?:hdl|ldl|chol\w*)\b/i, unit: 'mg/dL', conv: { 'mmol/L': 38.67, 'mg/L': 0.1 }, min: 1, max: 300, norm: [40, 60], src: 'Judgement' },
+    { id: 'chol', name: 'Total cholesterol', re: /cholesterol/i, not: /\bldl\b|\bhdl\b|low density|high density|non.?hdl|ratio/i, unit: 'mg/dL', conv: { 'mmol/L': 38.67, 'mg/L': 0.1 }, min: 20, max: 2000, norm: [125, 200], src: 'Judgement' },
+    { id: 'tg', name: 'Triglycerides', re: /triglycer|\btg\b|\btrig\b/i, unit: 'mg/dL', conv: { 'mmol/L': 88.57, 'mg/L': 0.1 }, min: 5, max: 20000, norm: [0, 150], src: 'Judgement' },
     { id: 'crp', name: 'CRP', re: /\bcrp\b|c-reactive|c reactive/i, unit: 'mg/L', conv: { 'mg/dL': 10 }, min: 0, max: 700, norm: [0, 10], src: 'Judgement' },
     { id: 'esr', name: 'ESR', re: /\besr\b|sedimentation/i, unit: 'mm/h', conv: {}, min: 0, max: 200, norm: [0, 20], src: 'Judgement' },
     { id: 'ferritin', name: 'Ferritin', re: /ferritin/i, unit: 'ng/mL', conv: { 'µg/L': 1, 'pmol/L': 1 / 2.247 }, min: 0, max: 200000, norm: [20, 300], src: 'Judgement' },
@@ -268,13 +280,35 @@
   function median(a) { const s = [...a].sort((x, y) => x - y); const n = s.length; return n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2; }
 
   /* ---------- free-text scrubber for de-identified output ---------- */
-  function scrubText(s) {
+  // De-identifier fix I5 (Dec 2026): also catches titles (Mr, Mrs, Ms, Miss, Mx), "Patient/Name: First Last", ages 90 and over,
+  // street addresses, written dates ("January 3", "3 Jan 2024") and number dates. Opt-in keepUnits keeps numbers followed by a
+  // clinical unit (15.25 mL, 7 mm) and blood pressures (BP 120/80, 120/80 mmHg); off by default. Labs exports call it without options.
+  const MONTHS = 'jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?';
+  const UNIT_RE = /^\s*(?:mg|mcg|µg|ug|g|kg|ml|mL|l|dl|mmol|umol|µmol|meq|iu|units?|u|mm|cm|m|mmhg|bpm|%|cc|hrs?|hours?|days?|min|minutes?|weeks?|months?)\b/i;
+  function scrubText(s, opts) {
     if (s == null) return s;
-    return String(s)
+    const keep = !!(opts && opts.keepUnits);
+    let out = String(s)
       .replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, '[email]')
-      .replace(/\b(?:dr|doctor|nurse|rn|md|np|pa)\.?\s+[A-Z][a-zA-Z'-]+(?:\s+[A-Z][a-zA-Z'-]+)?/gi, '[name]')
-      .replace(/\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}\b|\b\d{3}[\s.-]\d{4}\b/g, '[number]')
-      .replace(/\d[\d\s/.-]{2,}\d/g, (m) => (m.replace(/\D/g, '').length >= 4 ? '[number]' : m));
+      .replace(/\b(?:[Dd][Rr]|[Dd]octor|DOCTOR|[Nn]urse|NURSE|[Rr][Nn]|[Mm][Dd]|[Nn][Pp]|[Pp][Aa]|[Mm][Rr][Ss]?|Ms|ms|[Mm]iss|M[Xx])\.?\s+[A-Z][a-zA-Z'-]+(?:\s+[A-Z][a-zA-Z'-]+)?/g, '[name]')
+      .replace(/\b([Pp]atient|PATIENT|[Pp]t\.?|[Nn]ame|NAME|[Ss]on|[Dd]aughter|[Ww]ife|[Hh]usband|[Mm]other|[Ff]ather|[Ss]pouse)(\s*[:,]?\s+)([A-Z][a-z'-]+\s+[A-Z][a-zA-Z'-]+)/g, '$1$2[name]')
+      .replace(new RegExp(`\\b(?:${MONTHS})\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?(?:,?\\s+\\d{4})?\\b`, 'gi'), '[date]')
+      .replace(new RegExp(`\\b\\d{1,2}(?:st|nd|rd|th)?\\s+(?:${MONTHS})\\.?(?:,?\\s+\\d{4})?\\b`, 'gi'), '[date]')
+      .replace(/\b\d{1,4}[/.-]\d{1,2}[/.-]\d{2,4}\b/g, '[date]')
+      .replace(/\b\d{1,6}\s+(?:[A-Z][a-z]+\s+){1,3}(?:[Ss]treet|St|[Aa]venue|Ave|[Rr]oad|Rd|[Bb]oulevard|Blvd|[Dd]rive|Dr|[Ll]ane|Ln|[Cc]ourt|Ct|[Ww]ay|[Pp]lace|Pl|[Hh]ighway|Hwy|[Pp]arkway|Pkwy|[Tt]errace|[Cc]ircle|Cir)\b\.?/g, '[address]')
+      .replace(/\b(ag(?:e|ed)\s*:?\s+)(?:9\d|1[0-4]\d)\b/gi, '$1[over 89]')
+      .replace(/\b(?:9\d|1[0-4]\d)\s*-?\s*(?:y\/?o\b|yo\b|years?[\s-]+old|year-old|yrs?[\s-]+old)/gi, '[age over 89]')
+      .replace(/\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}\b|\b\d{3}[\s.-]\d{4}\b/g, '[number]');
+    out = out.replace(/\d[\d\s/.-]{2,}\d/g, (m, at, all) => {
+      if (m.replace(/\D/g, '').length < 4) return m;
+      if (keep) {
+        const after = all.slice(at + m.length), before = all.slice(Math.max(0, at - 6), at);
+        if (/^\d{2,3}\/\d{2,3}$/.test(m.trim()) && (/\b(bp|b\/p)\s*:?\s*$/i.test(before) || /^\s*mm\s*hg/i.test(after))) return m;
+        if (/^\d+(\.\d+)?$/.test(m.trim()) && UNIT_RE.test(after)) return m;
+      }
+      return '[number]';
+    });
+    return out;
   }
 
   /* ---------- eGFR, CKD-EPI 2021 creatinine equation (no race term) ---------- */
@@ -424,7 +458,7 @@
       let factor = null;
       if (a) {
         if (ru.how === 'missing') rec.flags.push(`unit missing, assumed ${a.unit}`);
-        if (ru.how.startsWith('spelling')) rec.notes.push(`unit "${String(rec.rawUnit).trim()}" read as ${ru.unit}`);
+        if (ru.how.startsWith('spelling')) { rec.notes.push(`unit "${String(rec.rawUnit).trim()}" read as ${ru.unit}`); rec.flags.push(`unit "${String(rec.rawUnit).trim()}" read as ${ru.unit} (spelling guess, check it)`); }
         if (ru.how === 'unknown') { rec.flags.push(`unrecognised unit "${String(rec.rawUnit).trim()}"`); ex('unit not convertible'); }
         else if (u !== a.unit) {
           factor = a.conv[u];
@@ -511,7 +545,7 @@
     // duplicate tool runs here if it is turned on.
     const mode0 = cfg.anchorMode || 'none';
     const conflict = cfg.conflict === 'blank' ? 'blank' : 'first';
-    const near2 = (x, y) => x.qual === y.qual && Math.abs(x.num - y.num) <= 0.02 * Math.max(Math.abs(x.num), Math.abs(y.num));
+    const near2 = (x, y) => x.qual === y.qual && Math.abs(x.num - y.num) <= 1e-9 * Math.max(1, Math.abs(x.num), Math.abs(y.num));
     let nCopy = 0, nSameTime = 0, nDay = 0;
     for (const list of groupBy(recs.filter((r) => !r.excluded && r.date != null), (r) => [r.mrn, r.lab, r.date].join('|')).values()) {
       if (list.length < 2) continue;
@@ -528,11 +562,11 @@
     const dayOn = mode0 === 'none' && !!D0.perDay;
     const dayKeep = D0.keep || 'first';
     if (mode0 !== 'none') {
-      if (nCopy || nSameTime) L(`Repeats were kept until matching, so no result near an anchor date was removed early: ${nCopy} rows repeat another row (same patient, lab, time and value, or the same result in another unit) and count once; ${nSameTime} times have two different values for one patient and lab.`);
+      if (nCopy || nSameTime) L(`Repeats were kept until matching, so no result near an anchor date was removed early: ${nCopy} rows repeat another row (same patient, lab, time and value, or the same value after converting another unit exactly) and count once; ${nSameTime} times have two different values for one patient and lab.`);
     } else {
       if (dupOn) {
         for (const r of recs) if (r.copyOf && !r.excluded) r.excluded = 'duplicate';
-        L(`Duplicate tool: removed ${nCopy} exact repeats (same patient, lab, time and value, including the same result reported in two units).`);
+        L(`Duplicate tool: removed ${nCopy} exact repeats (same patient, lab, time and value; a result in two units only when the numbers match exactly after conversion).`);
       } else L('Duplicate tool: exact repeats were kept.');
       if (nSameTime) L(`${nSameTime} times have two different values for one patient and lab; both were kept and flagged.`);
       if (dayOn) {
@@ -773,7 +807,7 @@
             const v = pickM === 'mean' ? vals.reduce((s, x) => s + x, 0) / vals.length : median(vals);
             const hasC = list.some((x) => x.r.qual);
             matched.push({ ...base, value: round(v, 3), qual: '', rdate: null, days: null, flags: `${pickM} of ${vals.length} value(s), days ${dd(list[0])}…${dd(list[list.length - 1])}${hasC ? '; includes < or > values' : ''}`, abn: '', ref: '', row: list.map((x) => x.r.row).join(', ') });
-            cell = { value: round(v, 3), days: null, n: list.length, picked: list.map((x) => x.r), base: { num: round(v, 3), date: an.date } };
+            cell = { value: round(v, 3), qual: hasC ? `${pickM} includes < or >` : '', days: null, n: list.length, picked: list.map((x) => x.r), base: { num: round(v, 3), date: an.date } };
           }
           // extra measures after the anchor
           if (X && cell.base) {
@@ -861,7 +895,7 @@
     if (res.cens === 'half') P.push('Results below the detection limit were set to half the limit.');
     else if (res.cens === 'keep') P.push('Results reported as below or above a detection limit were analysed at the limit.');
     if (res.mode === 'none') {
-      if (res.dupOn) P.push('Exact duplicate results (same patient, test, time and value, including the same result reported in two units) were removed.');
+      if (res.dupOn) P.push('Exact duplicate results (same patient, test, time and value, including a result reported in two units when the values matched exactly after unit conversion) were removed.');
       if (res.dayOn) P.push(`When a patient had more than one result for a test on the same day, the ${{ first: 'first', last: 'last', max: 'highest', min: 'lowest', mean: 'mean' }[res.dayKeep]} ${res.dayKeep === 'mean' ? 'was used' : 'result was kept'}.`);
     } else P.push(`Repeated results were not removed before matching; repeats of the same result counted once${res.nConf ? `, and when two different values had the same time the ${res.conflict === 'blank' ? 'value was set to missing' : 'first record was kept'}` : ''}.`);
     if (res.egfr) P.push('eGFR was calculated from serum creatinine with the 2021 CKD-EPI creatinine equation, without a race term, for patients aged 18 years or older.');
@@ -903,7 +937,8 @@
       for (const lab of res.labs) {
         const u = res.labUnit[lab] || 'no unit';
         const w = res.winOf(lab);
-        wideH.push(`${lab} (${u})`, `${lab} days from anchor`, `${lab} n in window`);
+        wideH.push(`${lab} (${u})`, `${lab} qualifier`, `${lab} days from anchor`, `${lab} n in window`);
+        describe(W1, `${lab} qualifier`, '< or > when the result was reported below or above a detection limit (the value column holds the number as set by "Results like <0.2"); "mean/median includes < or >" when an averaged value used such results. Blank for measured results.');
         describe(W1, `${lab} (${u})`, `${PICK_TEXT[res.pickM][0].toUpperCase() + PICK_TEXT[res.pickM].slice(1)} for ${lab}, ${winText(w)}. Blank means no result in the window.`);
         describe(W1, `${lab} days from anchor`, 'Days from the anchor to the result; negative is before.');
         describe(W1, `${lab} n in window`, 'How many usable results fell in the window.');
@@ -922,7 +957,7 @@
         row.push(scrub(w.label), { d: w.date });
         for (const lab of res.labs) {
           const c = w.cells[lab] || {};
-          row.push(c.value ?? '', c.days ?? '', c.n ?? 0);
+          row.push(c.value ?? '', c.qual || '', c.days ?? '', c.n ?? 0);
           if (res.extra) {
             row.push(c.peak ?? '', c.peakDay ?? '', c.low ?? '', c.lowDay ?? '', c.dPeak ?? '', c.pLow ?? '');
             if (res.labAnalyte[lab] === 'creat') row.push(c.aki ?? '');

@@ -1,0 +1,23 @@
+=== RESULTS
+sample:
+   36 patients, 32 codes used, 123 codes outside the window, 0 median Charlson index | params used: pidx=Index Date
+weights:
+   P1: CCI 9, Quan 9, vW 19  | 1 patients, 4 codes used, 0 codes outside the window, 9 median Charlson index   (hand check: Charlson 1+6+2=9; Quan 2+6+1=9; vW CHF 7 + metastatic 12 + diabetes 0 = 19)
+blankIndex:
+   P1: CCI 0, Quan 0, vW 0; P2: CCI 1, Quan 2, vW 7  | 2 patients, 1 codes used, 1 codes outside the window, 0.5 median Charlson index   (both codes are after June 2024; P2 has no index date)
+indexGuess:
+   P1: CCI 0, Quan 0, vW 0  | 1 patients, 0 codes used, 1 codes outside the window, 0 median Charlson index   (pidx left to the guess; code is 31 days before index)
+codeGuess:
+   P1: CCI 0, Quan 0, vW 0  | 1 patients, 1 codes used, 0 codes outside the window, 0 median Charlson index   (code column left to the guess)
+badDates:
+   P1: CCI 0, Quan 0, vW 0  | 1 patients, 0 codes used, 2 codes outside the window, 0 median Charlson index
+multiCell:
+   P1: CCI 0, Quan 0, vW 0; P2: CCI 6, Quan 6, vW 12  | 2 patients, 2 codes used, 0 codes outside the window, 3 median Charlson index   (both cells hold the same two codes)
+icd9:
+   P1: CCI 0, Quan 0, vW 0  | 1 patients, 2 codes used, 0 codes outside the window, 0 median Charlson index   (ICD-9 heart failure and metastasis)
+zeros:
+   123: CCI 7, Quan 8, vW 19  | 1 patients, 2 codes used, 0 codes outside the window, 7 median Charlson index
+indexDay:
+   P1: CCI 1, Quan 2, vW 7; P2: CCI 0, Quan 0, vW 0  | 2 patients, 1 codes used, 1 codes outside the window, 0.5 median Charlson index
+speed:
+   11965 ms for 1M code rows, 200k patients

@@ -1,0 +1,75 @@
+
+### 1 repeated keys (new: extra Na 141 for MRN 1; old: two rows for MRN 2)
+  1 | na | Changed | Value | 140 | 141
+  notes: 1 keys repeat in the new version; add a key column so each row is unique.
+  tiles: 0 rows added, 0 rows removed, 1 rows changed, 1 cells changed
+
+### 2 key "Visit" missing in new version
+  1 | Changed | mRS | 3 | 4
+  notes: New columns: Visit no. Columns no longer there: Visit. 1 keys repeat in the new version; add a key column so each row is unique.
+  tiles: 0 rows added, 0 rows removed, 1 rows changed, 1 cells changed
+
+### 3 key "Study ID" not in either table
+  a | Changed | x | 2 | 3
+  notes: 1 keys repeat in the new version; add a key column so each row is unique.
+  tiles: 0 rows added, 0 rows removed, 1 rows changed, 1 cells changed
+
+### 4 blank keys
+  · | Changed | Age | 60 | 61
+  notes: 1 keys repeat in the new version; add a key column so each row is unique.
+  tiles: 0 rows added, 0 rows removed, 1 rows changed, 1 cells changed
+
+### 5 ID case and leading zeros (ab12 vs AB12; "00123" vs 123)
+  123 | Added | · | · | ·
+  00123 | Removed | · | · | ·
+  notes: No cell changed in rows found in both versions.
+  tiles: 1 rows added, 1 rows removed, 0 rows changed, 0 cells changed
+
+### 6 same dates, other format
+  1 | 1/5/2024 | Added | · | · | ·
+  1 | 2024-01-05 | Removed | · | · | ·
+  notes: No cell changed in rows found in both versions.
+  tiles: 1 rows added, 1 rows removed, 0 rows changed, 0 cells changed
+
+### 7 ZIP 02134 vs 2134, ICD 250.00 vs 250.0, TRUE vs true
+  1 | Changed | Flag | TRUE | true
+  tiles: 0 rows added, 0 rows removed, 1 rows changed, 1 cells changed
+
+### 8a tolerance 0.5, difference exactly 0.5
+  notes: No cell changed in rows found in both versions.
+  tiles: 0 rows added, 0 rows removed, 0 rows changed, 0 cells changed
+
+### 8b tolerance -1
+  1 | Changed | x | 1 | 1.5
+  2 | Changed | x | 2 | 2
+  tiles: 0 rows added, 0 rows removed, 2 rows changed, 2 cells changed
+
+### 9 display of keys and added/removed rows
+  c3 | Added | · | · | ·
+  b2 | Removed | · | · | ·
+  notes: No cell changed in rows found in both versions.
+  tiles: 1 rows added, 1 rows removed, 0 rows changed, 0 cells changed
+
+RESULTS {
+ "dup": 1,
+ "missingKeyNew": "1 rows",
+ "noKey": "ran",
+ "blank": 1,
+ "caseZeros": "Added,Removed",
+ "dateFmt": "Added,Removed",
+ "numText": "Flag",
+ "tolEq": 0,
+ "tolNeg": 2,
+ "display": "[[\"c3\",\"Added\",\"\",\"\",\"\"],[\"b2\",\"Removed\",\"\",\"\",\"\"]]",
+ "speed": "100000 rows x 40 cols: 1000 changes in 4281 ms"
+}
+
+### 11 same date, other format, in a value column
+  1 | Changed | Dx date | 2023-12-01 | 12/1/2023
+  tiles: 0 rows added, 0 rows removed, 1 rows changed, 1 cells changed
+
+### 12 key values containing " | "
+  p | q | r | Changed | x | 1 | 2
+  tiles: 0 rows added, 0 rows removed, 1 rows changed, 1 cells changed
+
+RESULTS2 {"dateVal":1,"sep":"Changed","pipeNext":"next step got columns: Row key, Change, Column, Old value, New value"}

@@ -1,0 +1,21 @@
+=== RESULTS
+sample:
+   PHQ-9 survey | 22 scored, 2 not scored, 1 item values out of range, 14 median total
+handCheck:
+   P1: total 25 (Severe), flags "item 9 (thoughts of self-harm) above 0: follow your safety protocol"; P2: total 0 (Minimal), flags "" | 2 scored, 0 not scored, 0 item values out of range, 12.5 median total   (expected 25 Severe + flag; 0 Minimal)
+nonInteger:
+   P1: total 1.5 (Minimal), flags "" | 1 scored, 0 not scored, 0 item values out of range, 1.5 median total
+barthel7:
+   P1: total 97 (Slight dependence), flags "" | 1 scored, 0 not scored, 0 item values out of range, 97 median total   (Barthel feeding only takes 0, 5 or 10)
+nihssProrate:
+   P1: total 11 (Moderate), flags "" | 1 scored, 0 not scored, 0 item values out of range, 11 median total   (items sum to 10 with ataxia UN; prorated to 11)
+order:
+   ticked as NIHSS 1, NIHSS 10, NIHSS 11, NIHSS 12... -> P1: total  (), flags "item outside its range; 4 items missing" | 0 scored, 1 not scored, 4 item values out of range,  median total   (true total 16, all values valid)
+revRange:
+   P1: total 0, flags "" | 1 scored, 0 not scored, 0 item values out of range, 0 median total   (reverse 1-3 asked; reversed total would be 12)
+customBlankMax:
+   P1: total , flags "item outside its range; 2 items missing" | 0 scored, 1 not scored, 2 item values out of range,  median total
+mocaEdu:
+   P1: total 26 (Normal (26 or more)), flags ""; P2: total 25 (Below 26), flags "" | 2 scored, 0 not scored, 0 item values out of range, 25.5 median total   (both 25; P1 12 years gets +1)
+speed:
+   483 ms for 300k PHQ-9 rows

@@ -1,0 +1,77 @@
+ok   reference: creatinine umol/L to mg/dL factor 113.12/10000 agrees with 1/88.4
+ok   audit C1: creatinine 10 mg/L becomes 1 mg/dL (was 10 mg/dL)
+ok   audit C1: bilirubin 8 mg/L becomes 0.8 mg/dL (was 8)
+ok   creatinine 0.09 mmol/L converted (90 umol/L, about 1.02 mg/dL), not read as umol/L
+ok   creatinine in nmol/L is flagged as unrecognised and left out, not read as umol/L
+ok   a real unit with no conversion for the lab is left out and flagged
+ok   BUN 14 mg/L becomes 1.4 mg/dL
+ok   Glucose 1000 mg/L becomes 100 mg/dL
+ok   Calcium 95 mg/L becomes 9.5 mg/dL
+ok   Magnesium 20 mg/L becomes 2 mg/dL
+ok   Phosphate 35 mg/L becomes 3.5 mg/dL
+ok   Triglycerides 1500 mg/L becomes 150 mg/dL
+ok   Cholesterol 2000 mg/L becomes 200 mg/dL
+ok   LDL 1000 mg/L becomes 100 mg/dL
+ok   HDL 500 mg/L becomes 50 mg/dL
+ok   Fibrinogen 3000 mg/L becomes 300 mg/dL
+ok   a spelling guess is a flag (shows in Flagged rows), not only a note
+ok   a true typo (mg/dk) is still read as mg/dL, and flagged
+ok   a known way of writing mg/dL (mg/dll) is still read as mg/dL
+ok   a missing unit stays flagged (behaviour unchanged until finding 6 is decided)
+ok   original value and unit are kept on the row
+ok   audit H2: wide table shows Troponin T 6 with qualifier "<" (was a bare 6)
+ok   a measured result has a blank qualifier
+ok   the qualifier column is in the data dictionary
+ok   with "half the limit" chosen by the user the value is 3 and the "<" is still shown
+ok   a mean that used a "<" result says so in the qualifier column
+ok   pipeline step output keeps the "<"
+ok   clean-only pipeline output keeps the "<"
+ok   audit H1: "Use every date" gives one row per anchor date (was a crash)
+ok   each anchor date gets its own nearest value
+ok   earliest and latest choices unchanged
+ok   name "BUN/Creatinine ratio" -> buncr (got buncr)
+ok   name "BUN/Cr ratio" -> buncr (got buncr)
+ok   name "BUN:Creatinine" -> buncr (got buncr)
+ok   name "Urea nitrogen/creatinine ratio" -> buncr (got buncr)
+ok   name "BUN" -> bun (got bun)
+ok   name "Urea nitrogen" -> bun (got bun)
+ok   name "Blood urea nitrogen" -> bun (got bun)
+ok   name "Urea" -> urea (got urea)
+ok   name "Serum urea" -> urea (got urea)
+ok   name "Non-HDL cholesterol" -> nonhdl (got nonhdl)
+ok   name "Non HDL" -> nonhdl (got nonhdl)
+ok   name "HDL cholesterol" -> hdl (got hdl)
+ok   name "HDL" -> hdl (got hdl)
+ok   name "LDL/HDL ratio" -> not recognised (got not recognised)
+ok   name "Cholesterol/HDL ratio" -> not recognised (got not recognised)
+ok   name "HDL/LDL" -> not recognised (got not recognised)
+ok   name "Total cholesterol" -> chol (got chol)
+ok   name "LDL cholesterol (calc)" -> ldl (got ldl)
+ok   name "Free calcium" -> ica (got ica)
+ok   name "Ionized calcium" -> ica (got ica)
+ok   name "Calcium, ionized" -> ica (got ica)
+ok   name "iCa" -> ica (got ica)
+ok   name "Calcium" -> ca (got ca)
+ok   name "Calcium, total" -> ca (got ca)
+ok   name "Phosphatase, alkaline" -> alp (got alp)
+ok   name "Alkaline phosphatase" -> alp (got alp)
+ok   name "Phosphorus" -> phos (got phos)
+ok   name "Creatinine" -> creat (got creat)
+ok   name "Creatinine clearance" -> not recognised (got not recognised)
+ok   name "Glucose" -> glucose (got glucose)
+ok   audit H3: urea 40 mg/dL stays urea, 6.66 mmol/L (was BUN 40 mg/dL)
+ok   reference: urea 40 mg/dL is about 18.7 mg/dL as BUN (urea N 28.014 / urea 60.06 g/mol), so the old reading was 2.14 times too high
+ok   reference: urea mg/dL to mmol/L factor equals 10/60.06
+ok   audit H3: free calcium 1.2 mmol/L stays ionized calcium 1.2 mmol/L (was total calcium 4.81 mg/dL)
+ok   ionized calcium mg/dL to mmol/L uses 40.078 g/mol
+ok   BUN/creatinine ratio kept as its own lab, value unchanged
+ok   non-HDL in mmol/L converted with the cholesterol factor 38.67
+ok   the four new labs have no default plausible range (left to the user)
+ok   a lab with no default range is not range-checked
+ok   audit H4: same-day sodium 140, 142, 150 all kept (142 was removed)
+ok   an exact repeat is removed
+ok   the same result in two units, equal after conversion (1.0 mg/dL and 88.4 umol/L), is removed
+ok   two units that are not equal after conversion (1.0 mg/dL and 88 umol/L) are both kept
+ok   "<2.0" and "2.0" are not repeats
+ok   log describes exact repeats only
+all passed

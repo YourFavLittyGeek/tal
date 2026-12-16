@@ -1,0 +1,39 @@
+--- 1. no earlier setting runs without approval ---
+OK   pipeline step "earlier harmonizer, chosen columns" (harmonize): table unchanged, input untouched
+OK   the tool "harmonize" called on its own with "earlier harmonizer, chosen columns": table unchanged
+OK   pipeline step "earlier harmonizer, your mapping" (harmonize): table unchanged, input untouched
+OK   the tool "harmonize" called on its own with "earlier harmonizer, your mapping": table unchanged
+OK   pipeline step "earlier harmonizer, quick replacements" (harmonize): table unchanged, input untouched
+OK   the tool "harmonize" called on its own with "earlier harmonizer, quick replacements": table unchanged
+OK   pipeline step "Free-text recoder step" (recode): table unchanged, input untouched
+OK   the tool "recode" called on its own with "Free-text recoder step": table unchanged
+OK   pipeline step "Free-text recoder, new column" (recode): table unchanged, input untouched
+OK   the tool "recode" called on its own with "Free-text recoder, new column": table unchanged
+OK   pipeline step "step saved as harmonize-v1" (harmonize-v1): table unchanged, input untouched
+OK   the tool "harmonize-v1" called on its own with "step saved as harmonize-v1": table unchanged
+OK   pipeline step "earlier harmonizer, rare values as Other" (harmonize): table unchanged, input untouched
+OK   the tool "harmonize" called on its own with "earlier harmonizer, rare values as Other": table unchanged
+OK   a sensitivity override that turns on an earlier setting does not run it
+OK   a sensitivity override of the recipes does not run anything
+--- 2. the migration preview ---
+OK   every affected column is listed: Smoking, Race, Sex
+OK   a preview compares what the earlier harmonizer wrote with the new proposal (20 rows)
+OK   the migration log says each column waits for approval
+OK   the log records the earlier settings fingerprint, mapping version and data fingerprint
+OK   no migrated recipe arrives approved
+OK   each migrated recipe records where it came from
+OK   the earlier result is never offered as a table to use
+OK   an entry from your own earlier mapping is kept as yours (quit 2010 in Former)
+OK   an earlier "make unmatched values blank" is flagged for review: ["The earlier settings made answers that matched nothing blank. The new harmonizer keeps them in \"Not sorted yet\" until you decide.","The earlier settings wrote missing answers as words (\"Unknown\"). The proposal leaves them blank until you choose how missing answers are written."]
+OK   settings with no safe equivalent are flagged for manual review: ["The earlier settings put answers seen fewer than 15 times into \"Other\". The new harmonizer never merges answers by how often they occur: decide where they go.","The earlier settings added a yes/no (0/1) column for each race. In the new harmonizer you choose 0/1 columns in Codes; check how several races in one cell should count.","The earlier settings wrote missing answers as words (\"Unknown or not reported\"). The proposal leaves them blank until you choose how missing answers are written."]
+OK   earlier 1/0 codes for sex are carried over as codes, waiting for approval
+OK   an earlier "Unknown" or "Declined" category is not turned into an ordinary category
+--- 3. approving a migrated column ---
+OK   a migrated column can be confirmed and approved
+OK   only the approved column runs: {"Smoking":"Yes","Race":"No","Sex":"No"}
+OK   the columns not yet approved are unchanged
+OK   the earlier settings are kept in the step, untouched
+OK   the migration log shows the approval, version and migration time: ["Smoking","Migrated, flagged for manual review","Approved","mf1b3f1a2c310164f","da8ae0e8911cd1e6f","s3d8b1dde812a94f5","The earlier settings wrote missing answers as words (\"Unknown\"). The proposal leaves them blank until you choose how missing answers are written.","2026-12-16T02:00:00.000Z","2026-12-16T02:01:00.000Z"]
+--- 4. new pipelines still work ---
+OK   a new approved step runs as before, with no migration
+34 of 34 checks passed, 0 failed

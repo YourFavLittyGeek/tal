@@ -1,0 +1,15 @@
+=== RESULTS
+sample:
+   14 treated, 22 untreated, 13 treated matched, 13 controls matched, 0 left out (missing covariates) | balance: Age 0.119 -0.1; Sex = Female 0.687 0.312; Sex = M -0.167 -0.32; Sex = Male -0.337 0; Hypertension -0.182 -0.174; Diabetes = Yes 0.082 0
+textInNumeric:
+   model terms: 41 (expected 2: Age, Sex) e.g. Age = 51, Age = 52, Age = 53 | 109 treated, 91 untreated, 41 treated matched, 41 controls matched, 0 left out (missing covariates)
+badTreatment:
+   27 treated, 53 untreated, 27 treated matched, 27 controls matched, 0 left out (missing covariates)   (100 rows, 20 "Unknown")
+caliperZero:
+   Caliper 0.037 (0 asked)
+exactBlank:
+   T3(B)=Treated C3(B)=Control T2(A)=Treated C2(A)=Control T1()=Treated C1()=Control   (T1 and C1 have no site)
+shuffle:
+   item 0 ends in positions 1-5: 0, 1647, 3286, 5113, 9954 of 20000 (equal would be 4000 each); also depends on the browser's sort
+speed:
+   1892 ms for 2k treated x 20k untreated, 1:2

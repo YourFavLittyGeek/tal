@@ -1,0 +1,7 @@
+logistic coef  max abs diff 2.7e-15   TAL [-5.07481, 0.06408, 0.45011, 1.11897]   statsmodels [-5.07481, 0.06408, 0.45011, 1.11897]
+logistic SE    max abs diff 1.8e-09   TAL [0.70307, 0.01054, 0.2242, 0.2262]   statsmodels [0.70307, 0.01054, 0.2242, 0.2262]
+logistic p     max abs diff 7.6e-11   TAL [0.0, 0.0, 0.04468, 0.0]   statsmodels [0.0, 0.0, 0.04468, 0.0]
+OLS coef       max abs diff 2.4e-13   TAL [19.08624, 0.3102, -2.5944, 4.27961]   statsmodels [19.08624, 0.3102, -2.5944, 4.27961]
+OLS SE         max abs diff 3.6e-15   TAL [1.30265, 0.02041, 0.48679, 0.48759]   statsmodels [1.30265, 0.02041, 0.48679, 0.48759]
+OLS p          max abs diff 2.7e-20   TAL [0.0, 0.0, 0.0, 0.0]   statsmodels [0.0, 0.0, 0.0, 0.0]
+OLS R2 diff 2.2e-16; logistic converged True

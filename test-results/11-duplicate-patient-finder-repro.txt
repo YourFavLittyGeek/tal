@@ -1,0 +1,15 @@
+=== RESULTS
+sampleGuess: {"mrn":"MRN","first":"First Name","last":"Last Name","dob":"Birth Date","sex":"Sex","min":0.9}
+sample: 27 records, 3 likely duplicate pairs
+missedExact: (no pairs)
+sameWithoutOldRow: A1~B2 (john smith / john smith, same, score 1, same name)
+nonLatin: C1~C2 ( / , same, score 0.85, same name; sex differs)
+blankNames: D1~D2 ( / , same, score 1, same name)
+zeroMrn: (no pairs)
+bigBlock: E1~E2 missed / notes: "Every pair is a suggestion: confirm in the record before merging. Names and birth dates are identifiers; this runs only in your browser."
+swapSmall: E1~E2 (lee park / park lee, same, score 0.988, similar name)
+yearDigit: F1~F2 (ann gray / ann gray, year differs in one digit, score 0.84, same name)
+twins: T1~T2 (aiden ross / aidan ross, same, score 0.972, similar name)
+blankMrn: (no pairs) / records tile: 1
+min0: (no pairs)
+speed: 1522 ms for 100k records, 0 pairs

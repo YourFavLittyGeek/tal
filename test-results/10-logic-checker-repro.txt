@@ -1,0 +1,17 @@
+=== RESULTS
+sample: 36 rows checked, 3 rows with an issue, 3 issues / kinds: [["Last Follow-up is in the future",2],["Age = …",1]]
+readmit: 1: Discharge date before Readmission date
+usDates: 2: (none)
+isoDates: 2: Discharged before Admitted
+ageMonths: 3: Age (months) = 120
+weightChange: 4: Weight change (kg) = -3
+future: 5: Next appointment date is in the future
+missingRuleCol: 6: (none) / report: {"type":"note","text":"No issues found."}
+missingRuleB: 7: (none)
+unreadable: 8: (none) ; 9: NIHSS > 42 / tiles: 2 rows checked, 1 rows with an issue, 1 issues
+eqText: 10: Diabetes != 1 ; 11: (none)
+sameDayTimes: 12: (none)
+followBefore: 13: (none)
+deathBefore: 14: Death date before Index date
+rowNo: [[3,"16","Age = 130"]]
+speed: 518 ms for 200k rows

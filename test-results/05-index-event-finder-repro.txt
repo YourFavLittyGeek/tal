@@ -1,0 +1,54 @@
+
+### 1 range A00-B99
+  tiles: 2 patients in the table, 0 with an index date, 0 matching events, 0 matches with no usable date
+
+### 2 leading zeros
+  123 | 2023-06-01 | I63.9 | 2 | 2023-06-01 | 2024-01-01
+  tiles: 1 patients in the table, 1 with an index date, 2 matching events, 0 matches with no usable date
+
+### 3 same-day duplicate meets the two-event rule
+  1 | 2024-01-01 | I63.9 | 2 | 2024-01-01 | 2024-01-01
+  tiles: 1 patients in the table, 1 with an index date, 2 matching events, 0 matches with no usable date
+
+### 4 last with two events (true last is 2024-03-01)
+  1 | 2024-02-01 | I63 | 3 | 2024-01-01 | 2024-03-01
+  tiles: 1 patients in the table, 1 with an index date, 3 matching events, 0 matches with no usable date
+
+### 5 within left blank
+  tiles: 1 patients in the table, 0 with an index date, 2 matching events, 0 matches with no usable date
+
+### 8 code inside text vs spaced lower-case code
+  2 | 2024-01-01 |  i63.9  | 1 | 2024-01-01 | 2024-01-01
+  tiles: 2 patients in the table, 1 with an index date, 1 matching events, 0 matches with no usable date
+
+### 9 blank ID
+  1 | 2024-01-01 | I63 | 1 | 2024-01-01 | 2024-01-01
+  tiles: 1 patients in the table, 1 with an index date, 2 matching events, 0 matches with no usable date
+
+RESULTS {
+ "codeList": {
+  "A00-B99": [
+   "A00-B99"
+  ],
+  "C7A-C7B": [
+   "C7A-C7B"
+  ],
+  "I1-I15": [
+   "I1-I15"
+  ],
+  "I63.0-I63.9": "10 prefixes"
+ },
+ "rangeHits": 0,
+ "zeros": "123 2023-06-01",
+ "sameDay": 1,
+ "last2": "2024-02-01",
+ "blankWithin": 0,
+ "fracN": "error: Cannot read properties of undefined (reading 'd')",
+ "badRegex": "error: Invalid regular expression: /I63(/i: Unterminated group",
+ "inText": "2",
+ "blankId": "1,1,2,0",
+ "swap": "Event time",
+ "sample": "36 patients in the table, 12 with an index date, 17 matching events, 0 matches with no usable date",
+ "sampleParams": "{\"mrn\":\"MRN\",\"date\":\"Diagnosis Date\",\"what\":\"ICD-10 Code\",\"how\":\"code\",\"terms\":\"I63\\nI61\\nI60\",\"which\":\"first\",\"minN\":1,\"within\":365}",
+ "speed": "493 ms, 50000 patients"
+}

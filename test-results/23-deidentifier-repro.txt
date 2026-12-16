@@ -1,0 +1,31 @@
+sampleCohort:
+   36 study IDs, 0 columns removed, 3 date columns shifted, 0 text columns scrubbed   kept columns: Study ID, Age, Sex, Index Date, Hypertension, Diabetes, Heart failure, Prior stroke, Vascular disease, Smoking status, Race, Education years, Anticoagulant, NIHSS admission, ICH at follow-up, mRS 90 days, Death Date, Last Follow-up
+sampleMri:
+   30 study IDs, 0 columns removed, 1 date columns shifted, 1 text columns scrubbed
+blankIds:
+   S0001, S0001, S0002, S0002, S0003   key: ""->S0001, "123"->S0002, "555"->S0003
+usDates:
+   tiles: 4 study IDs, 0 columns removed, 1 date columns shifted, 0 text columns scrubbed
+   row 1 before: 05/01/2024, 2024-05-03, 2024-05-02
+   row 1 after:  05/01/2024, 2024-04-30, 2024-05-02
+dropDefault:
+   kept: Study ID, DOB, Date of birth, Insurance ID, Encounter CSN, Medication name
+keyReuse:
+   S0001 2024-03-01 | S0002 2024-03-02 | S0003 2024-03-10   (input dates 2024-03-01, 02, 03)
+keyZeros:
+   key MRN: "456" (input "000456")
+scrub:
+   Seen by [name] on [number].
+   Mr. Smith called from [number].
+   Patient John Smith, 92 years old, lives at 12 Oak Lane, Rochester.
+   Admitted January 3, [number]; MRN [number].
+   Email [email]
+   Hematoma volume [number] mL, BP [number], NIHSS 4.
+emptyDrop:
+   kept with drop = []: Study ID
+order:
+   1001->S0001, 1002->S0002, 1003->S0003, 1004->S0004
+shiftSpread:
+   maxShift 2, 60,000 patients: {"1":24026,"2":12038,"-1":12002,"-2":11934}
+speed:
+   1039 ms for 200,000 rows with shift and scrub

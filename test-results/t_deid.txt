@@ -1,0 +1,62 @@
+--- I1 every readable date is shifted (US style, mixed with "pending"), unreadable cells are listed ---
+OK   I1 05/01/2024 (month first, since 06/15 shows the order) moved by the patient's shift
+OK   I1 06/15/2024 moved by its patient's shift
+OK   I1 the same patient keeps one shift across rows
+OK   I1 "pending" is left as written
+OK   I1 "pending" is listed under "Dates not shifted" with its row
+OK   I1 tiles count 2 shifted date columns and 1 unshifted cell
+OK   I1/E a date-time keeps its time and moves by the shift
+OK   I1 a note asks to check the unshifted cells
+OK   I1 a column where day and month order cannot be told gets a note
+OK   I1 a plain number in a date column is not guessed as a date; it is listed
+--- I2 default list of columns to remove ---
+OK   I2 DOB, Date of birth, Insurance ID and Encounter CSN are removed by default
+OK   I2 Lab test, Site and Value are not removed
+OK   I2 birth dates are not in the output
+--- I3 blank IDs are left out and counted; leading zeros make different patients ---
+OK   I3 the 3 rows with a blank ID are left out
+OK   I3 00123 and 123 get different study IDs
+OK   I3 the two 123 rows share one study ID
+OK   I3 "Rows left out" lists rows 3, 4 and 5
+OK   I3 tile and note count them
+--- I4 an earlier key with no shift stops instead of leaving real dates ---
+OK   I4 default: stops and says 2 patients have no shift
+OK   I4 "new shift": earlier study IDs kept
+OK   I4 "new shift": their dates move and the new shift is in the key
+OK   I4 a note says their dates differ from earlier exports
+OK   I4 a key with shifts keeps the same IDs and shifts; a new patient gets the next ID
+OK   I4 with shifting off, nothing stops and a note says dates are real
+--- I5 free-text scrub ---
+OK   I5 "Mr. Smith" removed, "reports" kept
+OK   I5 "Patient John Smith" removed
+OK   I5 ages over 89 removed
+OK   I5 street address removed
+OK   I5 written and number dates removed
+OK   I5 earlier patterns (Dr, phone, email) still caught
+OK   I5 short clinical numbers and "MS" (multiple sclerosis) kept
+OK   I5 default (Q3 not answered): long numbers still blanked, even with a unit
+OK   I5 option "keep clinical units" keeps 1525 mL, BP 120/80 and 7 mm
+OK   I5 the tool passes the option to the scrub
+--- I6 the key keeps MRNs exactly as written ---
+OK   I6 000456 is saved as 000456
+OK   I6 spaces trimmed; a number ID saved as its digits
+OK   I6 with shifting off the key shift is blank, not 0
+--- I7 date shifting is on by default ---
+OK   I7 default is on
+OK   I7 with default settings the date moves
+--- I8 study IDs are not handed out in row order ---
+OK   I8 every patient gets a different study ID
+OK   I8 sorted MRNs do not give sorted study IDs
+--- I9 an empty "Columns to remove" list removes nothing ---
+OK   I9 the emptied list stays empty
+OK   I9 Name is kept, with a note that it looks like an identifier
+OK   I9 when never set, the list is still guessed
+--- I10 shifts: never 0, every other shift equally likely; a largest shift of 0 is an error ---
+OK   I10 only -2, -1, 1, 2 appear
+OK   I10 each shift about a quarter of 4000 (1010, 1023, 992, 975)
+OK   I10 a largest shift of 0 is an error
+OK   I10 a largest shift of 2.5 is an error
+OK   I10 a blank largest shift means 30
+--- original table is not changed ---
+OK   input table not changed
+t_deid: 50 passed, 0 failed

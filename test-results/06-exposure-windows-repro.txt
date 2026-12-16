@@ -1,0 +1,83 @@
+
+### 1 leading zeros
+  MRN | Anchor | Any drug at anchor | Any drug in 90 days before | Any drug days since last start | Any drug days since stop
+  00123 | 2024-03-01 | Yes | Yes | 60 | 
+  123 | 2024-03-01 | Yes | Yes | 60 | 
+  report: [{"type":"bars","title":"Patients on the drug at the anchor date","items":[["Any drug",2]]},{"type":"note","text":""}]
+
+### 2 blank IDs
+  MRN | Anchor | Any drug at anchor | Any drug in 90 days before | Any drug days since last start | Any drug days since stop
+   | 2024-03-01 | Yes | Yes | 60 | 
+  7 | 2024-03-01 | No | No |  | 
+  report: [{"type":"bars","title":"Patients on the drug at the anchor date","items":[["Any drug",1]]},{"type":"note","text":""}]
+
+### 3 repeated cohort row
+  MRN | Anchor | Any drug at anchor | Any drug in 90 days before | Any drug days since last start | Any drug days since stop
+  5 | 2024-03-01 | Yes | Yes | 60 | 
+  5 | 2024-03-01 | Yes | Yes | 60 | 
+  report: [{"type":"bars","title":"Patients on the drug at the anchor date","items":[["Any drug",2]]},{"type":"note","text":""}]
+
+### 4 stop "unknown", anchor 17 months later
+  MRN | Anchor | Any drug at anchor | Any drug in 90 days before | Any drug days since last start | Any drug days since stop
+  8 | 2025-06-01 | Yes | Yes | 517 | 
+  report: [{"type":"bars","title":"Patients on the drug at the anchor date","items":[["Any drug",1]]},{"type":"note","text":""}]
+
+### 5 stop 10 days before start
+  MRN | Anchor | Any drug at anchor | Any drug in 90 days before | Any drug days since last start | Any drug days since stop
+  9 | 2024-03-01 | No | Yes | 10 | 20
+  report: [{"type":"bars","title":"Patients on the drug at the anchor date","items":[["Any drug",0]]},{"type":"note","text":""}]
+
+### 6 stop 2024-01-01, grace 30, anchor 2024-03-01 (true days since stop = 60)
+  MRN | Anchor | Any drug at anchor | Any drug in 90 days before | Any drug days since last start | Any drug days since stop
+  10 | 2024-03-01 | No | Yes | 274 | 30
+  report: [{"type":"bars","title":"Patients on the drug at the anchor date","items":[["Any drug",0]]},{"type":"note","text":""}]
+
+### 7 time of day
+  MRN | Anchor | Any drug at anchor | Any drug in 90 days before | Any drug days since last start | Any drug days since stop
+  11 | 2024-01-01 14:00 | No | Yes | 214 | 0
+  12 | 2024-01-01 | No | No |  | 
+  report: [{"type":"bars","title":"Patients on the drug at the anchor date","items":[["Any drug",0]]},{"type":"note","text":""}]
+
+### 8 start on anchor day
+  MRN | Anchor | Any drug at anchor | Any drug in 90 days before | Any drug days since last start | Any drug days since stop
+  13 | 2024-01-01 | Yes | Yes | 0 | 
+  report: [{"type":"bars","title":"Patients on the drug at the anchor date","items":[["Any drug",1]]},{"type":"note","text":""}]
+
+### 9 made-up drug outside the reference list: with a dose (14) and bare name (21)
+  MRN | Anchor | Any drug at anchor | Any drug in 90 days before | Any drug days since last start | Any drug days since stop
+  14 | 2024-03-01 | No | No |  | 
+  21 | 2024-03-01 | Yes | Yes | 29 | 
+  report: [{"type":"bars","title":"Patients on the drug at the anchor date","items":[["Any drug",1]]},{"type":"note","text":""}]
+
+### 10 filter typo apixiban
+  MRN | Anchor
+  15 | 2024-03-01
+  report: [{"type":"note","text":"No matching drugs were found. Check the drug list and column choices."},{"type":"note","text":""}]
+
+### 12a look-back blank
+  MRN | Anchor | Any drug at anchor | Any drug in  days before | Any drug days since last start | Any drug days since stop
+  16 | 2024-03-01 | No | No | 274 | 10
+  report: [{"type":"bars","title":"Patients on the drug at the anchor date","items":[["Any drug",0]]},{"type":"note","text":""}]
+
+=== RESULTS
+sampleGuess: {"mrn":"MRN","anchor":"Index Date","mrn2":"MRN","drug":"Medication","xs":"Start Date","xe":"Stop Date","supply":"","filter":"apixaban\nrivaroxaban\ndabigatran\nedoxaban\nwarfarin","by":"class","look":90,"grace":0,"nostop":"ongoing"}
+sampleBars: [["DOAC",13],["Vitamin K antagonist",5]]
+zeros: 00123=Yes, 123=Yes
+blankId: (blank)=Yes, 7=No
+repeatBars: [["Any drug",2]]
+unknownStop: Yes / note: {"type":"note","text":""}
+stopBeforeStart: at anchor No, look-back Yes
+graceSince: 30
+timeOfDay: 11=No, 12=No
+startOnAnchor: Yes
+offList: 14=No, 21=Yes
+typo: [{"type":"note","text":"No matching drugs were found. Check the drug list and column choices."},{"type":"note","text":""}]
+blankFilterCols: drugzumab 10 mg at anchor ; drugzumab 20 mg at anchor ; study drug a at anchor (12 columns)
+lookBlank: Any drug in  days before = No
+lookNeg: Any drug in -30 days before = No
+supplyText: "30 days" supply, anchor 79 days later: at anchor Yes
+supplyNum: 30 supply, anchor 79 days later: at anchor No
+blankAnchor: 18="", 19="" / notes: [{"type":"note","text":""}]
+swap: End of supply
+supplyGuess: Hospital days
+speed: 743 ms for 50k patients x 10 rows

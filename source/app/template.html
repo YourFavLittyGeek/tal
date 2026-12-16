@@ -235,7 +235,7 @@ table.miss td .btn{min-height:36px;padding:6px 12px;font-size:13px}
     <div id="cleanOnlyBox" hidden>
       <h3>Repeats</h3>
     <div id="oneClean">
-      <label class="chk"><input type="checkbox" id="dedupe" checked> Remove exact repeats (same patient, lab, time and value, including one result reported in two units)</label>
+      <label class="chk"><input type="checkbox" id="dedupe" checked> Remove exact repeats (same patient, lab, time and value; a result in two units counts only when the numbers match exactly after conversion)</label>
       <label class="chk"><input type="checkbox" id="perDay"> Keep one result per patient, lab and day</label>
       <div class="grid" id="perDayOpts" hidden><label class="f"><b>Which one to keep</b><select id="dayKeep"><option value="first">The first that day</option><option value="last">The last that day</option><option value="mean">The mean of that day</option><option value="max">The highest</option><option value="min">The lowest</option></select></label></div>
     </div>

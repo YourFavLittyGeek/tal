@@ -1,0 +1,24 @@
+=== RESULTS
+hyperGroups: Hypertension <- Hypertension (same), Hypotension (typo)
+kalemiaGroups: Hyperkalemia <- Hyperkalemia (same), Hypokalemia (typo)
+hyperWritten: approved true: Hypertension -> Hypertension; Hypotension -> Hypertension; Hypertension -> Hypertension; Diabetes -> Diabetes
+negGroups: Yes <- not positive (rule), non-positive (rule), not yes (rule), positive (rule), present (rule) || No <- no (same), not present (rule)
+negWritten: approved true: positive -> Yes; not positive -> Yes; negative -> No; no -> Yes
+shortForm: {
+ "not positive, no": "not positive <- not positive (same), no (abbrev)",
+ "not sure, no, yes": "Yes <- yes (same) || No <- not sure (same), no (abbrev)"
+}
+wrongList: Hispanic or Latino <- yes (rule) || Not Hispanic or Latino <- not positive (rule), no (rule)
+cuts: {
+ "2024-05-01": "Before 2024-05-01 <- 2024-01-10 (range), 2024-04-10 (range) || 2024-05-01 and after <- 2024-06-10 (range), 2024-12-10 (range)",
+ "13/04/2024": "Before 2025-01-04 <- 2024-01-10 (range), 2024-04-10 (range), 2024-06-10 (range), 2024-12-10 (range) || 2025-01-04 and after <- ",
+ "2024-02-30": "Before 2024-03-01 <- 2024-01-10 (range) || 2024-03-01 and after <- 2024-04-10 (range), 2024-06-10 (range), 2024-12-10 (range)",
+ "May 1 2024": "2024 <- 2024-01-10 (range), 2024-04-10 (range), 2024-06-10 (range), 2024-12-10 (range)"
+}
+missingCol: Unchanged / log: ["No columns chosen yet, so nothing was changed."]
+ok: {
+ "zerosKeptApart": "A <- A (same) || 001 <- 001 (same) || 01 <- 01 (same) || 1 <- 1 (same) || B <- B (same)",
+ "sexNotMergedLoose": "Female <- Female (same) || Male <- Male (same), male (spelling) || Other <- ",
+ "negatedHistory": "history of stroke <- history of stroke (same) || no history of stroke <- no history of stroke (same) || stroke <- stroke (same)",
+ "type1vs2": "Type 1 <- Type 1 (same) || Type 2 <- Type 2 (same)"
+}

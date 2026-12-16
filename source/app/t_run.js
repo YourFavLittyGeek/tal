@@ -6,7 +6,7 @@ const runs=[
  ['labmatch',{main:T['Lab export'],other:T['MRI dates']},{}],
  ['labs',{main:T['Lab export']},{fixdate:'2023-06-01',before:365,after:365}],
  ['merge',{main:T['Cohort'],other:T['PHQ-9 survey']},{}],
- ['diff',{main:T['Cohort v1'],other:T['Cohort v2']},{}],
+ ['diff',{main:T['Cohort v2'],other:T['Cohort v1']},{}],
  ['index',{main:T['Diagnoses']},{terms:'I61'}],
  ['exposure',{main:T['Cohort'],other:T['Medications']},{}],
  ['tte',{main:T['Cohort'],other:T['Diagnoses']},{edate:'Diagnosis Date'}],

@@ -1,0 +1,23 @@
+=== RESULTS
+sample:
+   columns used: age=Age, sex=Sex, chf=Heart failure, htn=Hypertension, dm=Diabetes, stroke=Prior stroke, vasc=Vascular disease | 3 median CHA₂DS₂-VASc, 1.5 median HAS-BLED
+handCheck:
+   P1: VASc 9, HAS-BLED 3; P2: VASc 0, HAS-BLED 0   (expected P1 VASc 9, HAS-BLED 3; P2 0 and 0)
+dementiaAsStroke:
+   P1: VASc 2, HAS-BLED 1 | age=Age, sex=Sex, stroke=Dementia   (no stroke; expected VASc 0)
+cerebroAsVasc:
+   P1: VASc 3, HAS-BLED 1 | age=Age, sex=Sex, stroke=Prior stroke, vasc=Cerebrovascular disease   (stroke only; expected VASc 2)
+inrValue:
+   P1: VASc 0, HAS-BLED 1 | age=Age, sex=Sex, inr=INR   (INR 1.1; expected HAS-BLED 0)
+bleedOutcome:
+   P1: VASc 0, HAS-BLED 1 | age=Age, sex=Sex, bleed=Major bleeding at 1 year   (a follow-up outcome feeds the baseline score)
+age:
+   P1: VASc 0, HAS-BLED 0; P2: VASc 0, HAS-BLED 0; P3: VASc 2, HAS-BLED 1   (P1 blank, P2 "80 years", P3 80)
+sex:
+   P1: VASc 1, HAS-BLED 0; P2: VASc 1, HAS-BLED 0; P3: VASc 0, HAS-BLED 0; P4: VASc 0, HAS-BLED 0; P5: VASc 0, HAS-BLED 0
+unknownAndNumeric:
+   P1: VASc 0, HAS-BLED 1; P2: VASc 1, HAS-BLED 1   (P1 eGFR 90 counted as abnormal renal function)
+note:
+   No column chosen for: chf, dm, stroke, vasc, renal, liver, bleed, inr, drugs, alc. Those items counted as 0, so scores may be too low.
+speed:
+   1372 ms for 500k patients

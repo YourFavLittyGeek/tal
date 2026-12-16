@@ -1,0 +1,19 @@
+Welch t                                    p    TAL 0.0227245  scipy 0.0227245  diff 4e-16
+Welch t                                    t    TAL -2.34853  scipy -2.34853  diff 4.4e-16
+Student t                                  p    TAL 0.0268355  scipy 0.0268355  diff 5.9e-17
+Paired t                                   p    TAL 0.00913471  scipy 0.00913471  diff 3.6e-17
+Mann-Whitney (ties, asymptotic)            p    TAL 0.222078  scipy 0.222078  diff 4.4e-16
+Mann-Whitney (asymptotic)                  p    TAL 0.00891089  scipy 0.00891089  diff 2.3e-17
+Mann-Whitney vs scipy default              p    TAL 0.00891089  scipy 0.00891089  diff 2.3e-17
+Wilcoxon signed-rank (approx)              p    TAL 0.0148351  scipy 0.0148351  diff 3.5e-17
+Chi-square 2x3                             p    TAL 0.045907  scipy 0.045907  diff 0
+Chi-square 2x2 no Yates                    p    TAL 0.0349447  scipy 0.0349447  diff 1e-16
+Chi-square 2x2 vs Yates (scipy default)    p    TAL 0.0349447  scipy 0.0612431  diff 0.026
+Fisher 2x2                                 p    TAL 0.0299731  scipy 0.0299731  diff 1.6e-16
+ANOVA                                      p    TAL 0.0421445  scipy 0.0421445  diff 7.8e-16
+Kruskal-Wallis                             p    TAL 0.0114442  scipy 0.0114442  diff 4.9e-17
+Pearson                                    p    TAL 0.848504  scipy 0.848504  diff 0
+Pearson                                    r    TAL -0.0456311  scipy -0.0456311  diff 2.1e-17
+Pearson CI low                             ci   TAL -0.478497  scipy -0.47849  diff 6.7e-06
+Spearman                                   p    TAL 0.349792  scipy 0.349792  diff 0
+Spearman                                   rho  TAL 0.195184  scipy 0.195184  diff 0

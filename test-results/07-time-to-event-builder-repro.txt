@@ -1,0 +1,59 @@
+
+### 1 prior event in cohort (2023-01-01) + later event in events table (2024-01-01)
+  Time (days) | Event | End date | End reason
+  1: 580 | 0 | 2025-01-01 | last follow-up
+  tiles: 1 patients with follow-up, 0 events, 580 median follow-up (days), 0 events per 1,000 person-years / note: 1 events on or before the index date were ignored.
+
+### 2 death on index day, death counts as the event
+  Time (days) | Event | End date | End reason
+  2: 366 | 0 | 2025-01-01 | last follow-up
+  tiles: 1 patients with follow-up, 0 events, 366 median follow-up (days), 0 events per 1,000 person-years / note: 
+
+### 3 death 7 months before index
+  Time (days) | Event | End date | End reason
+  3: 366 | 0 | 2025-01-01 | last follow-up
+  tiles: 1 patients with follow-up, 0 events, 366 median follow-up (days), 0 events per 1,000 person-years / note: 
+
+### 4 event after last seen
+  Time (days) | Event | End date | End reason
+  4: 152 | 0 | 2024-06-01 | last follow-up
+  tiles: 1 patients with follow-up, 0 events, 152 median follow-up (days), 0 events per 1,000 person-years / note: 
+
+### 5 event and death same day, competing
+  Time (days) | Event | End date | End reason
+  5: 121 | 2 | 2024-05-01 | death
+  tiles: 1 patients with follow-up, 0 events, 121 median follow-up (days), 0 events per 1,000 person-years / note: Event = 2 marks death as a competing event; the curve above treats it as censored.
+
+### 6 event "unknown", death "deceased"
+  Time (days) | Event | End date | End reason
+  6: 366 | 0 | 2025-01-01 | last follow-up
+  tiles: 1 patients with follow-up, 0 events, 366 median follow-up (days), 0 events per 1,000 person-years / note: 
+
+### 8 leading zeros with events table
+  Time (days) | Event | End date | End reason
+  00123: 152 | 1 | 2024-06-01 | event
+  123: 152 | 1 | 2024-06-01 | event
+  tiles: 2 patients with follow-up, 2 events, 152 median follow-up (days), 2403 events per 1,000 person-years / note: 
+
+=== RESULTS
+sampleGuess: {"mrn":"MRN","start":"Index Date","evd":"","death":"Death Date","last":"Last Follow-up","death2":"censor","unit":"days"}
+sampleTiles: 35 patients with follow-up, 0 events, 342 median follow-up (days), 0 events per 1,000 person-years
+priorHidesLater: 1: 580 | 0 | 2025-01-01 | last follow-up
+deathDay0: 2: 366 | 0 | 2025-01-01 | last follow-up
+deathBefore: 3: 366 | 0 | 2025-01-01 | last follow-up / note: ""
+eventAfterLast: 4: 152 | 0 | 2024-06-01 | last follow-up / note: ""
+deathAfterLast: 4b: 152 | 0 | 2024-06-01 | last follow-up
+sameDayCompete: 5: 121 | 2 | 2024-05-01 | death
+unreadable: 6: 366 | 0 | 2025-01-01 | last follow-up / note: ""
+repeat: 2 patients with follow-up, 2 events
+zeros: 00123: 152 | 1 | 2024-06-01 | event ; 123: 152 | 1 | 2024-06-01 | event
+blankId: : 152 | 1 | 2024-06-01 | event
+evTableBefore: 10: 366 | 0 | 2025-01-01 | last follow-up / note: ""
+groups: 6 curves drawn for 8 groups / note: ""
+maxNeg: 12:  |  |  | end before index
+maxZero: 12: 0 | 0 | 2024-01-01 | maximum follow-up
+adminOnly: 13: 731 | 0 | 2026-01-01 | study end
+eventDay0: 14: 366 | 0 | 2025-01-01 | last follow-up / note: "1 events on or before the index date were ignored."
+median: 20 days shown (times 10, 20, 731)
+swap: {"mrn":"MRN","start":"Index","evd":"","death":"Date of death","last":"Last visit","emrn":"","edate":"","admin":"","maxd":"","death2":"censor","unit":"days","group":""}
+speed: 510 ms for 100k patients, 25k events

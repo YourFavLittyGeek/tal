@@ -36,7 +36,9 @@
   RT.iso = (ms, withTime) => (ms == null ? '' : E.fmtDate(ms, withTime && ms % DAY !== 0));
   RT.dayOf = (ms) => Math.floor(ms / DAY) * DAY;
   RT.days = (a, b) => Math.round((RT.dayOf(b) - RT.dayOf(a)) / DAY);
-  RT.mrn = (v) => E.normMrn(v);
+  // Patient IDs (shared fix A, Dec 2026; same rule as Sheet merger): trimmed only; leading zeros kept ("00123" is not "123");
+  // letter case kept; numbers never rounded; a trailing ".0" on an all-digit text ID is dropped. Blank gives ''. Tools never match ''.
+  RT.mrn = (v) => { if (v == null) return ''; if (typeof v === 'number') return isFinite(v) ? String(v) : ''; return RT.str(v).trim().replace(/^(\d+)\.0+$/, '$1'); };
   RT.truthy = (v) => {
     if (v == null) return null; if (typeof v === 'boolean') return v; if (typeof v === 'number') return v !== 0;
     const s = String(v).trim().toLowerCase(); if (!s) return null;
@@ -46,8 +48,25 @@
   };
   RT.groupBy = (list, keyf) => { const m = new Map(); for (const r of list) { const k = keyf(r); (m.get(k) || m.set(k, []).get(k)).push(r); } return m; };
   RT.lines = (s) => String(s || '').split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
-  RT.guessCol = (cols, re, not) => { for (const c of cols) if (re.test(String(c)) && !(not && not.test(String(c)))) return c; return ''; };
-  RT.isDateCol = (t, j) => { let n = 0, d = 0; for (const r of t.rows.slice(0, 200)) { const v = r[j]; if (RT.blank(v)) continue; n++; if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v)) d++; else if (typeof v === 'object' && v && 'd' in v) d++; } return n > 0 && d / n > 0.8; };
+  // re may be one pattern or a list tried in order (shared fix C: a specific name is preferred to a column that only contains a word)
+  RT.guessCol = (cols, re, not) => { for (const r of Array.isArray(re) ? re : [re]) for (const c of cols) if (r.test(String(c)) && !(not && not.test(String(c)))) return c; return ''; };
+  // shared fix E (Dec 2026): a cell counts as a date when TAL's date reader can read it (ISO, US or day-first text, month names,
+  // date-times, Excel dates). Plain numbers and digit-only text are never counted, so IDs and values are not taken for dates.
+  RT.dateText = (v) => { if (v == null) return false; if (typeof v === 'object') return v instanceof Date ? !isNaN(v) : 'd' in v; if (typeof v !== 'string') return false; const s = v.trim(); if (!/\D/.test(s) || /^[-+]?\d*\.?\d+$/.test(s)) return false; return RT.date(s) != null; };
+  RT.isDateCol = (t, j, share = 0.8) => { let n = 0, d = 0; for (const r of t.rows) { const v = r[j]; if (RT.blank(v)) continue; if (++n > 200) { n--; break; } if (RT.dateText(v)) d++; } return n > 0 && d / n >= share; };
+  RT.hasTime = (v) => (v && typeof v === 'object' && 'd' in v ? !!v.t : /\d{1,2}:\d{2}/.test(RT.str(v)));
+  // shared fix G: values that differ only in case, spacing or punctuation, and one-letter values that are the start of exactly one other value
+  RT.variants = (values) => {
+    const ds = [...new Set(values.filter((v) => !RT.blank(v)).map((v) => RT.str(v).trim()))]; const key = (x) => x.toLowerCase().replace(/[^a-z0-9]+/g, '');
+    const g = RT.groupBy(ds, key); const out = [...g.values()].filter((l) => l.length > 1);
+    const used = new Set(out.flat());
+    for (const x of ds) if (/^[a-z]$/i.test(x) && !used.has(x)) { const m = ds.filter((y) => y.length > 1 && key(y).startsWith(x.toLowerCase()) && !used.has(y)); const k = new Set(m.map(key)); if (k.size === 1) { out.push([x, ...m]); used.add(x); m.forEach((y) => used.add(y)); } }
+    return out;
+  };
+  RT.variantNote = (label, groups) => (groups.length ? `${label}: possible spelling or case variants are kept as separate values: ${groups.slice(0, 6).map((l) => l.map((x) => `"${x}"`).join(' / ')).join('; ')}${groups.length > 6 ? `; and ${groups.length - 6} more` : ''}. Category harmonizer can merge them if they mean the same.` : '');
+  // shared fix F: a column that is mostly numbers but holds some text ("90+"); gives the text values and their counts, or null
+  RT.textInNumbers = (values, share = 0.8) => { const nb = values.filter((v) => !RT.blank(v)); if (nb.length < 3) return null; const bad = nb.filter((v) => RT.num(v) == null); if (!bad.length || (nb.length - bad.length) / nb.length < share) return null; const m = new Map(); bad.forEach((v) => { const k = RT.str(v).trim(); m.set(k, (m.get(k) || 0) + 1); }); return [...m]; };
+  RT.listCounts = (pairs, max = 5) => pairs.slice(0, max).map(([k, n]) => `"${k}"${n > 1 ? ` (${n} rows)` : ''}`).join(', ') + (pairs.length > max ? `, and ${pairs.length - max} more` : '');
   RT.distinct = (t, j) => { const m = new Map(); for (const r of t.rows) { const k = RT.str(r[j]).trim(); m.set(k, (m.get(k) || 0) + 1); } return m; };
 
   /* ---------- reading files into tables ---------- */
@@ -122,9 +141,11 @@
       let v = params && params[p.key] !== undefined ? params[p.key] : p.def;
       const t = inputs[p.of || 'main'];
       if (p.type === 'col' && (v == null || v === '') && t && p.guess) v = RT.guessCol(t.cols, p.guess, p.not) || '';
-      if (p.type === 'cols' && (!v || !v.length) && t && p.guess) v = t.cols.filter((c) => p.guess.test(c) && !(p.not && p.not.test(c)));
-      if (p.type === 'col' && v && t && RT.ci(t, v) < 0) { const g = p.guess ? RT.guessCol(t.cols, p.guess, p.not) : ''; v = g || (p.need ? v : ''); }
-      if (p.type === 'cols' && v && t) v = v.filter((c) => RT.ci(t, c) >= 0);
+      if (p.type === 'cols' && (!v || (!v.length && !p.emptyOk)) && t && p.guess) v = t.cols.filter((c) => p.guess.test(c) && !(p.not && p.not.test(c))); // emptyOk: a list you emptied stays empty
+      // shared fix B (Dec 2026): a saved column that is not in the table stops the run with a clear message; it is never swapped for a guess or dropped.
+      // Tools marked strictCols (Sheet merger, Version diff) give their own message.
+      if (p.type === 'col' && v && t && RT.ci(t, v) < 0 && !tool.strictCols) throw new Error(`Column "${v}" (${p.label}) is not in the table. Choose it again.`);
+      if (p.type === 'cols' && v && v.length && t && !tool.strictCols) { const gone = v.filter((c) => RT.ci(t, c) < 0); if (gone.length) throw new Error(`${gone.length === 1 ? 'Column' : 'Columns'} ${gone.map((c) => `"${c}"`).join(', ')} (${p.label}) ${gone.length === 1 ? 'is' : 'are'} not in the table. Choose again.`); }
       if (p.type === 'num' && v !== '' && v != null) v = +v;
       if (p.type === 'list' && !Array.isArray(v)) v = p.def ? JSON.parse(JSON.stringify(p.def)) : [];
       if (p.need && p.type === 'col' && !v) throw new Error(`Choose the column for "${p.label}".`);
@@ -183,19 +204,28 @@
   RT.svg = (title, svg) => ({ type: 'svg', title, svg });
   RT.copyBlock = (title, text) => ({ type: 'copy', title, text });
   RT.fmt = (x, d = 2) => (x == null || x === '' || !isFinite(x) ? '' : (+x).toFixed(d));
-  // expand code lists like "I42.5-I42.9, I43, F00-F03" into prefixes without dots
+  // expand code lists like "I42.5-I42.9, I43, F00-F03" into prefixes without dots.
+  // Shared fix I (Dec 2026): ranges that can't be listed one by one ("A00-B99", "I60-I69.9", "C7A-C7B", "I1-I15") become
+  // { lo, hi } ranges compared code by code; text that still can't be read is kept in .bad so tools can stop and name it.
   RT.codeList = (s) => {
-    const out = [];
-    for (let part of String(s).split(/[,;\s]+/)) {
+    const out = []; out.bad = [];
+    for (let part of String(s == null ? '' : s).split(/[,;\s]+/)) {
       part = part.replace(/\./g, '').toUpperCase(); if (!part) continue;
       const m = part.match(/^([A-Z]*)(\d+)([A-Z0-9]*)[-–]([A-Z]*)(\d+)$/);
-      if (m && (!m[4] || m[4] === m[1]) && !m[3] && m[2].length === m[5].length) { for (let k = +m[2]; k <= +m[5]; k++) out.push(m[1] + String(k).padStart(m[2].length, '0')); }
-      else out.push(part.replace(/[-–]$/, ''));
+      if (m && (!m[4] || m[4] === m[1]) && !m[3] && m[2].length === m[5].length) { if (+m[2] > +m[5]) { out.bad.push(part); continue; } for (let k = +m[2]; k <= +m[5]; k++) out.push(m[1] + String(k).padStart(m[2].length, '0')); continue; }
+      const r = part.match(/^([A-Z0-9]+)[-–]([A-Z0-9]+)$/);
+      if (r) { let hi = r[2]; if (!/^[A-Z]/.test(hi) && /^[A-Z]/.test(r[1])) hi = r[1].match(/^[A-Z]+/)[0] + hi; if (r[1] <= hi || r[1].slice(0, hi.length) <= hi) { out.push({ lo: r[1], hi, text: part }); continue; } out.bad.push(part); continue; }
+      if (/[-–]./.test(part) || !/^[A-Z0-9]+[-–]?$/.test(part)) { out.bad.push(part); continue; }
+      out.push(part.replace(/[-–]$/, ''));
     }
     return out;
   };
   RT.codeNorm = (c) => RT.str(c).toUpperCase().replace(/[^A-Z0-9]/g, '');
-  RT.codeHit = (code, prefixes) => { const c = RT.codeNorm(code); return !!c && prefixes.some((p) => c.startsWith(p)); };
+  const inRange = (c, p) => c.slice(0, p.lo.length) >= p.lo && c.slice(0, p.hi.length) <= p.hi;
+  const hitOne = (c, prefixes) => !!c && prefixes.some((p) => (typeof p === 'string' ? c.startsWith(p) : inRange(c, p)));
+  // shared fix I: a cell with several codes ("I10; C78.0", "C78.0, I10") is read code by code as well as whole
+  RT.codeHit = (code, prefixes) => { const s = RT.str(code); if (hitOne(RT.codeNorm(s), prefixes)) return true; const parts = s.split(/[\s,;|/]+/); return parts.length > 1 && parts.some((x) => hitOne(RT.codeNorm(x), prefixes)); };
+  RT.codeText = (list) => list.map((p) => (typeof p === 'string' ? p : p.text)).join(', ');
 
   if (typeof module !== 'undefined' && module.exports) module.exports = RT; else root.RT = RT;
 })(typeof window !== 'undefined' ? window : globalThis);

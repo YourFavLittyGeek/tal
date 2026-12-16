@@ -1,0 +1,27 @@
+sample:
+   18 variables, 3 coded categories, 18 renamed
+   mrn: number | age: number | sex: coded category {1 = F; 2 = Female; 3 = M; 4 = Male} | index_date: date | hypertension: yesno {1 = Yes; 0 = No} | diabetes: yesno {1 = Yes; 0 = No} | heart_failure: yesno {1 = Yes; 0 = No} | prior_stroke: yesno {1 = Yes; 0 = No} | vascular_disease: yesno {1 = Yes; 0 = No} | smoking_status: coded category {1 = 1 ppd; 2 = Never smoker; 3 = Unknown; 4 = current; 5 = ex-smoker; 6 = former; 7 = never; 8 = quit 2010} | race: coded category {1 = AA; 2 = Asian; 3 = Black or African American; 4 = Caucasian; 5 = Other; 6 = Unknown; 7 = White; 8 = white} | education_years: number | anticoagulant: yesno {1 = Yes; 0 = No} | nihss_admission: number | ich_at_follow_up: yesno {1 = Yes; 0 = No} | mrs_90_days: number | death_date: date | last_follow_up: date
+zeroOne:
+   sex_0_female_1_male: yesno {1 = Yes; 0 = No} | number_of_prior_strokes: yesno {1 = Yes; 0 = No}
+   SPSS: VALUE LABELS sex_0_female_1_male 1 "Yes" 0 "No". VALUE LABELS number_of_prior_strokes 1 "Yes" 0 "No".
+   R script makes no factor for them: true
+catCodes:
+   pain_level: coded category {1 = High; 2 = Low; 3 = Medium} | smoking: coded category {1 = Current; 2 = Former; 3 = NA; 4 = Never; 5 = Unknown}
+agePlus:
+   age: text   SPSS reads it as: age A255
+maxcat20:
+   site: text   (15 sites, maxcat 20)
+maxcat0:
+   arm: coded category {1 = A; 2 = B}   (maxcat 0)
+badDate:
+   stroke_date: date   last row written as "" (input "sometime in 2023")
+dateTime:
+   type date, written as 2024-01-05, 2024-02-10, 2024-03-15
+stataLabels:
+   label define treatment_arm_assigned_at_ra_l 1 "A" 2 "B" || label define treatment_arm_assigned_at_ra_l 1 "A" 2 "B"
+rReserved:
+   labels <- c(if = "If", function = "Function")
+mrn:
+   mrn: number   SPSS: mrn F8.2
+speed:
+   1364 ms for 100 columns x 50,000 rows

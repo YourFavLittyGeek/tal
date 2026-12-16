@@ -1,0 +1,20 @@
+=== RESULTS
+sampleGuess: {"mrn":"MRN","drug":"Drug","date":"Fill Date","sup":"Days Supply","by":"class","days":365,"shift":true,"cut":0.8}
+sampleTiles: 20 patient-drug periods, 80% adherent (PDC ≥ 0.8), 0.83 median PDC
+shortFollowUp: 1 DOAC: fills 2, covered 60/365, PDC 0.164, MPR 0.164, adherent No (2 monthly fills, data ends 60 days in)
+dupBase: 2 DOAC: fills 6, covered 180/365, PDC 0.493, MPR 0.493, adherent No
+dupRows: 2 DOAC: fills 12, covered 360/365, PDC 0.986, MPR 0.986, adherent Yes
+reversal: 3 DOAC: fills 1, covered 90/365, PDC 0.247, MPR 0.247, adherent No
+dropped: 4 DOAC: fills 1, covered 30/365, PDC 0.082, MPR 0.082, adherent No / note: "PDC caps each day at one supply; MPR is total days supplied divided by period days and can exceed 1. The period starts at the first fill."
+zeros: 123 DOAC: fills 12, covered 360/365, PDC 0.986, MPR 0.986, adherent Yes
+cut80: 6 DOAC: fills 12, covered 360/365, PDC 0.986, MPR 0.986, adherent No
+cutBlank: 6b DOAC: fills 1, covered 30/365, PDC 0.082, MPR 0.082, adherent Yes
+daysNeg: 7 DOAC: fills 1, covered 1/1, PDC 1, MPR 30, adherent Yes
+daysFrac: ran
+hugeSupply: 64 ms for one fill with supply 20,000,000 (time grows with the number)
+unlisted: 9 Drugzumab 10 mg: fills 6, covered 180/365, PDC 0.493, MPR 0.493, adherent No ; 9 drugzumab 20 mg: fills 6, covered 180/365, PDC 0.493, MPR 0.493, adherent No
+classSwitch: 10 DOAC: fills 2, covered 180/365, PDC 0.493, MPR 0.493, adherent No
+fracSupply: 11 DOAC: fills 1, covered 8/10, PDC 0.8, MPR 0.75, adherent Yes
+supGuess: Days to event
+swap: Fill date
+speed: 885 ms for 600k fills

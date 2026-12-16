@@ -8,7 +8,7 @@ TAL is a browser-only toolkit for clinical research data: lab cleaning and ancho
 - Open `TAL-offline.html` in Chrome or Edge. It works offline.
 - `lab-cleaner-offline.html` is the older stand-alone lab cleaner (v3).
 - Rebuild TAL: `cd source/app && python3 build.py` (writes `index.html`).
-- Tests (Node, some need jsdom): `node t_run.js`, `node t_ui.js`, `node t_lab.js`, `node t_dnd.js`, `node t_harm*.js` in `source/app/`.
+- Tests (Node, some need jsdom): `node t_run.js`, `node t_ui.js`, `node t_lab.js`, `node t_dnd.js`, `node t_harm*.js`, `node t_deid.js`, `node t_shared.js` in `source/app/`. UI tests need a built `index.html` next to them.
 - `source/app/sgs/` is a copy of the Scientific Graphics Studio figure engine; its master copy is kept separately.
 
 ## Layout
@@ -18,6 +18,7 @@ TAL is a browser-only toolkit for clinical research data: lab cleaning and ancho
 - `harmonizer-plan-v4.md`: harmonizer audit and plan.
 - `harmonizer-audit.md`, `harmonizer-report.md`: Dec 16 harmonizer audit, rebuild and results.
 - `legacy-migration-report.md`: Dec 16 migration of pipelines saved before Dec 15 to approval.
+- `tool-audits/`: Dec 2026 tool-by-tool audit (one audit and repro script per tool), the summary `99-all-recommendations.md`, and fix reports.
 - `test-results/`: outputs of the test runs (made-up data).
 - `sample-*-MADE-UP.*`: invented sample files to try the app.
 

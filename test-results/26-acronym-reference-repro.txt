@@ -1,0 +1,22 @@
+ok:
+   (nothing flagged)
+usedBefore:
+   Problem: ICH is used before it is defined
+reversed:
+   Problem: ICH is used 2 times but never defined
+surnames:
+   Problem: McDonald is used 1 time but never defined || Problem: DeLong is used 1 time but never defined
+counts:
+   Problem: ICH is used before it is defined || Problem: SAH is used before it is defined || Problem: [8] is cited but the list has 3 references || Problem: [4] is cited but the list has 3 references || Check: citations are not in order of first appearance: reference 8 appears where 1 was expected (Vancouver style needs first-appearance order)
+superscript:
+   Problem: reference 1 is in the list but never cited || Problem: reference 2 is in the list but never cited || Problem: reference 3 is in the list but never cited
+wrapped:
+   2019 items; first: Problem: reference 2021 is in the list but never cited || Problem: number 3 is missing from the list || Problem: number 4 is missing from the list
+bigRange:
+   Problem: reference 2 is in the list but never cited || Problem: reference 3 is in the list but never cited
+authorYear:
+   Check: cited in the text but not found in the list: in 2019
+doiDot:
+   Check: DOI ends with punctuation: 10.1161/STROKE.120.031234.
+speed:
+   185k characters, 200 references in 22 ms

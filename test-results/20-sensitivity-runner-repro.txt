@@ -1,0 +1,15 @@
+=== RESULTS
+basic:
+   Main analysis: n 300, est 47.081 (19.064-116.271) | Unadjusted: n 300, est 14.737 (8.065-26.928) | Without Site B: n 270, est 64.741 (23.01-182.156) | mRS 2 or more: n 300, est 65.346 (14.679-290.891)
+binaryFromScore:
+   Main analysis: n 300, est 12669639970.681 (0-Infinity) [separation] | events 294 = patients with mRS above 0 (294)
+addcovMissing:
+   Main analysis: n 300, est 46.921 (19.015-115.78) | Also adjust for sex (typo): n 300, est 46.921 (19.015-115.78)
+exclBlank:
+   Main analysis: n 300, est 46.921 (19.015-115.78) | Exclude age >= (blank): n 0, est  (-) [too few patients or only one exposure group]
+exclNumberText:
+   Main analysis: n 300, est 46.921 (19.015-115.78) | Exclude Flag = 1: n 300, est 46.921 (19.015-115.78)   (60 rows have Flag 1.0)
+pipelineOverride:
+   Main analysis: n 36, est 1.615 (0.093-28.119) | before 3650: n 36, est 0.346 (0.035-3.468) | befor 3650 (typo): n 36, est 1.615 (0.093-28.119) | step 9 (no such step): n 36, est 1.615 (0.093-28.119)
+speed:
+   1515 ms for 100k patients, main + 5 analyses

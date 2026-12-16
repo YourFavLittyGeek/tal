@@ -1,0 +1,80 @@
+
+### 1 sample guesses: {"mrn":"MRN","start":"Index Date","end":"Last Follow-up","ev":"Smoking status","mrn2":"MRN","xs":"Start Date","xe":"Stop Date","keep":true}
+
+### 2 leading zeros
+  123 | 0 | 60 | 0 | 0
+  123 | 60 | 91 | 1 | 0
+  123 | 91 | 365 | 0 | 0
+  tiles: 1 patients, 3 periods, 1 patients ever exposed, 0 skipped (dates missing or end before start)
+
+### 3 blank IDs
+   | 0 | 31 | 0 | 0
+   | 31 | 60 | 1 | 0
+   | 60 | 365 | 0 | 0
+   | 0 | 31 | 0 | 0
+   | 31 | 60 | 1 | 0
+   | 60 | 365 | 0 | 0
+  tiles: 2 patients, 6 periods, 2 patients ever exposed, 0 skipped (dates missing or end before start)
+
+### 4 repeated cohort ID
+  1 | 0 | 365 | 0 | 1
+  1 | 0 | 365 | 0 | 1
+  tiles: 2 patients, 2 periods, 0 patients ever exposed, 0 skipped (dates missing or end before start)
+
+### 5 unreadable stop date
+  1 | 0 | 31 | 0 | 0
+  1 | 31 | 365 | 1 | 0
+  tiles: 1 patients, 2 periods, 1 patients ever exposed, 0 skipped (dates missing or end before start)
+
+### 6 dropped exposure rows
+  1 | 0 | 365 | 0 | 0
+  tiles: 1 patients, 1 periods, 0 patients ever exposed, 0 skipped (dates missing or end before start)
+
+### 7 same-day follow-up with event
+  tiles: 1 patients, 0 periods, 0 patients ever exposed, 0 skipped (dates missing or end before start)
+
+### 8 event values 2, Died, blank, Yes
+  1 | 0 | 152 | 0 | 1
+  2 | 0 | 152 | 0 | 0
+  3 | 0 | 152 | 0 | 0
+  4 | 0 | 152 | 0 | 1
+  tiles: 4 patients, 4 periods, 0 patients ever exposed, 0 skipped (dates missing or end before start)
+
+### 9 saved "End" missing -> resolved end = Last visit
+
+### 10 columns: MRN | Start (days) | Stop (days) | Exposed | Event | Exposed
+
+### 11 one-day exposures
+  1 | 0 | 121 | 0 | 0
+  1 | 121 | 122 | 1 | 0
+  1 | 122 | 365 | 0 | 0
+  tiles: 1 patients, 3 periods, 1 patients ever exposed, 0 skipped (dates missing or end before start)
+
+### 12 exposure starts on the end/event day
+  1 | 0 | 60 | 0 | 1
+  tiles: 1 patients, 1 periods, 0 patients ever exposed, 0 skipped (dates missing or end before start)
+
+RESULTS {
+ "sampleEventCol": "Smoking status",
+ "sampleEvents": 0,
+ "sampleExposed": "35 of 35",
+ "zeros": true,
+ "blank": 2,
+ "dupRows": 2,
+ "dupEvents": 2,
+ "badStop": [
+  "1",
+  31,
+  365,
+  1,
+  0
+ ],
+ "dropped": " Times are days from the follow-up start. Overlapping exposure periods were merged. In R: coxph(Surv(start, stop, event) ~ exposed, data = ...).",
+ "zero": "0 rows, tile patients 1",
+ "events": "1,0,0,1",
+ "swap": "Last visit",
+ "cols": 2,
+ "oneDay": "121-122",
+ "evDay": "0/60/0/1",
+ "speed": "571 ms, 400000 periods"
+}

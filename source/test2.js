@@ -31,8 +31,12 @@ const base = { labRows: lab, labHeader: 0, labMap: map, anchorMode: 'sheet', anc
 const R = E.run(base);
 const byRow = (r) => R.recs.filter((x) => x.mrn === s.Labs.find(() => false));
 const find = (pred) => R.recs.filter(pred);
+// Dec 16 2026, Labs fix 5 (approved by Selim): repeats are exact only. 88 umol/L is 0.9955 mg/dL, not exactly 1.0 mg/dL,
+// so the two rows at the same time are no longer merged; both are kept and flagged as two different values at one time.
 const twin = find((r) => r.flags.some((f) => /same result as row .* in another unit/.test(f)));
-assert(twin.length === 1, 'same draw in two units removed as duplicate');
+assert(twin.length === 0, 'two units that differ after conversion (88 umol/L vs 1.0 mg/dL) are not merged as a repeat');
+const pair = find((r) => r.labOrig === 'CREATININE, SERUM' && r.flags.some((f) => /same time as row .* with a different value/.test(f)));
+assert(pair.length === 2, 'the 88 umol/L and 1.0 mg/dL rows are both kept and flagged as same-time different values');
 const bad = find((r) => r.refBad);
 assert(bad.length === 1 && /looks like µmol\/L/.test(bad[0].flags.join()) && bad[0].abn === '', 'range contradiction caught: ' + (bad[0] && bad[0].flags.join('; ')));
 const cr88 = find((r) => r.rawValue === 88 && /umol/.test(r.rawUnit));
