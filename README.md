@@ -1,0 +1,143 @@
+# TAL: research tools app
+
+TAL is a browser-only toolkit for clinical research data: lab cleaning and anchor-date matching, a category harmonizer, cohort and follow-up builders, a pipeline that chains tools, and more. It runs entirely in the browser; it has no server and uploads nothing.
+
+**Data in this repository is made up.** Every MRN, name, date and value in the sample files and test scripts is invented. Do not commit real patient data: `.gitignore` blocks spreadsheets and CSVs except the `*-MADE-UP` samples. Check with your institution's IT and IRB before loading real patient data into the app.
+
+## Quick start
+- Open `TAL-offline.html` in Chrome or Edge. It works offline.
+- `lab-cleaner-offline.html` is the older stand-alone lab cleaner (v3).
+- Rebuild TAL: `cd source/app && python3 build.py` (writes `index.html`).
+- Tests (Node, some need jsdom): `node t_run.js`, `node t_ui.js`, `node t_lab.js`, `node t_dnd.js`, `node t_harm*.js` in `source/app/`.
+- `source/app/sgs/` is a copy of the Scientific Graphics Studio figure engine; its master copy is kept separately.
+
+## Layout
+- `TAL-offline.html`, `lab-cleaner-offline.html`: built one-file pages.
+- `source/app/`: TAL source (vendored SheetJS 0.18.5 in `vendor/`, with its license).
+- `source/`: source of the older stand-alone lab cleaner.
+- `harmonizer-plan-v4.md`: harmonizer audit and plan.
+- `sample-*-MADE-UP.*`: invented sample files to try the app.
+
+The working notes below were kept while building and describe each feature in detail.
+
+---
+
+# TAL (research tools app, formerly "Research toolkit")
+
+Page: "TAL" (artifact bd345440-9ac3-4516-aa47-8613a3412de0, same link as before). Offline one-file copy: `TAL-offline.html` (open in Chrome or Edge; no internet needed; nothing is sent anywhere). Check with Mayo IT and the IRB before loading real patient data. All sample tables in the app are made up.
+
+## What is in it
+- Dec 15: renamed TAL; home is a dashboard of icon tiles (quick actions, then every tool by group); sidebar group headings have icons; the in-app "your data stays" notes were removed at Selim's request (the app still makes no uploads and keeps nothing).
+- Left sidebar: Home, Data, Pipeline, then the tool groups (Labs: clean and match sits first in Lab data) (Lab data, Combine and compare, Cohort and follow-up, Clean and recode, Clinical variables, Analysis, Setup and export, Writing). Search box on top. Theme switch Auto / Light / Dark (dark = macOS-style frosted glass).
+- 28 tools on their own pages plus the original lab cleaner (v3) embedded unchanged.
+- Pipeline: pick a start table, add steps (+ between steps, + in the sidebar, or a template), drag cards to reorder (pointer events: mouse anywhere on the card, touch on the grip or a short hold; a drop line shows the spot; Escape cancels), drag tools in from the sidebar or the add-step list, arrows and Alt+Up/Down for keyboards, tags on each card show its input tables, turn steps off, duplicate, run all or run up to a step, click the line between steps to see the data at that point, second inputs can be any loaded table or an earlier step's output or side table. Save results (one workbook, one sheet per step + steps log). Save/load pipeline = settings only JSON, no data.
+- Saved files: .xlsx (own writer), .csv, and stats syntax files (.sps/.do/.R) from Stats-ready export.
+
+## Honest limits
+- Reference lists are bundled and small: drug name map, Charlson/Elixhauser ICD-10 prefixes, 7 scales, 38 MeSH terms, acronym list. Check them against your protocol.
+- Statistics are computed in the browser (logistic/linear regression, KM, tests). Good for checking and planning; confirm final numbers in R/SPSS/Stata.
+- Text miner is rule based (NegEx style), not a language model.
+- Not tested in desktop Excel on Windows. SheetJS 0.18.5 reads files.
+
+## Table and tool interface (for new modules such as Figures)
+- A table is `{ cols: [string], rows: [[value]] }`; dates are ISO strings `YYYY-MM-DD`.
+- A tool is registered with `RT.tool({ id, group, name, icon, desc, inputs:[{key:'main'|'other', label, need}], params:[{key,label,type,def,guess,not,need,of,options,help}], pipe?, run(inputs, P, ctx) })` and returns `{ table, extras:[{name, table}], report:[blocks], log:[strings] }`.
+- Param types: col, cols, num, text, textarea, select, bool, date, multi, list (fields: text/num/select/table/tcol/col).
+- Report blocks the UI draws: tiles, text, note, bars, svg, copy, km, forest, love, hist2, stack, pick, files.
+- A tool is a pipeline step when it has a `main` input (unless `pipe:false`). A figure tool can be an end step: take `main`, return the same table plus a report block with the figure (e.g. `svg`) and a `files` block for exports.
+- Groups live in `RT.GROUPS` (core.js). A Figures group (red) is there now.
+- Full pages: `RTApp.registerView(id, { label, icon, group:'figures', desc, render(mainEl, api) })` adds a sidebar item and a page. `api`: names(), tables(), table(name), pipelineResult(), addTable(name, table), save(name, data, mime), toast(msg), go(key), theme(). Views must not change shared tables. Built-in example: "Figure data check" (uses SGS.data.describeTable).
+- Pipeline step input refs: `@prev`, `@step:<id>`, `@extra:<id>:<name>`, or a table name. `RT.runPipeline(ws, steps, upTo)`.
+
+## Source
+`source/app/`: core.js, stats.js, refdata.js, tools-a.js, tools-b.js, sample2.js, app.js, app.css, shell.html, engine.js, xlsxw.js, sample.js, ui.js, template.html, build.py, `vendor/` (SheetJS 0.18.5 + license), `sgs/` (copy of the Graphics Studio engine: src/ and fonts/). Run `python3 build.py` in that folder to make index.html.
+- Figure engine: `sgs/` here is a copy made Dec 15, 2026 from the project's `sgs/` folder, which stays the master copy and keeps developing. To refresh, copy `sgs/src` and `sgs/fonts` over again and rebuild. build.py inlines the engine in dependency order, sets `SGS.fontMetrics` from fonts/font-metrics.json before text/metrics.js, and embeds the 8 WOFF fonts as @font-face "SGS Arimo"/"SGS Tinos" (metrics use family names "Arimo"/"Tinos"). In the page the engine is `window.SGS`. Tests: `node t_run.js` (every tool on made-up data), `node t_ui.js` (jsdom: every page, templates, pipeline actions, Figures page, registerView, SGS loaded and measuring text). Engine tests run in the master `sgs/` folder: `node --test tests/*.test.js` (Dec 15: 63 pass, 0 fail, 25 skipped).
+
+---
+
+# Research toolkit: lab cleaner and window matcher (version 3)
+
+Every MRN, date and value in the sample files is invented. They exist only to try the page.
+
+## Files
+- `lab-cleaner-offline.html`: the whole page in one file. Open it in Chrome or Edge on a work computer. It needs no internet and sends nothing anywhere. Saved files go to the browser's Downloads folder. Check with Mayo IT before using real patient data.
+- `sample-lab-export-MADE-UP.xlsx`
+  - **Labs**: an MDE-style export with deliberate problems: mixed and misspelled units ("mg per dl", "meq/l", "micromol/L", "thou/cu mm", "mg/dll"), impossible values (glucose 2,000,000, platelets 1,000,000, sodium 1400), text results, censored values ("<0.20"), a missing MRN, an unreadable date, an unknown unit, repeats, a same-time conflict, a range that doesn't fit its unit, Vitamin K1 and a urine sodium (both stay out).
+  - **Radiology**: MRN and MRI date (the anchor date). Some patients have two dates, one MRN has no labs.
+  - **Demographics**: birth date and sex for eGFR.
+- `sample-anchor-dates-MADE-UP.csv`: the same anchor dates as a separate file.
+- `source/`: the code. `python3 build.py` (with SheetJS 0.18.5 at /tmp/package/dist/xlsx.full.min.js) rebuilds the page. `node test2.js` runs the engine tests and `node test_wt.js` checks the window tester against real runs.
+
+## Three tools, chosen at the start
+1. **Clean, then match to an anchor date**
+   - Step 1, lab file: columns and date order found automatically.
+   - Step 2, clean: one row per lab with the units found and how each is read, and the range kept. Default ranges are on, with their source. Type your own lowest or highest value to override.
+   - Step 3, anchor date: a sheet with MRN and date (found automatically, matched by MRN) or one date for everyone. Window = days before + days after; 0 on one side means before only or after only. Presets 30/30, 90/90, 90 before, 90 after.
+   - Step 4, one value: the value nearest the anchor date inside the window. Repeats are handled only here. Patients with several anchor dates use the earliest by default.
+   - After each run: a missing-data report, total and per lab, with the reason for each empty cell.
+2. **Clean only**: the same cleaning, plus an optional duplicate remover (exact repeats; or one result per patient, lab and day).
+3. **Window tester**: reports only, makes no file.
+   - Compare windows: % missing overall and per lab at several windows.
+   - Find my window: the smallest window that keeps missing data under your overall limit and any per-lab limits. Labs can be left out. Equal or unequal windows (fix one side, or both free). If nothing works, it says which lab blocks it and the best reachable.
+   - "Use this window" copies the window into the matching tool.
+
+Other options under step 5: censored values, highest/lowest after the anchor, KDIGO creatinine stage (lab criteria only), platelet fall, eGFR (CKD-EPI 2021), and de-identification (on by default: study IDs, optional date shift, free text scrubbed, separate key file, reuse of an earlier key). Setups (settings and column names only, never data) can be saved and loaded as JSON.
+
+## Dec 15 evening: Labs and big files
+- One Labs tool. Full page (sidebar "Labs: clean and match") is a 4-step wizard: 1 File, 2 Clean, 3 Anchor date (optional; "No anchor date, clean only"; window tester inside), 4 Results. Results can be saved as Excel or CSV, or sent to TAL as a table ("Use in TAL tools and pipeline").
+- Pipeline step `labs` replaces `labclean` and `labmatch` (both ids still load and point to `labs`). Anchor table input is optional; with none and no fixed date it cleans only. Optional qualifier column joins "<"/">" back onto the value, so Clean then Match keeps them.
+- Big files: reader.js reads in a Web Worker (built from the inline SheetJS and reader script tags; falls back to the main thread), dense mode, progress shown. xlsxw.js streams the workbook in 4000-row pieces with progress and splits sheets past 1,048,575 rows. Lab page does not re-run on every change above 40,000 rows; press Run. Patient dropdown capped at 1500.
+- Made-up 300k-row test (77 MB xlsx), Node: read 3.1 s, clean 2.8 s, save 7.9 s, peak about 1.07 GB (was 2.4 GB). Not yet tried in a real browser.
+- Tests: `node t_lab.js` (lab wizard), `node t_dnd.js` (pipeline drag with simulated pointer events).
+
+## Dec 15 night: Category harmonizer
+
+The old Harmonizer and the Free-text recoder are now one tool, "Category harmonizer" (old pipelines that use either still load and run).
+
+- It reads each column first: how many rows, empty cells, missing codes (NA, N/A, ".", "-", null; 99/999 if you tick it), not-stated entries (unknown, declined, patient didn't say, not asked) and how many different values there are before and after.
+- Built-in rules for smoking (Never, Former, Current, Unknown, or Never/Ever), race (1997 or 2024 federal categories; several races in one cell become "More than one race" or a list, with optional yes/no columns per race), ethnicity, sex, yes/no and alcohol. Typos are fixed (Caucasain, Hispanc, Formr).
+- Any other column: values that differ only by case, spacing, accents, word order or a small typo are grouped under the spelling most rows use. Digits must match, so "Site 10" and "Site 11" stay apart.
+- Every value shows what it becomes and why. You can type a new group in the results, change what a column holds, load a mapping file, or undo your changes. "Save this mapping" writes a .json file to reuse on the next export.
+- The mapping file holds values as they are written in the data. Check that none identifies a person before sharing it.
+- Tested only on made-up data in a simulated browser (jsdom). 300,000 made-up rows took about 2 seconds.
+- Source: source/app/harmon.js (rules and grouping), tools-a.js (the tool), app.js (the editable table), t_harm.js (test).
+
+## Dec 15 night (later): harmonizer templates
+
+The harmonizer now works the same way for every column: each column uses a template, which is a list of categories and the spellings each one takes.
+
+- Ready-made templates: Smoking (Never, Former, Current), Smoking (Never, Ever), Race 1997, Race 2024, Ethnicity, Sex, Yes / No, Alcohol use, Any column: group spellings, and Leave this column alone. The ready-made ones keep their built-in rules.
+- Edit any template in the column's card: rename a category, give two categories the same name to merge them, remove one, add a category, and add spellings. Choose what happens to values that fit no category (flag, group spellings, keep, call them Other, make blank) and to values that fit several (best fit, one label, or list them all).
+- New template from any column: start from the column's current groups, or from an empty list.
+- Save to My templates (kept in this browser, names and spellings only), or save or load a template file to share with the team or use offline.
+- Tested on made-up data only (jsdom). 300,000 made-up rows still take about 2 seconds.
+
+## Dec 15 late night: harmonizer rebuilt as one generic flow (replaces templates)
+
+No column types any more. Every column is handled the same way.
+1. Pick the columns to tidy. Nothing changes until you pick.
+2. See the groups: spellings that differ only by case, spacing, typos, short forms (M, F) or word order are grouped. Blanks, unknown, declined, N/A go into one Missing group (999 too if you tick that option). Unsure matches show "?".
+3. Tap spellings to move them, type a group name to rename it (same name merges), Split, Undo, Start over.
+4. Number codes (1/2, 0/1) are never guessed: type what each code means.
+5. Optional suggested names (sex, yes/no, smoking, race 1997 or 2024, ethnicity, alcohol). Accept one or all, or stop suggesting.
+6. Keep the recipe in this browser, or save the recipe file to share. Recipe files hold raw spellings: check that no value identifies a person before sharing.
+7. Output replaces the column or adds a new one, plus a Change log and Groups sheet.
+Old pipelines and the earlier harmonizer settings still load and run. Tests: source/app/t_harm2.js (tool page) and t_harm3.js (pipeline step), made-up data only.
+
+### Harmonizer output codes
+Each column can be written as names, as codes you choose (M/F, 1/0, 0 to 6), or as names plus a code column. Type a code next to each group, reorder groups with the up and down buttons, or number them 0,1,2 or 1,2,3 in that order. Missing can stay blank or get a code like 9. The export adds a Code book sheet, and the recipe keeps the codes and order. Recipes hold raw spellings, so check that no value identifies a person before sharing one.
+
+### Harmonizer: categories first, then codes (Dec 16)
+Each chosen column goes through three steps.
+1. Categories: TAL reads the column as words, several answers per cell, numbers or dates. It suggests categories (a ready-made list such as Sex, Smoking or Race, or spelling groups), or you type your own list and TAL sorts every entry into it. Entries that fit none wait in "Not sorted yet". Numbers become ranges (your cut points or presets like age bands or BMI groups); dates become years, quarters, months or before/after a date.
+2. Codes: keep names, write codes (1/0 either way, F/M letters, 0 to n, your own), names plus a code column, or one 0/1 column per category for regression with a reference you pick. Missing can be blank, 9, 99, -1 or NA.
+3. Review: see code, category, rows and entries, approve, and use the same categories for other columns. The recipe file keeps all of it (it holds raw values: check that none identifies a person before sharing).
+Tests: source/app/t_harm5.js and t_harm6.js, made-up data only.
+
+
+## Harmonizer core: missing kinds, tables, code styles (Dec 16)
+- Missing answers can stay one group or be kept apart: Unknown, Declined, Not recorded, Blank. Each kind has its own name and code (quick sets 9/7/8, 99/77/88, -9/-7/-8). Move entries between kinds like any other entry.
+- Categories step has three views: Cards, Category table (order, rename, code, merge, delete) and All entries (pick a category for each entry; filter to not sorted, guesses or missing).
+- Codes step has a code style: numbers with a start and a step, 1 and 0 (you pick which is 1), letters (first letter, first letters, A B C in order) or your own. Any single code can still be typed over. Two categories with the same code block Approve.
+- Changing how a column is read, where categories come from, ranges, periods or Start over keeps your earlier categories with a "Bring them back" button.
+- Recipe files keep the missing kinds and code style; they leave out the kept earlier work. Recipe files still hold raw spellings: check that none identifies a person before sharing.

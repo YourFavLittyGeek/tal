@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lab cleaner and window matcher</title>
+<meta name="claude:search" content="A browser tool for research teams that cleans lab result exports from Excel or CSV and matches each patient's results to an anchor date, such as a medication start or a scan date, inside a chosen window. It flags implausible values and wrong units, removes duplicates, keeps the nearest value, computes peak, change, kidney injury stage, platelet fall and eGFR, swaps MRNs for study IDs, shows a coverage chart and patient timeline, writes a methods paragraph, and saves a formatted Excel workbook. All processed in the browser.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0a2540;--deep:#071b31;--panel:#0f3157;--line:#24527f;--ink:#f3f8fd;--mute:#a8c2db;--sky:#8fd3ff;--pink:#ff5c8a;--ok:#7be0b0;--warn:#ffcf70}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+h1{font-weight:300;font-size:clamp(34px,5.2vw,52px);line-height:1.05;margin:6px 0 14px;letter-spacing:-.01em}
+h2{font-size:22px;line-height:1.2;margin:0 0 4px;font-weight:600}
+h3{font-size:17px;margin:18px 0 8px;font-weight:600}
+p{margin:0 0 10px}
+a{color:var(--sky)}
+.mute{color:var(--mute)}
+.small{font-size:14px}
+.hero{padding:34px 0 30px;background:var(--bg)}
+.hero-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:32px;align-items:center}
+.kick{color:var(--sky);font-weight:600;font-size:15px;margin:0}
+.lede{font-size:18px;max-width:58ch;color:#dbe8f5}
+.privacy{margin-top:16px;border-left:3px solid var(--ok);background:rgba(123,224,176,.08);padding:10px 14px;border-radius:0 10px 10px 0;font-size:15px;max-width:62ch}
+.privacy b{color:var(--ok)}
+.tabs{display:flex;gap:8px;margin-top:18px;flex-wrap:wrap}
+.tabs button{background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:10px 18px;min-height:44px;font:inherit;font-weight:600;cursor:pointer}
+.tabs button[aria-pressed=true]{background:var(--sky);color:var(--bg);border-color:var(--sky)}
+#viz{margin:0;background:var(--deep);border:1px solid var(--line);border-radius:16px;padding:16px 16px 10px}
+#viz svg{display:block;width:100%;height:230px}
+#viz figcaption{font-size:14px;color:var(--mute);margin-top:6px}
+.steps{background:var(--deep);padding:30px 0 34px;border-top:1px solid var(--line)}
+.step{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px;margin-bottom:16px}
+.step-h{display:flex;gap:14px;align-items:baseline;margin-bottom:10px}
+.num{flex:none;width:32px;height:32px;border-radius:50%;background:var(--sky);color:var(--bg);display:grid;place-items:center;font-weight:700}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:12px 16px}
+label.f{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--mute)}
+label.f b{color:var(--ink);font-weight:600}
+select,input[type=text],input[type=number],input[type=date]{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:9px 10px;min-height:44px;width:100%}
+input[type=checkbox],input[type=radio]{width:20px;height:20px;accent-color:var(--pink);flex:none}
+.chk{display:flex;gap:10px;align-items:center;min-height:44px;cursor:pointer}
+:focus-visible{outline:3px solid var(--sky);outline-offset:2px}
+button{font:inherit}
+.btn{background:var(--pink);color:#2b0614;border:0;border-radius:12px;padding:12px 20px;min-height:44px;font-weight:700;cursor:pointer}
+.btn.alt{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.drop{border:2px dashed var(--line);border-radius:14px;padding:18px;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.drop.over{border-color:var(--sky);background:rgba(143,211,255,.07)}
+.file{font-weight:600;color:var(--sky);overflow-wrap:anywhere}
+.seg{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 14px}
+.seg label{display:flex;gap:8px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:8px 14px;min-height:44px;cursor:pointer}
+.seg label:has(input:checked){border-color:var(--sky);background:rgba(143,211,255,.1)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top;white-space:nowrap}
+th{color:var(--mute);font-weight:600}
+td.wrap-c{white-space:normal;min-width:16ch}
+.labs td input[type=text]{min-height:38px;padding:6px 8px}
+.labs td select{min-height:38px;padding:6px 8px}
+.note{font-size:14px;color:var(--mute)}
+.err{color:var(--pink);font-weight:600}
+.ok{color:var(--ok);font-weight:600}
+details{margin-top:10px}
+summary{cursor:pointer;color:var(--sky);font-weight:600;min-height:32px}
+.runbar{display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-top:6px}
+.results{background:var(--bg);padding:34px 0 40px;border-top:1px solid var(--line)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:12px;margin:16px 0 22px}
+.tile{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.tile b{display:block;font-size:34px;font-weight:300;line-height:1.1}
+.tile span{color:var(--mute);font-size:14px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:22px}
+.bars div.b{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr) auto;gap:10px;align-items:center;margin:7px 0;font-size:14px}
+.track{height:12px;background:var(--deep);border-radius:6px;overflow:hidden}
+.fill{height:100%;background:var(--sky);border-radius:6px}
+.fill.p{background:var(--pink)}
+.save{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px 20px;margin:22px 0}
+ol.log{margin:0;padding-left:22px;font-size:14px;color:#dbe8f5}
+ol.log li{margin:3px 0}
+footer{background:var(--deep);border-top:1px solid var(--line);padding:22px 0 30px;font-size:14px;color:var(--mute)}
+@media(max-width:860px){.hero-grid{grid-template-columns:minmax(0,1fr)}#viz svg{height:200px}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start;white-space:normal}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}.bars div.b{grid-template-columns:minmax(0,7em) minmax(0,1fr) auto}}
+@media(prefers-reduced-motion:no-preference){.fill{transition:width .4s}}
+
+.rail{position:sticky;top:0;z-index:20;background:rgba(7,27,49,.94);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.rail .wrap{display:flex;gap:10px;align-items:center;min-height:60px;flex-wrap:wrap;padding-block:8px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;flex:1 1 auto}
+.chip{display:inline-flex;gap:7px;align-items:center;border:1px solid var(--line);border-radius:999px;padding:6px 12px;min-height:36px;color:var(--ink);text-decoration:none;font-size:14px;font-weight:600}
+.chip i{width:18px;height:18px;border-radius:50%;border:2px solid var(--mute);display:grid;place-items:center;font-style:normal;font-size:11px;line-height:1}
+.chip.done i{background:var(--ok);border-color:var(--ok);color:var(--deep)}
+.chip.warn i{background:var(--warn);border-color:var(--warn);color:var(--deep)}
+.chip.off{opacity:.45;pointer-events:none}
+.rail .btn{padding:8px 16px;min-height:40px}
+.pill{display:inline-block;border-radius:999px;padding:1px 9px;font-size:12px;font-weight:700;margin-left:6px;vertical-align:1px}
+.pill.urine,.pill.CSF,.pill.fluid{background:rgba(255,207,112,.18);color:var(--warn);border:1px solid rgba(255,207,112,.45)}
+.pill.calc{background:rgba(123,224,176,.14);color:var(--ok);border:1px solid rgba(123,224,176,.4)}
+.labs td input.w{width:4.6em;min-height:38px;padding:6px}
+.check{font-size:14px;margin-top:10px;padding:8px 12px;border-radius:10px;background:rgba(143,211,255,.07);border:1px solid var(--line)}
+.check.bad{border-color:rgba(255,92,138,.6);background:rgba(255,92,138,.08)}
+.check.good{border-color:rgba(123,224,176,.5);background:rgba(123,224,176,.07)}
+.datecols{display:flex;flex-wrap:wrap;gap:6px 14px}
+.tabbar{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin:22px 0 18px}
+.tabbar button{background:none;border:0;border-bottom:3px solid transparent;color:var(--mute);font-weight:600;padding:10px 14px;min-height:44px;cursor:pointer}
+.tabbar button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--pink)}
+.panel[hidden]{display:none}
+.chart{background:var(--deep);border:1px solid var(--line);border-radius:16px;padding:14px 14px 8px;margin-bottom:22px}
+.chart svg{display:block;width:100%;height:280px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px;margin:6px 4px 4px}
+.legend span{display:inline-flex;gap:6px;align-items:center}
+.legend b{display:inline-block;width:18px;height:4px;border-radius:2px}
+.tl{background:var(--deep);border:1px solid var(--line);border-radius:16px;padding:12px}
+.tl svg{display:block;width:100%}
+.methods{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--sky);border-radius:12px;padding:16px 18px;font-size:16px;line-height:1.65;max-width:80ch;user-select:all}
+.kbd{border:1px solid var(--line);border-radius:6px;padding:0 6px;font-size:13px}
+.modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin:6px 0 4px}
+.modes label{display:block;border:1px solid var(--line);border-radius:16px;padding:16px 18px;cursor:pointer;min-height:44px}
+.modes label:has(input:checked){border-color:var(--pink);background:rgba(255,92,138,.08)}
+.modes label b{display:block;font-size:18px;margin:6px 0 4px}
+.modes label span{display:block;color:var(--mute);font-size:15px;line-height:1.5}
+.modes input{accent-color:var(--pink);width:20px;height:20px}
+.presets{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 6px}
+.presets button{background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:10px 14px;min-height:44px;font:inherit;font-size:14px;cursor:pointer}
+.presets button[aria-pressed=true]{border-color:var(--pink);color:var(--pink)}
+.found{margin:12px 0 4px;color:var(--ink);font-size:15px}
+.labs td.rng{min-width:220px}
+.labs td .src{display:block;color:var(--mute);font-size:12px;margin-top:4px;max-width:34ch;line-height:1.4}
+.labs .units{font-size:13px;line-height:1.5;min-width:150px}
+.labs .bad{color:#ffcf70}
+.labs input.w{width:84px}
+table.miss{border-collapse:collapse;width:100%;font-size:14px;margin-top:8px}
+table.miss th,table.miss td{border-bottom:1px solid var(--line);padding:8px 10px;text-align:right;white-space:nowrap}
+table.miss th:first-child,table.miss td:first-child{text-align:left;white-space:normal}
+table.miss tr.tot td{font-weight:700;border-top:2px solid var(--line)}
+.tbars{margin:14px 0}
+.tbars .b{grid-template-columns:minmax(120px,1.2fr) 3fr auto}
+table.miss td.ok{color:var(--ok)} table.miss td.no{color:var(--warn)}
+table.miss td .btn{min-height:36px;padding:6px 12px;font-size:13px}
+.tres{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin-top:16px}
+.tres h3{margin-top:0}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="hero">
+  <div class="wrap hero-grid">
+    <div>
+      <p class="kick">Research toolkit · tool 1 · version 3</p>
+      <h1>Lab cleaner and window matcher</h1>
+      <p class="lede" id="lede">Clean a lab export first: impossible values out, units made the same. Then, if you want, keep one value per patient per lab: the one nearest each patient's anchor date, inside your window. No VLOOKUP needed.</p>
+      <div class="privacy"><b>Your data stays on this computer.</b> Files are read and processed inside your browser. This page has no code that uploads or stores what you load, and nothing is kept after you close it. Check with Mayo IT before using real patient data.</div>
+    </div>
+    <figure id="viz">
+      <svg id="vizSvg" role="img" aria-label="Diagram of the date window around the anchor date"></svg>
+      <figcaption id="vizCap">Results inside the window count; the one marked "picked" goes in your table.</figcaption>
+    </figure>
+  </div>
+</header>
+
+<nav class="rail" aria-label="Setup steps">
+  <div class="wrap">
+    <div class="chips" id="chips">
+      <a class="chip" href="#s1" data-s="1"><i></i>Lab file</a>
+      <a class="chip off" href="#s2" data-s="2"><i></i>Clean</a>
+      <a class="chip off" href="#s3" data-s="3"><i></i>Anchor date</a>
+      <a class="chip off" href="#s4" data-s="4" id="chip4"><i></i>One value</a>
+      <a class="chip off" href="#sT" data-s="T" id="chipT" hidden><i></i>Window tester</a>
+      <a class="chip off" href="#s5" data-s="5"><i></i>More</a>
+    </div>
+    <input type="file" id="recipeFile" accept=".json" hidden>
+    <button class="btn alt" type="button" id="recipeLoad" title="Load the settings from an earlier run">Load setup</button>
+    <button class="btn" type="button" id="runTop" disabled>Run</button>
+  </div>
+</nav>
+
+<div class="steps">
+<main class="wrap">
+  <p id="recipeMsg" class="small" hidden></p>
+  <section class="step" id="s0">
+    <div class="step-h"><span class="num">?</span><div><h2>What do you need?</h2></div></div>
+    <div class="modes" role="radiogroup" aria-label="What to do">
+      <label><input type="radio" name="mode" value="match" checked><b>Clean, then match to an anchor date</b><span>Cleaning first. Then each patient gets one value per lab: the one nearest their anchor date (for example the MRI date or a drug start date), inside the window you set. Duplicates are dealt with only at that last step.</span></label>
+      <label><input type="radio" name="mode" value="clean"><b>Clean only</b><span>Impossible values out and units made the same, with an optional duplicate remover. You get one clean sheet with every usable result.</span></label>
+      <label><input type="radio" name="mode" value="test"><b>Window tester</b><span>Not sure how wide the window should be? See how much data goes missing at 30, 60, 90 days and so on, or let it find the smallest window that keeps missing data under your limit. It only reports; it makes no file.</span></label>
+    </div>
+  </section>
+
+  <section class="step" id="s1">
+    <div class="step-h"><span class="num">1</span><div><h2>Lab results</h2><p class="mute small">An Excel or CSV export with one row per result. Columns usually look like MRN, value, normal range, unit and result date. If your anchor dates are on another sheet of the same file, that's fine.</p></div></div>
+    <div class="drop" id="drop">
+      <input type="file" id="labFile" accept=".xlsx,.xlsm,.xls,.csv,.txt" hidden>
+      <button class="btn" type="button" id="labPick">Choose lab file</button>
+      <span class="mute">or drop it here</span>
+      <span class="mute">·</span>
+      <button class="btn alt" type="button" id="useSample">Try made-up sample data</button>
+      <button class="btn alt" type="button" id="saveSample" hidden>Save sample workbook</button>
+    </div>
+    <p id="labStatus" class="small" style="margin-top:10px"></p>
+    <div id="labSetup" hidden>
+      <div class="check" id="labCheck"></div>
+      <details id="labCols"><summary>Change sheet or columns</summary>
+        <div class="grid" style="margin-top:6px">
+          <label class="f"><b>Sheet</b><select id="labSheet"></select></label>
+          <label class="f"><b>Header row</b><input type="number" id="labHeader" min="1" step="1"></label>
+          <label class="f"><b>Dates like 03/04/2024</b><select id="dateOrder"><option value="auto">Work it out</option><option value="mdy">Month first (US): March 4</option><option value="dmy">Day first: 3 April</option></select></label>
+        </div>
+        <p class="note" id="dateMsg"></p>
+        <div class="grid" id="labMap"></div>
+        <label class="f" id="singleWrap" hidden style="margin-top:12px;max-width:340px"><b>Name for this lab</b><input type="text" id="singleName" value="Lab"></label>
+        <details><summary>Preview the first rows</summary><div class="scroll" id="labPreview"></div></details>
+      </details>
+    </div>
+  </section>
+
+  <section class="step" id="s2" hidden>
+    <div class="step-h"><span class="num">2</span><div><h2>Clean: ranges and units</h2><p class="mute small">Each lab has a default range that catches values that can't be real, such as 1,000,000. Values outside it are left out, never deleted from your file. Type your own lowest or highest to change a range, or to add one for a lab that has none. Units are read however they're spelled (µg, ug, mcg, micro, "mg per dL", K/uL, thou/cu mm) and converted to one unit per lab.</p></div></div>
+    <label class="chk"><input type="checkbox" id="plaus" checked> Use the default ranges (your own ranges always apply)</label>
+    <div class="scroll"><table class="labs stack" id="labList"></table></div>
+    <p class="note" style="margin-top:10px">Urine, CSF and other fluid tests start unticked, because their units and ranges differ from blood. Give two names the same output name to merge them, for example "PLATELET COUNT" and "Platelets". Ranges marked "judgement" are wide limits for catching errors, not clinical cut-offs.</p>
+  </section>
+
+  <section class="step" id="s3" hidden>
+    <div class="step-h"><span class="num">3</span><div><h2>Anchor date and window</h2><p class="mute small">Usually a sheet with MRN and a date for each patient, such as the MRI date. Every MRN in the lab file is matched to the same MRN there.</p></div></div>
+    <div class="seg" role="radiogroup" aria-label="Anchor date">
+      <label><input type="radio" name="amode" value="sheet" checked> A date per patient, from a sheet</label>
+      <label><input type="radio" name="amode" value="fixed"> One date for everyone</label>
+    </div>
+    <div id="aSheet">
+      <div class="grid">
+        <label class="f"><b>Where the anchor dates are</b><select id="aSrc"></select></label>
+        <label class="f" id="aSheetWrap"><b>Sheet</b><select id="aSheetSel"></select></label>
+      </div>
+      <div class="row" id="aFileRow" hidden style="margin-top:12px">
+        <input type="file" id="aFile" accept=".xlsx,.xlsm,.xls,.csv,.txt" hidden>
+        <button class="btn alt" type="button" id="aPick">Choose anchor file</button><span id="aFileName" class="file"></span>
+      </div>
+      <div class="found" id="aFound"></div>
+      <div class="check" id="aCount"></div>
+      <details id="aCols"><summary>Change columns</summary>
+        <div class="grid" style="margin-top:6px">
+          <label class="f"><b>Header row</b><input type="number" id="aHeader" min="1" step="1"></label>
+        </div>
+        <div class="grid" id="aMap"></div>
+        <h3 id="aDatesTitle">Anchor date column</h3>
+        <p class="note" id="aDatesNote">Usually one. Tick a second only if you want the labs matched to two dates in one run, for example a first and a second scan column.</p>
+        <div class="datecols" id="aDates"></div>
+      </details>
+    </div>
+    <div id="aFixed" hidden class="grid">
+      <label class="f"><b>Date</b><input type="date" id="fixedDate"></label>
+      <label class="f"><b>Label for output</b><input type="text" id="fixedLabel" value="Study index date"></label>
+    </div>
+    <h3 id="winH">Window around the anchor date</h3>
+    <div class="grid" id="winGrid">
+      <label class="f"><b>Days before</b><input type="number" id="before" min="0" step="1" value="90"></label>
+      <label class="f"><b>Days after</b><input type="number" id="after" min="0" step="1" value="90"></label>
+    </div>
+    <div id="winBox"><p class="note" id="winMsg">Use 0 on one side for before only or after only. The anchor day itself always counts.</p>
+    <div class="presets" id="presets" aria-label="Common windows">
+      <button type="button" data-b="30" data-a="30">30 before and after</button>
+      <button type="button" data-b="90" data-a="90">90 before and after</button>
+      <button type="button" data-b="90" data-a="0">90 before only</button>
+      <button type="button" data-b="0" data-a="90">90 after only</button>
+    </div>
+    <details id="winAdv"><summary>A different window for some labs</summary>
+      <p class="note">Leave a box empty to use the window above.</p>
+      <div class="scroll"><table class="labs stack" id="labWinTable"></table></div>
+    </details>
+    </div>
+  </section>
+
+  <section class="step" id="sT" hidden>
+    <div class="step-h"><span class="num">4</span><div><h2>Window tester</h2><p class="mute small">Uses the cleaning from step 2 and the anchor dates from step 3. It only reports how much data would be missing and makes no file. When a window looks right, press "Use this window" to take it to the matching tool.</p></div></div>
+    <div class="seg" role="radiogroup" aria-label="What to test">
+      <label><input type="radio" name="tmode" value="compare" checked> Compare windows</label>
+      <label><input type="radio" name="tmode" value="find"> Find my window</label>
+    </div>
+    <h3>Window shape</h3>
+    <div class="seg" role="radiogroup" aria-label="Window shape">
+      <label><input type="radio" name="tshape" value="equal" checked> Equal before and after</label>
+      <label><input type="radio" name="tshape" value="unequal"> Not equal</label>
+    </div>
+    <div class="grid" id="tUneq" hidden>
+      <label class="f"><b>How</b><select id="tSide"><option value="fixB">Keep the days before fixed, test the days after</option><option value="fixA">Keep the days after fixed, test the days before</option><option value="free">Set before and after separately</option></select></label>
+      <label class="f" id="tFixWrap"><b id="tFixLbl">Days before (fixed)</b><input type="number" id="tFix" min="0" max="730" step="1" value="90"></label>
+    </div>
+    <div id="tCompare">
+      <label class="f"><b id="tListLbl">Windows to compare (days on each side)</b><input type="text" id="tList" value="30, 60, 90, 180" inputmode="numeric"></label>
+      <p class="note" id="tListNote">Separate with commas.</p>
+    </div>
+    <div id="tFind" hidden>
+      <label class="chk"><input type="checkbox" id="tAllOn" checked> No more than <input type="number" id="tAllMax" class="w" min="0" max="100" step="any" value="20" aria-label="Largest percent missing across the ticked labs"> % missing across the labs ticked below</label>
+      <div class="grid"><label class="f"><b>Longest window to try (days on a side)</b><input type="number" id="tMaxDays" min="1" max="730" step="1" value="365"></label></div>
+    </div>
+    <h3 id="tLabsH">Labs to count</h3>
+    <p class="note" id="tLabsNote">Untick a lab that doesn't matter for this study.</p>
+    <div class="scroll"><table class="labs stack" id="tLabs"></table></div>
+    <div class="runbar" style="position:static;margin-top:16px">
+      <button class="btn" type="button" id="tRun">Test</button>
+      <span id="tMsg" class="small" aria-live="polite"></span>
+    </div>
+    <div id="tOut" aria-live="polite"></div>
+  </section>
+
+  <section class="step" id="s4" hidden>
+    <div class="step-h"><span class="num">4</span><div><h2 id="s4title">One value per patient</h2><p class="mute small" id="s4sub">Only now are repeats dealt with. For each patient and lab, the value nearest the anchor date inside the window is kept. Repeats of the same result count once.</p></div></div>
+    <div id="oneMatch">
+      <p class="found" id="oneSummary"></p>
+      <details id="oneAdv"><summary>Other ways to pick, and special cases</summary>
+        <div class="grid" style="margin-top:8px">
+          <label class="f"><b>Value to keep</b><select id="pick">
+            <option value="nearest">Nearest to the anchor date</option><option value="first">First in the window</option><option value="last">Last in the window</option>
+            <option value="min">Lowest</option><option value="max">Highest</option><option value="mean">Mean</option><option value="median">Median</option><option value="all">All values in the window</option></select></label>
+          <label class="f" id="preferWrap"><b>If two are equally near</b><select id="prefer"><option value="before">Keep the one before</option><option value="after">Keep the one after</option></select></label>
+          <label class="f" id="multiWrap"><b id="multiLbl">Patients with more than one anchor date</b><select id="multi"><option value="first">Use the earliest date</option><option value="last">Use the latest date</option><option value="each">Use every date (one row each)</option></select></label>
+          <label class="f"><b>Two different values at the same time</b><select id="conflict"><option value="first">Keep the first row in the file</option><option value="blank">Leave the value empty</option></select></label>
+        </div>
+        <label class="chk" style="margin-top:8px"><input type="checkbox" id="calendar" checked> Count whole calendar days (ignore time of day)</label>
+      </details>
+    </div>
+    <div id="oneClean" hidden>
+      <label class="chk"><input type="checkbox" id="dedupe" checked> Remove exact repeats (same patient, lab, time and value, including one result reported in two units)</label>
+      <label class="chk"><input type="checkbox" id="perDay"> Keep one result per patient, lab and day</label>
+      <div class="grid" id="perDayOpts" hidden><label class="f"><b>Which one to keep</b><select id="dayKeep"><option value="first">The first that day</option><option value="last">The last that day</option><option value="mean">The mean of that day</option><option value="max">The highest</option><option value="min">The lowest</option></select></label></div>
+    </div>
+  </section>
+
+  <section class="step" id="s5" hidden>
+    <div class="step-h"><span class="num">5</span><div><h2>More options</h2><p class="mute small">All optional. The defaults suit most runs.</p></div></div>
+    <details id="moreCens"><summary>Results like "&lt;0.2" or "&gt;8.0"</summary>
+      <div class="grid" style="margin-top:8px"><label class="f"><b>What to do with them</b><select id="censored"><option value="keep">Keep the number and mark it</option><option value="half">Use half the limit for "&lt;" values</option><option value="exclude">Leave them out</option></select></label></div>
+    </details>
+    <details id="moreExtra"><summary>Extra measures after the anchor date</summary>
+      <label class="chk"><input type="checkbox" id="extra"> Add highest, lowest and change after the anchor date</label>
+      <div id="extraOpts" hidden>
+        <div class="grid"><label class="f"><b>Follow-up after the anchor (days)</b><input type="number" id="fuDays" min="1" max="365" value="7"></label></div>
+        <p class="note">The matched value is the baseline. Creatinine also gets a KDIGO stage from lab values alone (rise of 0.3 mg/dL within 48 hours, or 1.5, 2 or 3 times baseline within 7 days). Platelets also get the percent fall and a "fall of 50% or more" column. These are screening columns, not diagnoses.</p>
+      </div>
+    </details>
+    <details id="moreEgfr"><summary>eGFR from creatinine</summary>
+      <label class="chk"><input type="checkbox" id="egfr"> Calculate eGFR from creatinine (CKD-EPI 2021, no race term)</label>
+      <div id="egfrOpts" hidden>
+        <p class="note">Needs each patient's age or birth date, and sex. Adults only.</p>
+        <div class="grid">
+          <label class="f"><b>Where age and sex are</b><select id="dSrc"></select></label>
+          <label class="f"><b>Sheet</b><select id="dSheetSel"></select></label>
+          <label class="f"><b>Header row</b><input type="number" id="dHeader" min="1" step="1"></label>
+        </div>
+        <div class="row" id="dFileRow" hidden style="margin-top:12px">
+          <input type="file" id="dFile" accept=".xlsx,.xlsm,.xls,.csv,.txt" hidden>
+          <button class="btn alt" type="button" id="dPick">Choose age and sex file</button><span id="dFileName" class="file"></span>
+        </div>
+        <div class="grid" id="dMap" style="margin-top:12px"></div>
+        <div class="check" id="dCount"></div>
+      </div>
+    </details>
+    <details id="moreDeid"><summary id="deidSum">De-identify: study IDs in place of MRNs (on)</summary>
+      <label class="chk"><input type="checkbox" id="deid" checked> Replace MRNs with study IDs</label>
+      <div id="deidOpts">
+        <p class="note">Free-text comments in result cells and long numbers in labels are removed too. The key that links IDs to MRNs is saved as its own file.</p>
+        <div class="grid" style="margin-top:6px">
+          <label class="f"><b>ID prefix</b><input type="text" id="prefix" value="S" maxlength="12"></label>
+          <label class="f"><b>Digits</b><input type="number" id="digits" min="2" max="8" value="4"></label>
+        </div>
+        <label class="chk"><input type="checkbox" id="shift"> Also shift every date by a random number of days per patient</label>
+        <div class="grid" id="shiftOpts" hidden><label class="f"><b>Largest shift (days)</b><input type="number" id="shiftMax" min="1" max="365" value="30"></label></div>
+        <p class="note">Days between dates, and days from the anchor, stay exactly the same after shifting.</p>
+        <h3>Keep the same study IDs as an earlier run</h3>
+        <p class="note">Load the ID key you saved last time. Patients already in it keep their ID and date shift; new patients get the next numbers.</p>
+        <div class="row">
+          <input type="file" id="keyFile" accept=".xlsx,.xls,.csv" hidden>
+          <button class="btn alt" type="button" id="keyPick">Load earlier ID key</button>
+          <button class="btn alt" type="button" id="keyClear" hidden>Stop using it</button>
+          <span id="keyMsg" class="small"></span>
+        </div>
+      </div>
+    </details>
+  </section>
+
+  <div class="runbar" id="runbar" hidden>
+    <button class="btn" type="button" id="runBtn">Run</button>
+    <span id="runMsg" class="small" aria-live="polite"></span>
+  </div>
+</main>
+</div>
+
+<section class="results" id="results" hidden>
+  <div class="wrap">
+    <h2 id="resHead" style="font-size:clamp(26px,3.6vw,36px);font-weight:300;line-height:1.1"></h2>
+    <p class="mute" id="resSub"></p>
+    <div class="tiles" id="tiles"></div>
+    <div class="save">
+      <h3 style="margin-top:0">Save your files</h3>
+      <div class="row">
+        <button class="btn" type="button" id="saveData">Save cleaned workbook (.xlsx)</button>
+        <button class="btn alt" type="button" id="saveKey">Save ID key (.xlsx)</button>
+        <button class="btn alt" type="button" id="saveRecipe">Save this setup</button>
+      </div>
+      <p class="small" id="saveMsg" style="margin-top:10px"></p>
+      <p class="note" id="saveNote"></p>
+    </div>
+    <div class="tabbar" role="tablist" aria-label="Results">
+      <button type="button" role="tab" id="t-over" aria-selected="true" aria-controls="p-over">Overview</button>
+      <button type="button" role="tab" id="t-pt" aria-selected="false" aria-controls="p-pt">Check a patient</button>
+      <button type="button" role="tab" id="t-tab" aria-selected="false" aria-controls="p-tab">Tables</button>
+      <button type="button" role="tab" id="t-meth" aria-selected="false" aria-controls="p-meth">Methods text</button>
+    </div>
+    <div class="panel" id="p-over" role="tabpanel" aria-labelledby="t-over">
+      <div class="chart" id="covWrap">
+        <h3 style="margin-top:4px">How the window size changes what you find</h3>
+        <p class="note" id="covNote"></p>
+        <svg id="covSvg" role="img" aria-label="Share of anchors with a result for each window size"></svg>
+        <div class="legend" id="covLegend"></div>
+      </div>
+      <div id="missWrap">
+        <h3 style="margin-top:4px">Missing data</h3>
+        <p class="note" id="missNote"></p>
+        <div class="scroll"><table class="miss stack" id="missTable"></table></div>
+      </div>
+      <div class="two">
+        <div class="bars" id="matchBars"></div>
+        <div class="bars" id="exBars"></div>
+      </div>
+      <h3>Rules applied</h3>
+      <ol class="log" id="log"></ol>
+    </div>
+    <div class="panel" id="p-pt" role="tabpanel" aria-labelledby="t-pt" hidden>
+      <p class="note">Pick an anchor to see every result for that patient around it. Use this to spot-check that the right value was picked.</p>
+      <div class="row" style="margin-bottom:12px">
+        <button class="btn alt" type="button" id="ptPrev" aria-label="Previous anchor">←</button>
+        <label class="f" style="flex:1 1 260px"><b>Anchor</b><select id="ptSel"></select></label>
+        <button class="btn alt" type="button" id="ptNext" aria-label="Next anchor">→</button>
+        <label class="chk"><input type="checkbox" id="ptGaps"> Only anchors with a missing lab</label>
+      </div>
+      <div class="tl"><svg id="tlSvg" role="img" aria-label="Timeline of this patient's results around the anchor"></svg></div>
+      <div class="scroll" id="ptTable" style="margin-top:14px"></div>
+    </div>
+    <div class="panel" id="p-tab" role="tabpanel" aria-labelledby="t-tab" hidden>
+      <div class="grid" style="max-width:520px"><label class="f"><b>Sheet in the workbook</b><select id="tabSel"></select></label></div>
+      <h3 id="prevTitle">Preview</h3>
+      <div class="scroll" id="preview"></div>
+    </div>
+    <div class="panel" id="p-meth" role="tabpanel" aria-labelledby="t-meth" hidden>
+      <div class="grid" style="max-width:520px"><label class="f"><b>What to call the anchor</b><input type="text" id="anchorWord" value="anchor date"></label></div>
+      <p class="note" style="margin-top:10px">A first draft for your methods section, built from the settings and counts of this run. Click it to select it all, then copy. Check it and edit it before use. It is also a sheet in the workbook.</p>
+      <div class="methods" id="methods"></div>
+    </div>
+  </div>
+</section>
+
+<footer><div class="wrap">Prototype for a research team toolkit. Unit conversions, plausibility limits, KDIGO staging and eGFR are general defaults; check them against your lab's reference and your protocol before analysis. Sample data on this page is made up. This page also works saved as a file and opened offline.</div></footer>
+
+<script>/*XLSX*/</script>
+<script>/*ENGINE*/</script>
+<script>/*XLSXW*/</script>
+<script>/*SAMPLE*/</script>
+<script>/*UI*/</script>
+</body>
+</html>
