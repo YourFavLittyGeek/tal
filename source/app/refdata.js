@@ -262,7 +262,7 @@ fingolimod|S1P modulator|Multiple sclerosis|Gilenya`;
     'antiseizure medications': ['Anticonvulsants', 'anticonvulsive agent', 'antiseizure, anti-seizure, antiepileptic*, anticonvulsant*'],
     dress: ['Drug Hypersensitivity Syndrome', 'drug reaction with eosinophilia and systemic symptoms', 'DRESS, drug reaction with eosinophilia, drug hypersensitivity syndrome, DIHS'],
     mri: ['Magnetic Resonance Imaging', 'nuclear magnetic resonance imaging', 'MRI, magnetic resonance imaging, MR imaging'],
-    'susceptibility weighted imaging': ['Magnetic Resonance Imaging', 'susceptibility weighted imaging', 'susceptibility weighted, SWI, gradient echo, T2*'],
+    'susceptibility weighted imaging': ['Magnetic Resonance Imaging', 'susceptibility weighted imaging', 'susceptibility weighted, SWI, gradient echo, T2 star, T2-star'],
     thrombolysis: ['Thrombolytic Therapy', 'fibrinolytic therapy', 'thromboly*, alteplase, tenecteplase, tPA'],
     thrombectomy: ['Thrombectomy', 'thrombectomy', 'thrombectomy, endovascular therapy, EVT'],
     leiomyoma: ['Leiomyoma', 'uterus myoma', 'fibroid*, leiomyoma*, myoma*'],

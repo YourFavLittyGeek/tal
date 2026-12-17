@@ -44,7 +44,7 @@ console.log('--- B. A chosen column that is gone stops with its name; none chose
   ok(/Column "End" \(Cohort: follow-up end date\) is not in the table/.test(err(() => RT.resolve(RT.byId.tvsplit, { end: 'End' }, { main: C, other: X }))), 'B Tool 4: saved "End" missing stops, no swap to "Last visit"');
   ok(/Column "Date" .* is not in the table/.test(err(() => RT.resolve(RT.byId.index, { date: 'Date' }, { main: T(['MRN', 'Code', 'Event time'], []) }))), 'B Tool 5: saved "Date" missing stops');
   ok(/Column\(s\)?|Columns? "Nope"/.test(err(() => RT.resolve(RT.byId.psm, { trt: 'Statin', covs: ['Age', 'Nope'] }, { main: T(['Statin', 'Age'], [[1, 60]]) }))), 'B a missing name in a column list stops with its name');
-  ok(RT.resolve(RT.byId.tvsplit, {}, { main: C, other: X }).mrn === 'MRN', 'B nothing chosen: the column is still guessed'); }
+  ok(RT.resolve(RT.byId.tvsplit, { ev: 'Event' }, { main: C, other: X }).mrn === 'MRN', 'B nothing chosen: the column is still guessed (event column now always chosen, Tool 4 S1)'); }
 
 console.log('--- C. Column guesses ---');
 { const P = RT.resolve(RT.byId.comorb, {}, { main: T(['MRN', 'Diagnosis date', 'ICD code'], [['P1', '2024-05-01', 'I50.9']]) });
@@ -146,7 +146,7 @@ ok(/lowest and highest/.test(err(() => run('scales', { main: T(['ID', 'Q1', 'Q2'
 console.log('--- K. ID columns stay text in exports ---');
 { const t = T(['MRN', 'Age'], [['00123', 60], ['00456', 70], ['789', 80]]); const o = run('statsexport', { main: t }, {}); const f = files(o);
   ok(/stringcols\(1\)/.test(f.do || ''), 'K Tool 22: Stata reads MRN as text (stringcols)');
-  ok(/colClasses = c\(mrn = "character"\)/.test(f.R || f.r || '') && /^\W*mrn,/.test(f.csv || ''), 'K Tool 22: R reads the MRN column (written as mrn) as character');
+  ok(/colClasses = c\(`mrn` = "character"\)/.test(f.R || f.r || '') && /^\W*mrn,/.test(f.csv || ''), 'K Tool 22: R reads the MRN column (written as mrn) as character');
   ok(/text \(ID\)/.test(JSON.stringify(o.extras[0].table.rows)), 'K Tool 22: the dictionary says text (ID)');
   ok(/00123/.test(f.csv || ''), 'K Tool 22: leading zeros are written'); }
 { const o = RT.runTool(RT.byId.redcap, { main: T(['MRN', 'Age'], [['00123', 60], ['00456', 70], ['789', 80]]) }, { mode: 'data' }, {});

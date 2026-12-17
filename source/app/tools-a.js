@@ -21,8 +21,15 @@
   ];
   const labRun = (t, P, extra) => {
     const map = { mrn: RT.ci(t, P.lmrn), lab: RT.ci(t, P.llab), value: RT.ci(t, P.lval), unit: RT.ci(t, P.lunit), range: RT.ci(t, P.lrange), date: RT.ci(t, P.ldate) };
-    return E.run({ labRows: [t.cols, ...t.rows], labHeader: 0, labMap: map, singleLabName: 'Lab', dateOrder: RT.dateOrder, plausibility: P.plaus !== false, censored: P.cens || 'keep', random: Math.random, deid: { on: false }, ...extra });
+    return E.run({ labRows: [t.cols, ...t.rows], labHeader: 0, labMap: map, singleLabName: 'Lab', dateOrder: RT.dateOrder, dateOrders: RT.labDateOrders(), plausibility: P.plaus !== false, censored: P.cens || 'keep', censAgg: P.censagg === 'asset' ? 'asset' : 'block', unitFix: parseUnitFix(P.unitfix), restore: parseRestore(P.restore), random: Math.random, deid: { on: false }, ...extra });
   };
+  // Labs second pass: unit resolutions and restorations typed one per line, parts separated by "|"
+  //   unit:    Lab name | unit in the file (empty for a blank unit) | unit to use | reason
+  //   restore: source row number | reason
+  const lines = (x) => String(x || '').split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+  const parseUnitFix = (x) => lines(x).map((l) => { const [lab, from, unit, ...why] = l.split('|').map((p) => p.trim()); return { lab: lab || '', from: from || '', unit: unit || '', reason: why.join(' | ').trim() }; }).filter((f) => f.lab);
+  const parseRestore = (x) => lines(x).map((l) => { const [row, ...why] = l.split('|').map((p) => p.trim()); return { row, reason: why.join(' | ').trim() }; }).filter((f) => f.row);
+  const reviewTiles = (res) => { const c = (res.summary || {}).counts || {}; return RT.tiles([[c.accepted ?? 0, 'accepted'], [c.review ?? 0, 'need review'], [c.excluded ?? 0, 'excluded from the numbers'], [(c.missingUnit ?? 0) + (c.unknownUnit ?? 0) + (c.notConv ?? 0), 'unit problems']]); };
   const sheetOf = (T, name) => { const s = T.find((x) => x.name === name); return s ? RT.fromAoa([s.head, ...s.rows]) : null; };
   // joins a separate "<" / ">" column back onto the value so the engine reads it (keeps chained Labs steps from losing it)
   const withQual = (t, P) => {
@@ -38,6 +45,9 @@
       { key: 'lqual', label: 'Qualifier column (< or >)', type: 'col', guess: /^(qualifier|comparator|operator)$/i, help: 'Only if "<" or ">" sits in its own column.' },
       { key: 'plaus', label: 'Use the built-in plausible ranges', type: 'bool', def: true },
       { key: 'cens', label: 'Values like "<0.2"', type: 'select', def: 'keep', options: [['keep', 'Keep the number'], ['half', 'Use half the limit'], ['exclude', 'Leave them out']] },
+      { key: 'censagg', label: 'Means and medians with values like "<0.2"', type: 'select', def: 'block', options: [['block', 'Do not compute (leave blank with the reason)'], ['asset', 'Compute with the value at the limit (named in the output)']], help: 'A "<" or ">" value is not an exact number.' },
+      { key: 'unitfix', label: 'Units you resolve (optional)', type: 'textarea', def: '', help: 'One per line: Lab name | unit in the file (empty if blank) | unit to use | reason. Rows with a missing or unknown unit are left out unless you resolve them here, with a reason.' },
+      { key: 'restore', label: 'Values to restore after a plausibility limit (optional)', type: 'textarea', def: '', help: 'One per line: source row number | reason. Only for values left out by a plausibility limit; they are marked for review.' },
       { key: 'fixdate', label: 'One anchor date for everyone (if no anchor table)', type: 'date', def: '', ifNoIn: 'other', help: 'For example 2024-01-31. Leave empty to clean only.' },
       { key: 'dup', label: 'Repeats (clean only)', type: 'select', def: 'none', ifNoIn: 'other', options: [['none', 'Keep all'], ['exact', 'Remove exact repeats'], ['day', 'One result per patient, lab and day (first)']] },
       { key: 'amrn', label: 'Anchor table: patient ID', type: 'col', of: 'other', guess: /mrn|patient|subject|id/i, ifIn: 'other' },
@@ -47,7 +57,7 @@
       { key: 'multi', label: 'More than one anchor date per patient', type: 'select', def: 'first', ifIn: 'other', options: [['first', 'Use the earliest'], ['last', 'Use the latest'], ['each', 'Use every date']] }],
     run(I, P) {
       const t = withQual(I.main, P), A = I.other;
-      const fixed = !A && P.fixdate ? E.parseDate(String(P.fixdate), RT.dateOrder) : null;
+      const fixed = !A && P.fixdate ? RT.date(String(P.fixdate)) : null; // second pass: 03/04/2024 typed here asks instead of guessing
       if (!A && P.fixdate && !fixed) throw new Error(`"${P.fixdate}" is not a date. Use a date like 2024-01-31.`);
       const win = { before: Math.max(0, +P.before || 0), after: Math.max(0, +P.after || 0), pick: P.pick || 'nearest', prefer: 'before', calendar: true, conflict: 'first' };
       if (!A && !fixed) {
@@ -56,8 +66,8 @@
         const out = sheetOf(T, 'Clean results');
         const left = Object.entries(res.exCounts || {}).sort((x, y) => y[1] - x[1]);
         return {
-          table: out, extras: [{ name: 'All rows cleaned', table: sheetOf(T, 'All rows cleaned') }, { name: 'Flagged rows', table: sheetOf(T, 'Flagged rows') }].filter((x) => x.table),
-          report: [RT.tiles([[res.recs.length, 'rows read'], [out.rows.length, 'rows kept'], [res.recs.length - out.rows.length, 'rows left out'], [res.labs.length, 'labs']]), left.length ? RT.bars('Rows left out, by reason', left.map(([k, n]) => [k, n])) : RT.note('No rows were left out.')],
+          table: out, extras: ['All rows cleaned', 'Flagged rows', 'Review summary', 'Provenance'].map((n) => ({ name: n, table: sheetOf(T, n) })).filter((x) => x.table),
+          report: [RT.tiles([[res.recs.length, 'rows read'], [out.rows.length, 'rows kept'], [res.recs.length - out.rows.length, 'rows left out'], [res.labs.length, 'labs']]), reviewTiles(res), left.length ? RT.bars('Rows left out, by reason', left.map(([k, n]) => [k, n])) : RT.note('No rows were left out.')],
           log: res.log,
         };
       }
@@ -73,9 +83,9 @@
       const out = sheetOf(T, 'One row per patient') || sheetOf(T, 'One row per anchor date');
       const miss = res.missing;
       return {
-        table: out, extras: ['Matched values', 'Missing data', 'Coverage by lab', 'All rows cleaned'].map((n) => ({ name: n, table: sheetOf(T, n) })).filter((x) => x.table),
+        table: out, extras: ['Matched values', 'Missing data', 'Coverage by lab', 'All rows cleaned', 'Review summary', 'Provenance'].map((n) => ({ name: n, table: sheetOf(T, n) })).filter((x) => x.table),
         report: [RT.tiles([[out.rows.length, A ? 'rows (patients or anchor dates)' : 'patients'], [res.labs.length, 'labs'], [miss ? RT.round((miss.na / Math.max(1, miss.cells)) * 100, 1) + '%' : '', 'cells missing'], [`${win.before} / ${win.after}`, 'days before / after']]),
-          miss ? RT.bars('% missing per lab', miss.per.map((x) => [x.lab, RT.round((x.na / Math.max(1, x.total)) * 100, 1)]), '%') : RT.note('')],
+          reviewTiles(res), miss ? RT.bars('% missing per lab', miss.per.map((x) => [x.lab, RT.round((x.na / Math.max(1, x.total)) * 100, 1)]), '%') : RT.note('')],
         log: res.log,
       };
     },
@@ -290,7 +300,7 @@
     desc: 'Splits each patient\'s follow-up into periods with and without an exposure (start, stop, exposed, event), ready for a Cox model with a time-varying exposure.',
     inputs: [{ key: 'main', label: 'Cohort (one row per patient)' }, { key: 'other', label: 'Exposure periods (MRN, start, stop)' }],
     params: [{ key: 'mrn', label: 'Cohort: patient ID', type: 'col', guess: MRN, need: true }, { key: 'start', label: 'Cohort: follow-up start (index date)', type: 'col', guess: /index|start|baseline|anchor/i, need: true },
-      { key: 'end', label: 'Cohort: follow-up end date', type: 'col', guess: /end|last|censor|exit/i, need: true }, { key: 'ev', label: 'Cohort: event (1/0 or Yes/No)', type: 'col', guess: /^event|outcome|status/i, need: true },
+      { key: 'end', label: 'Cohort: follow-up end date', type: 'col', guess: /end|last|censor|exit/i, need: true }, { key: 'ev', label: 'Cohort: event column (1/0 or Yes/No)', type: 'col', need: true },
       { key: 'mrn2', label: 'Exposure: patient ID', type: 'col', of: 'other', guess: MRN, need: true }, { key: 'xs', label: 'Exposure: start date', type: 'col', of: 'other', guess: /start|begin|from/i, need: true }, { key: 'xe', label: 'Exposure: stop date (blank = still on)', type: 'col', of: 'other', guess: /stop|end|to\b/i },
       { key: 'keep', label: 'Copy the other cohort columns to every period', type: 'bool', def: true }],
     run(I, P) {
@@ -306,12 +316,18 @@
         (per.get(m) || per.set(m, []).get(m)).push([x, i]);
       });
       const other = P.keep ? C.cols.map((c, j) => j).filter((j) => ![cm, cs, ce, cv].includes(j)) : [];
-      const rows = []; let skipped = 0, nExp = 0, blankC = 0;
-      for (const r of C.rows) {
-        const s = RT.date(r[cs]), e = RT.date(r[ce]); if (s == null || e == null || e <= s) { skipped++; continue; }
-        const T = RT.days(s, e), ev = RT.truthy(r[cv]) === true || RT.num(r[cv]) === 1 ? 1 : 0;
+      // S5: a patient on two cohort rows would get two full sets of periods and events, so the run stops and names them
+      const seen = new Map(); C.rows.forEach((r, i) => { const m = RT.mrn(r[cm]); if (m) (seen.get(m) || seen.set(m, []).get(m)).push(i + 2); });
+      const reps = [...seen].filter(([, l]) => l.length > 1);
+      if (reps.length) throw new Error(`${reps.length} patient ID${reps.length > 1 ? 's are' : ' is'} on more than one cohort row (${reps.slice(0, 8).map(([m, l]) => `"${m}" rows ${l.join(', ')}`).join('; ')}${reps.length > 8 ? '; ...' : ''}). The cohort needs one row per patient; remove the repeats first (Duplicate patient finder can list them).`);
+      const rows = []; const cohortNot = []; let nExp = 0, blankC = 0, nPat = 0, nEv = 0, preClip = 0;
+      C.rows.forEach((r, ri) => {
+        const s = RT.date(r[cs]), e = RT.date(r[ce]); const ev = RT.ev01(r[cv]);
+        const why = s == null ? 'follow-up start missing or unreadable' : e == null ? 'follow-up end missing or unreadable' : e < s ? 'end before start' : RT.days(s, e) === 0 ? 'follow-up shorter than one day (start and end on the same day)' : ev == null ? `event value "${RT.str(r[cv])}" is not 1/0 or yes/no` : '';
+        if (why) { cohortNot.push([ri + 2, RT.str(r[cm]), RT.str(r[cs]), RT.str(r[ce]), RT.str(r[cv]), why]); return; }
+        const T = RT.days(s, e); nPat++; if (ev) nEv++;
         const m = RT.mrn(r[cm]); if (!m) blankC++;
-        const ivs = (m ? per.get(m) || [] : []).map(([x, i]) => { const a = RT.date(x[xs]); const b = xe >= 0 ? RT.date(x[xe]) : null; const v = [Math.max(0, RT.days(s, a)), b == null ? T : Math.min(T, RT.days(s, b))]; if (v[1] > v[0]) usedRow.add(i); return v; }).filter((v) => v[1] > v[0]).sort((a, b) => a[0] - b[0]);
+        const ivs = (m ? per.get(m) || [] : []).map(([x, i]) => { const a = RT.date(x[xs]); const b = xe >= 0 ? RT.date(x[xe]) : null; if (RT.days(s, a) < 0) preClip++; const v = [Math.max(0, RT.days(s, a)), b == null ? T : Math.min(T, RT.days(s, b))]; if (v[1] > v[0]) usedRow.add(i); return v; }).filter((v) => v[1] > v[0]).sort((a, b) => a[0] - b[0]);
         const merged = []; for (const v of ivs) { const l = merged[merged.length - 1]; if (l && v[0] <= l[1]) l[1] = Math.max(l[1], v[1]); else merged.push([...v]); }
         if (merged.length) nExp++;
         const cuts = [0]; for (const [a, b] of merged) cuts.push(a, b); cuts.push(T);
@@ -320,15 +336,25 @@
           const a = pts[k], b = pts[k + 1]; const on = merged.some(([x, y]) => a >= x && b <= y) ? 1 : 0;
           rows.push([r[cm], a, b, on, b === T ? ev : 0, ...other.map((j) => r[j])]);
         }
-      }
-      for (const [, list] of per) for (const [x, i] of list) if (!usedRow.has(i)) notUsed.push([i + 1, RT.str(x[xm]), RT.str(x[xs]), xe >= 0 ? RT.str(x[xe]) : '', 'outside follow-up, or the patient was skipped']);
+      });
+      for (const [, list] of per) for (const [x, i] of list) if (!usedRow.has(i)) notUsed.push([i + 1, RT.str(x[xm]), RT.str(x[xs]), xe >= 0 ? RT.str(x[xe]) : '', 'outside follow-up, or the patient was not used']);
       notUsed.sort((a, b) => a[0] - b[0]);
       const why = new Map(); notUsed.forEach((r) => why.set(r[4], (why.get(r[4]) || 0) + 1));
+      const cwhy = new Map(); cohortNot.forEach((r) => { const k = r[5].replace(/^event value .*/, 'event value not 1/0 or yes/no'); cwhy.set(k, (cwhy.get(k) || 0) + 1); });
       const tvNotes = [];
+      if (cohortNot.length) tvNotes.push(`${cohortNot.length} cohort row${cohortNot.length > 1 ? 's were' : ' was'} left out: ${[...cwhy].map(([k, n]) => `${n} ${k}`).join('; ')}. See "Cohort rows not used". Event values must be 1/0 or yes/no; other codes (for example 2 for a competing event) and blanks are not guessed.`);
       if (notUsed.length) tvNotes.push(`${notUsed.length} exposure row${notUsed.length > 1 ? 's were' : ' was'} not used: ${[...why].map(([k, n]) => `${n} ${k}`).join('; ')}. See "Exposure rows not used".`);
       if (blankC) tvNotes.push(`${blankC} cohort row${blankC > 1 ? 's have' : ' has'} no patient ID; ${blankC > 1 ? 'they get' : 'it gets'} no exposure (a blank ID never matches).`);
-      return { table: RT.table(['MRN', 'Start (days)', 'Stop (days)', 'Exposed', 'Event', ...other.map((j) => C.cols[j])], rows), extras: notUsed.length ? [{ name: 'Exposure rows not used', table: RT.table(['Exposure row', 'Patient ID', 'Start', 'Stop', 'Reason'], notUsed) }] : [],
-        report: [RT.tiles([[C.rows.length - skipped, 'patients'], [rows.length, 'periods'], [nExp, 'patients ever exposed'], [skipped, 'skipped (dates missing or end before start)'], [notUsed.length, 'exposure rows not used']]), ...tvNotes.map((x) => RT.note(x)), RT.note('Times are days from the follow-up start. Overlapping exposure periods were merged. In R: coxph(Surv(start, stop, event) ~ exposed, data = ...).')] };
+      if (preClip) tvNotes.push(`${preClip} exposure row${preClip > 1 ? 's' : ''} started before the follow-up start; exposure was counted from day 0.`);
+      tvNotes.push(`Columns used: patient ID "${P.mrn}", follow-up start "${P.start}", end "${P.end}", event "${P.ev}"; exposure ID "${P.mrn2}", start "${P.xs}", stop "${P.xe || '(none: still on)'}". Every exposure row counts; filter the exposure table to your drug first.`);
+      tvNotes.push('Open choice, not yet decided: the stop date is taken as the first day off the drug (an exposure that starts and stops on the same day gives no exposed time). If your stop dates mean the last day taken, every exposure here is one day short. An exposure that starts on the event day is not counted as exposed at the event.');
+      const outCols = ['MRN', 'Start (days)', 'Stop (days)', 'Exposed', 'Event']; for (const j of other) outCols.push(RT.uniq(C.cols[j], outCols)); // S10: no clashing names
+      const extras = [];
+      if (cohortNot.length) extras.push({ name: 'Cohort rows not used', table: RT.table(['Cohort row', 'Patient ID', 'Start', 'End', 'Event', 'Reason'], cohortNot) });
+      if (notUsed.length) extras.push({ name: 'Exposure rows not used', table: RT.table(['Exposure row', 'Patient ID', 'Start', 'Stop', 'Reason'], notUsed) });
+      return { table: RT.table(outCols, rows), extras,
+        report: [RT.tiles([[nPat, 'patients'], [rows.length, 'periods'], [nExp, 'patients ever exposed'], [nEv, 'events'], [cohortNot.length, 'cohort rows not used'], [notUsed.length, 'exposure rows not used']]), ...tvNotes.map((x) => RT.note(x)), RT.note('Times are whole days from the follow-up start. Overlapping exposure periods were merged. The event goes on the last period. In R: coxph(Surv(start, stop, event) ~ exposed, data = ...).')],
+        log: [`Time-varying split: ${nPat} patients, ${rows.length} periods, ${nEv} events, ${nExp} ever exposed; ${cohortNot.length} cohort rows and ${notUsed.length} exposure rows not used.`] };
     },
   });
 
@@ -341,8 +367,9 @@
       { key: 'what', label: 'Column to match', type: 'col', guess: /code|icd|dx|diag|drug|med|name|desc/i, need: true },
       { key: 'how', label: 'Match by', type: 'select', def: 'code', options: [['code', 'Code starts with (ICD, ATC...)'], ['text', 'Text contains'], ['regex', 'Pattern (regular expression)']] },
       { key: 'terms', label: 'Codes or words, one per line or comma-separated', type: 'textarea', def: 'I63\nI61\nI60', help: 'Codes: I63 matches I63.0, I63.512... Ranges like I60-I69 work.' },
-      { key: 'which', label: 'Use', type: 'select', def: 'first', options: [['first', 'The first qualifying date'], ['last', 'The last qualifying date']] },
-      { key: 'minN', label: 'Events needed', type: 'num', def: 1, help: 'For example 2 outpatient codes to confirm a diagnosis.' }, { key: 'within', label: '...within this many days', type: 'num', def: 365 },
+      { key: 'which', label: 'Use', type: 'select', def: 'first', options: [['first', 'The first qualifying date'], ['last', 'The last qualifying date (with 2 or more events needed: the first event of the last qualifying run)']] },
+      { key: 'minN', label: 'Events needed', type: 'num', def: 1, help: 'A whole number, 1 or more. For example 2 outpatient codes to confirm a diagnosis.' }, { key: 'within', label: '...within this many days', type: 'num', def: 365 },
+      { key: 'count', label: 'With 2 or more events needed, count', type: 'select', def: 'rows', options: [['rows', 'Every matching row (as before)'], ['days', 'Separate days only']], help: 'Open choice: confirmation rules often need separate days (separate encounters).' },
       { key: 'from', label: 'Only events on or after', type: 'date' }, { key: 'to', label: 'Only events on or before', type: 'date' }],
     run(I, P) {
       const t = I.main, im = RT.ci(t, P.mrn), id = RT.ci(t, P.date), iw = RT.ci(t, P.what);
@@ -350,22 +377,28 @@
       if (P.how === 'code' && terms.bad.length) throw new Error(`TAL could not read ${terms.bad.map((x) => `"${x}"`).join(', ')} as a code or range. Type it another way (for example I60-I69 or A00-B99).`); // shared fix I
       if (!terms.length) throw new Error('Type at least one code or word.');
       if (+P.minN > 1 && (P.within === '' || P.within == null)) throw new Error('Fill in "...within this many days" (0 means the same day).'); // shared fix J
-      const res = P.how === 'regex' ? terms.map((x) => new RegExp(x, 'i')) : null;
+      if (P.minN !== '' && P.minN != null && (!Number.isInteger(+P.minN) || +P.minN < 1)) throw new Error(`"Events needed" must be a whole number, 1 or more (it is ${P.minN}).`);
+      if (P.minN === '' || P.minN == null) throw new Error('Fill in "Events needed" (1 or more).');
+      const res = P.how === 'regex' ? terms.map((x, k) => { try { return new RegExp(x, 'i'); } catch (e) { throw new Error(`Pattern ${k + 1} ("${x}") is not a valid pattern. Check its brackets and special characters.`); } }) : null;
       const hit = (v) => (P.how === 'code' ? RT.codeHit(v, terms) : P.how === 'text' ? terms.some((x) => RT.lc(v).includes(x.toLowerCase())) : res.some((re) => re.test(RT.str(v))));
       const lo = RT.date(P.from), hi = RT.date(P.to); let badDate = 0;
       const ev = t.rows.filter((r) => hit(r[iw])).map((r) => ({ m: RT.mrn(r[im]), d: RT.date(r[id]), w: RT.str(r[iw]) })).filter((x) => { if (x.d == null) { badDate++; return false; } return (lo == null || x.d >= lo) && (hi == null || x.d <= hi + RT.DAY - 1); });
-      const rows = []; const N = Math.max(1, +P.minN || 1), W = +P.within || 0; const blankEv = ev.filter((x) => !x.m).length; // shared fix A: blank IDs never form a patient
-      for (const [m, list] of RT.groupBy(ev, (x) => x.m)) {
-        if (!m) continue; list.sort((a, b) => a.d - b.d);
+      const rows = []; const N = +P.minN, W = +P.within || 0; const blankEv = ev.filter((x) => !x.m).length; // shared fix A: blank IDs never form a patient
+      const byDay = P.count === 'days'; let sameDayOnly = 0;
+      const runs = (L) => { const ok = []; for (let i = 0; i + N - 1 < L.length; i++) if (RT.days(L[i].d, L[i + N - 1].d) <= W) ok.push(i); return ok; };
+      const oneADay = (L) => { const seen = new Set(); return L.filter((x) => { const k = RT.dayOf(x.d); if (seen.has(k)) return false; seen.add(k); return true; }); };
+      for (const [m, all] of RT.groupBy(ev, (x) => x.m)) {
+        if (!m) continue; all.sort((a, b) => a.d - b.d);
+        const list = byDay && N > 1 ? oneADay(all) : all;
         let pickI = -1;
         if (N === 1) pickI = P.which === 'last' ? list.length - 1 : 0;
-        else { const ok = []; for (let i = 0; i + N - 1 < list.length; i++) if (RT.days(list[i].d, list[i + N - 1].d) <= W) ok.push(i); if (ok.length) pickI = P.which === 'last' ? ok[ok.length - 1] : ok[0]; }
+        else { const ok = runs(list); if (ok.length) pickI = P.which === 'last' ? ok[ok.length - 1] : ok[0]; if (ok.length && !byDay && !runs(oneADay(all)).length) sameDayOnly++; }
         if (pickI < 0) continue;
         rows.push([m, RT.iso(list[pickI].d), list[pickI].w, list.length, RT.iso(list[0].d), RT.iso(list[list.length - 1].d)]);
       }
       const allM = new Set(t.rows.map((r) => RT.mrn(r[im])).filter(Boolean));
       return { table: RT.table(['MRN', 'Index date', 'Matched on', 'Qualifying events', 'First qualifying', 'Last qualifying'], rows),
-        report: [RT.tiles([[allM.size, 'patients in the table'], [rows.length, 'with an index date'], [ev.length, 'matching events'], [badDate, 'matches with no usable date'], [blankEv, 'matches with a blank patient ID (not used)']]), RT.note(N > 1 ? `Index = the first of ${N} qualifying events within ${W} days.` : ''), ...(P.how === 'code' && terms.some((x) => typeof x !== 'string') ? [RT.note(`Code ranges read as: ${RT.codeText(terms.filter((x) => typeof x !== 'string'))} (every code from the first to the last, inclusive).`)] : [])] };
+        report: [RT.tiles([[allM.size, 'patients in the table'], [rows.length, 'with an index date'], [ev.length, 'matching events'], [badDate, 'matches with no usable date'], [blankEv, 'matches with a blank patient ID (not used)']]), RT.note(N > 1 ? `Index = the first of ${N} qualifying events within ${W} days, counting ${byDay ? 'separate days only' : 'every matching row'}${P.which === 'last' ? '; "last" gives the first event of the last qualifying run' : ''}. Open choices, not yet decided: whether to count separate days, and whether the index should be the first or the confirming event.` : ''), RT.note(sameDayOnly ? `${sameDayOnly} patient${sameDayOnly > 1 ? 's' : ''} met the ${N}-event rule only through events on the same day. Choose "Separate days only" if your definition needs separate encounters.` : ''), ...(P.how === 'code' && terms.some((x) => typeof x !== 'string') ? [RT.note(`Code ranges read as: ${RT.codeText(terms.filter((x) => typeof x !== 'string'))} (every code from the first to the last, inclusive).`)] : [])] };
     },
   });
   RT.tool({
@@ -375,45 +408,69 @@
     params: [{ key: 'mrn', label: 'Patients: ID', type: 'col', guess: MRN, need: true }, { key: 'anchor', label: 'Patients: anchor date', type: 'col', guess: /index|anchor|date|start|mri|scan/i, need: true },
       { key: 'mrn2', label: 'Medications: ID', type: 'col', of: 'other', guess: MRN, need: true }, { key: 'drug', label: 'Medications: drug name', type: 'col', of: 'other', guess: /drug|med|name|generic/i, need: true },
       { key: 'xs', label: 'Medications: start date', type: 'col', of: 'other', guess: /start|begin|order|fill|disp/i, need: true }, { key: 'xe', label: 'Medications: stop date', type: 'col', of: 'other', guess: /stop|end|discontinu/i },
-      { key: 'supply', label: 'Medications: days supply (if no stop date)', type: 'col', of: 'other', guess: /supply|days/i },
+      { key: 'supply', label: 'Medications: days supply (if no stop date)', type: 'col', of: 'other', guess: /suppl/i },
       { key: 'filter', label: 'Drugs to look for (blank = all), one per line', type: 'textarea', def: 'apixaban\nrivaroxaban\ndabigatran\nedoxaban\nwarfarin', help: 'Brand names are matched too (Eliquis = apixaban).' },
       { key: 'by', label: 'Columns', type: 'select', def: 'class', options: [['any', 'One: any of these drugs'], ['class', 'One per drug class'], ['drug', 'One per drug']] },
-      { key: 'look', label: 'Look-back window (days before anchor)', type: 'num', def: 90 }, { key: 'grace', label: 'Grace days after a stop date', type: 'num', def: 0 },
+      { key: 'look', label: 'Look-back window (days before anchor, 0 or more)', type: 'num', def: 90 }, { key: 'grace', label: 'Grace days after a stop date', type: 'num', def: 0 },
       { key: 'nostop', label: 'No stop date and no supply', type: 'select', def: 'ongoing', options: [['ongoing', 'Treat as still on'], ['30', 'Assume 30 days'], ['90', 'Assume 90 days']] }],
     run(I, P) {
       const A = I.main, M = I.other, norm = medNormalizer('');
-      const want = RT.lines(String(P.filter || '').replace(/,/g, '\n')).map((w) => (norm(w).generic || w).toLowerCase());
+      if (P.look === '' || P.look == null || !isFinite(+P.look) || +P.look < 0) throw new Error('Fill in the look-back window as a number of days, 0 or more.'); // E14
+      const typed = RT.lines(String(P.filter || '').replace(/,/g, '\n'));
+      const want = typed.map((w) => (norm(w).generic || w).toLowerCase()); const known = typed.map((w) => !!norm(w).generic);
       const im = RT.ci(M, P.mrn2), idr = RT.ci(M, P.drug), is = RT.ci(M, P.xs), ie = RT.ci(M, P.xe), isu = RT.ci(M, P.supply);
-      const per = new Map(); let unknown = 0;
-      for (const r of M.rows) {
-        const n = norm(r[idr]); const g = (n.generic || RT.lc(r[idr])).toLowerCase();
-        if (want.length && !want.includes(g)) continue;
-        const s = RT.date(r[is]); if (s == null) { unknown++; continue; }
-        let e = ie >= 0 ? RT.date(r[ie]) : null; const su = isu >= 0 ? RT.num(r[isu]) : null;
+      const supplyDays = (v) => { if (typeof v === 'number') return isFinite(v) ? v : null; const m = /^\s*(\d+(?:\.\d+)?)\s*(?:d|days?)?\s*$/i.exec(RT.str(v)); return m ? +m[1] : null; }; // E8: "30 days" = 30
+      const per = new Map(); const notUsed = []; const hitWant = new Set(); let rawKept = 0;
+      const wb = (cell, w) => new RegExp(`(^|[^a-z0-9])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^a-z0-9])`).test(cell);
+      M.rows.forEach((r, i) => {
+        const n = norm(r[idr]); let g = (n.generic || RT.lc(r[idr])).toLowerCase();
+        if (want.length) {
+          let k = want.indexOf(g); if (k < 0 && n.parts) k = want.findIndex((w) => n.parts.includes(w)); // Tool 12 M3: a combination matches a filter on either drug
+          if (k < 0 && !n.generic) { const cell = RT.lc(r[idr]); k = want.findIndex((w, j) => !known[j] && wb(cell, w)); if (k >= 0) g = want[k]; } // E6: a drug not in the reference list matches by whole word
+          if (k < 0) return; hitWant.add(k);
+        } else if (!n.generic) rawKept++;
+        const bad = (why) => notUsed.push([i + 2, RT.str(r[im]), RT.str(r[idr]), RT.str(r[is]), ie >= 0 ? RT.str(r[ie]) : '', isu >= 0 ? RT.str(r[isu]) : '', why]);
+        const k = RT.mrn(r[im]); if (!k) return bad('no patient ID'); // shared fix A: a blank ID never matches
+        const s = RT.date(r[is]); if (s == null) return bad('start date missing or unreadable');
+        let e = ie >= 0 ? RT.date(r[ie]) : null;
+        if (e == null && ie >= 0 && !RT.blank(r[ie])) return bad('stop date unreadable'); // E3: only a blank stop falls through to supply or the "no stop" choice
+        if (e != null && RT.dayOf(e) < RT.dayOf(s)) return bad('stop before start'); // E7
+        let su = null; if (e == null && isu >= 0 && !RT.blank(r[isu])) { su = supplyDays(r[isu]); if (su == null) return bad('days supply unreadable'); }
         if (e == null && su != null) e = s + su * RT.DAY; if (e == null && P.nostop !== 'ongoing') e = s + +P.nostop * RT.DAY;
-        if (e != null) e += (+P.grace || 0) * RT.DAY;
+        const e0 = e; if (e != null) e += (+P.grace || 0) * RT.DAY;
         const lab = P.by === 'any' ? 'Drug' : P.by === 'class' ? n.cls || g : n.generic || g;
-        const k = RT.mrn(r[im]); if (!k) continue; (per.get(k) || per.set(k, []).get(k)).push({ s, e, lab }); // shared fix A: a blank ID never matches
-      }
+        (per.get(k) || per.set(k, []).get(k)).push({ s: RT.dayOf(s), e: e == null ? null : RT.dayOf(e), e0: e0 == null ? null : RT.dayOf(e0), lab }); // E4: compared by calendar day
+      });
       const labs = [...new Set([...per.values()].flat().map((x) => x.lab))].sort();
-      const out = RT.copy(A), ia = RT.ci(A, P.anchor), iam = RT.ci(A, P.mrn), L = (+P.look || 0) * RT.DAY;
-      const cnt = {};
+      const out = RT.copy(A), ia = RT.ci(A, P.anchor), iam = RT.ci(A, P.mrn), L = +P.look * RT.DAY;
+      const cnt = {}; let noAnchor = 0; A.rows.forEach((r) => { if (RT.date(r[ia]) == null) noAnchor++; });
       for (const lab of labs) {
-        const at = [], inLb = [], since = [], sinceStop = [];
+        const at = [], inLb = [], since = [], sinceStop = []; const onPat = new Set();
         for (const r of A.rows) {
-          const a = RT.date(r[ia]); const list = (per.get(RT.mrn(r[iam]) || '\u0000') || []).filter((x) => x.lab === lab);
-          if (a == null) { at.push(''); inLb.push(''); since.push(''); sinceStop.push(''); continue; }
+          const a0 = RT.date(r[ia]); const list = (per.get(RT.mrn(r[iam]) || '\u0000') || []).filter((x) => x.lab === lab);
+          if (a0 == null) { at.push(''); inLb.push(''); since.push(''); sinceStop.push(''); continue; }
+          const a = RT.dayOf(a0);
           const on = list.filter((x) => x.s <= a && (x.e == null || x.e >= a));
           const lb = list.filter((x) => x.s <= a && (x.e == null || x.e >= a - L));
           at.push(on.length ? 'Yes' : 'No'); inLb.push(lb.length ? 'Yes' : 'No');
           const starts = list.filter((x) => x.s <= a).map((x) => x.s); since.push(starts.length ? RT.days(Math.max(...starts), a) : '');
-          const stops = list.filter((x) => x.e != null && x.e < a).map((x) => x.e); sinceStop.push(on.length || !stops.length ? '' : RT.days(Math.max(...stops), a));
-          if (on.length) cnt[lab] = (cnt[lab] || 0) + 1;
+          const stops = list.filter((x) => x.e0 != null && x.e0 < a).map((x) => x.e0); sinceStop.push(on.length || !stops.length ? '' : RT.days(Math.max(...stops), a)); // E5: from the real stop date, not stop + grace
+          if (on.length && RT.mrn(r[iam])) onPat.add(RT.mrn(r[iam]));
         }
+        cnt[lab] = onPat.size; // E11: a patient on two rows is counted once
         const nm = P.by === 'any' ? 'Any drug' : lab;
-        RT.addCol(out, `${nm} at anchor`, at); RT.addCol(out, `${nm} in ${P.look} days before`, inLb); RT.addCol(out, `${nm} days since last start`, since); RT.addCol(out, `${nm} days since stop`, sinceStop);
+        RT.addCol(out, `${nm} at anchor`, at); RT.addCol(out, `${nm} in ${+P.look} days before`, inLb); RT.addCol(out, `${nm} days since last start`, since); RT.addCol(out, `${nm} days since stop`, sinceStop);
       }
-      return { table: out, report: [labs.length ? RT.bars('Patients on the drug at the anchor date', labs.map((l) => [P.by === 'any' ? 'Any drug' : l, cnt[l] || 0])) : RT.note('No matching drugs were found. Check the drug list and column choices.'), RT.note(unknown ? `${unknown} medication rows had no usable start date and were skipped.` : '')] };
+      const why = new Map(); notUsed.forEach((r) => why.set(r[6], (why.get(r[6]) || 0) + 1));
+      const missed = typed.filter((w, j) => !hitWant.has(j));
+      const nts = [];
+      if (notUsed.length) nts.push(`${notUsed.length} medication row${notUsed.length > 1 ? 's were' : ' was'} not used: ${[...why].map(([k, n]) => `${n} ${k}`).join('; ')}. See "Medication rows not used". An unreadable stop date or supply is never read as "still on".`);
+      if (missed.length) nts.push(`No rows matched ${missed.map((w) => `"${w}"`).join(', ')}. Check the spelling.`); // E12
+      if (rawKept) nts.push(`${rawKept} medication row${rawKept > 1 ? 's have' : ' has'} a drug name not in the reference list; ${rawKept > 1 ? 'they are' : 'it is'} grouped by the text as written.`);
+      if (noAnchor) nts.push(`${noAnchor} patient${noAnchor > 1 ? 's have' : ' has'} no usable anchor date; their cells are blank.`); // E15
+      nts.push(`Dates are compared by calendar day. Grace days (${+P.grace || 0}) change Yes/No only; "days since stop" counts from the real stop date. Open choices, not yet decided: a drug started on the anchor day counts as on at the anchor; "in ${+P.look} days before" includes the anchor day and uses the grace days; no stop and no supply is "${P.nostop === 'ongoing' ? 'still on' : `${P.nostop} days`}".`);
+      return { table: out, extras: notUsed.length ? [{ name: 'Medication rows not used', table: RT.table(['Medication row', 'Patient ID', 'Drug', 'Start', 'Stop', 'Days supply', 'Reason'], notUsed) }] : [],
+        report: [labs.length ? RT.bars('Patients on the drug at the anchor date', labs.map((l) => [P.by === 'any' ? 'Any drug' : l, cnt[l] || 0])) : RT.note('No matching drugs were found. Check the drug list and column choices.'), ...nts.map((x) => RT.note(x))] };
     },
   });
   RT.tool({
@@ -424,63 +481,117 @@
       { key: 'evd', label: 'Event date column (in the cohort)', type: 'col', guess: /event.?date|outcome.?date|stroke.?date|seizure.?date/i }, { key: 'death', label: 'Death date', type: 'col', guess: /death|died|dod/i },
       { key: 'last', label: 'Last follow-up date', type: 'col', guess: /^last|last.?(follow|contact|visit|seen)|censor|follow.?up.?date/i },
       { key: 'emrn', label: 'Events table: ID', type: 'col', of: 'other', guess: MRN }, { key: 'edate', label: 'Events table: date', type: 'col', of: 'other', guess: /date/i },
-      { key: 'admin', label: 'Study end date (administrative censoring)', type: 'date' }, { key: 'maxd', label: 'Maximum follow-up (days, blank = none)', type: 'num' },
+      { key: 'admin', label: 'Study end date (administrative censoring)', type: 'date' }, { key: 'maxd', label: 'Maximum follow-up (days, more than 0; blank = none)', type: 'num' },
       { key: 'death2', label: 'Death', type: 'select', def: 'censor', options: [['censor', 'Censors follow-up (event = 0)'], ['compete', 'Competing event (event = 2)'], ['event', 'Counts as the event']] },
       { key: 'unit', label: 'Time unit', type: 'select', def: 'days', options: [['days', 'Days'], ['months', 'Months'], ['years', 'Years']] },
       { key: 'group', label: 'Curve by group (optional)', type: 'col' }],
     run(I, P) {
       const C = I.main, cm = RT.ci(C, P.mrn), cs = RT.ci(C, P.start), ce = RT.ci(C, P.evd), cd = RT.ci(C, P.death), cl = RT.ci(C, P.last);
-      let evMap = null;
-      if (I.other && P.emrn && P.edate) { const X = I.other, xm = RT.ci(X, P.emrn), xd = RT.ci(X, P.edate); evMap = RT.groupBy(X.rows.map((r) => [RT.mrn(r[xm]), RT.date(r[xd])]).filter((x) => x[0] && x[1] != null), (x) => x[0]); }
-      const adm = RT.date(P.admin), maxd = RT.num(P.maxd), div = P.unit === 'years' ? 365.25 : P.unit === 'months' ? 30.4375 : 1;
-      const out = RT.copy(C); const T = [], Ev = [], End = [], Why = []; let bad = 0, onIdx = 0;
+      const maxd = RT.num(P.maxd); if (!RT.blank(P.maxd) && (maxd == null || maxd <= 0)) throw new Error('"Maximum follow-up" must be a number of days more than 0, or blank for none.'); // T13, R4
+      const unread = {}; const rd = (v, lab) => { const d = RT.date(v); if (d == null && !RT.blank(v)) unread[lab] = (unread[lab] || 0) + 1; return d; }; // T7
+      let evMap = null; let tblBefore = 0;
+      if (I.other && P.emrn && P.edate) { const X = I.other, xm = RT.ci(X, P.emrn), xd = RT.ci(X, P.edate); evMap = RT.groupBy(X.rows.map((r) => [RT.mrn(r[xm]), rd(r[xd], 'events table date')]).filter((x) => x[0] && x[1] != null), (x) => x[0]); }
+      const adm = RT.date(P.admin), div = P.unit === 'years' ? 365.25 : P.unit === 'months' ? 30.4375 : 1;
+      const out = RT.copy(C); const T = [], Ev = [], End = [], Why = []; let bad = 0, onIdx = 0, beforeIdx = 0, afterLast = 0, sameDay = 0;
+      const ids = new Map(); C.rows.forEach((r) => { const m = RT.mrn(r[cm]); if (m) ids.set(m, (ids.get(m) || 0) + 1); }); const reps = [...ids].filter(([, n]) => n > 1).map(([m]) => m); // T8
+      const blank = (why) => { T.push(''); Ev.push(''); End.push(''); Why.push(why); bad++; };
       for (const r of C.rows) {
-        const s = RT.date(r[cs]); if (s == null) { T.push(''); Ev.push(''); End.push(''); Why.push('no index date'); bad++; continue; }
+        const s = rd(r[cs], 'index date'); if (s == null) { blank('no index date'); continue; }
         const cand = [];
-        let e = ce >= 0 ? RT.date(r[ce]) : null;
-        if (evMap) { const l = (evMap.get(RT.mrn(r[cm])) || []).map((x) => x[1]).filter((d) => d > s).sort((a, b) => a - b); if (l.length && (e == null || l[0] < e)) e = l[0]; }
-        if (e != null && RT.days(s, e) <= 0) { onIdx++; e = null; }
+        // T1, T12: the earliest event after the index date from every source; earlier dates are counted, never allowed to hide a later event
+        const evs = []; const ce0 = ce >= 0 ? rd(r[ce], 'event date') : null; if (ce0 != null) evs.push(ce0);
+        if (evMap) for (const x of evMap.get(RT.mrn(r[cm])) || []) evs.push(x[1]);
+        let e = null; for (const d of evs) { const k = RT.days(s, d); if (k < 0) beforeIdx++; else if (k === 0) onIdx++; else if (e == null || d < e) e = d; }
         if (e != null) cand.push([e, 1, 'event']);
-        const d = cd >= 0 ? RT.date(r[cd]) : null; if (d != null && d > s) cand.push([d, P.death2 === 'compete' ? 2 : P.death2 === 'event' ? 1 : 0, 'death']);
-        const l = cl >= 0 ? RT.date(r[cl]) : null; if (l != null) cand.push([l, 0, 'last follow-up']);
+        const d = cd >= 0 ? rd(r[cd], 'death date') : null;
+        if (d != null && RT.days(s, d) < 0) { blank('death before index date (check the dates)'); continue; } // T3
+        if (d != null && RT.days(s, d) === 0) { blank('death on the index date (no follow-up time)'); continue; } // T2
+        if (d != null) cand.push([d, P.death2 === 'compete' ? 2 : P.death2 === 'event' ? 1 : 0, 'death']);
+        const l = cl >= 0 ? rd(r[cl], 'last follow-up date') : null; if (l != null) cand.push([l, 0, 'last follow-up']);
         if (adm != null) cand.push([adm, 0, 'study end']);
         if (maxd != null) cand.push([s + maxd * RT.DAY, 0, 'maximum follow-up']);
-        if (!cand.length) { T.push(''); Ev.push(''); End.push(''); Why.push('no end date'); bad++; continue; }
+        if (!cand.length) { blank('no end date'); continue; }
+        if (l != null && ((e != null && RT.dayOf(e) > RT.dayOf(l)) || (d != null && RT.dayOf(d) > RT.dayOf(l)))) afterLast++; // T6 (open question: counted, not changed)
+        if (e != null && d != null && RT.dayOf(e) === RT.dayOf(d)) sameDay++;
         cand.sort((a, b) => a[0] - b[0] || b[1] - a[1]); const [end, evv, why] = cand[0];
-        const t = RT.days(s, end); if (t < 0) { T.push(''); Ev.push(''); End.push(''); Why.push('end before index'); bad++; continue; }
+        const t = RT.days(s, end); if (t < 0) { blank('end before index'); continue; }
         T.push(RT.round(t / div, 3)); Ev.push(evv); End.push(RT.iso(end)); Why.push(why);
       }
       RT.addCol(out, `Time (${P.unit})`, T); RT.addCol(out, 'Event', Ev); RT.addCol(out, 'End date', End); RT.addCol(out, 'End reason', Why);
       const ok = T.map((t, i) => [t, Ev[i], i]).filter((x) => x[0] !== '');
       const nEv = ok.filter((x) => x[1] === 1).length, py = St.sum(ok.map((x) => (x[0] * div) / 365.25));
+      const rkm = ok.length ? St.km(ok.map((x) => x[0]), ok.map((x) => (x[1] === 0 ? 1 : 0))).medianT : null; // T14: reverse Kaplan-Meier median follow-up
       const gi = RT.ci(C, P.group); const groups = gi >= 0 ? RT.groupBy(ok, (x) => RT.str(C.rows[x[2]][gi]) || '(blank)') : new Map([['All patients', ok]]);
       const curves = [...groups].slice(0, 6).map(([g, l]) => ({ name: g, steps: St.km(l.map((x) => x[0]), l.map((x) => (x[1] === 1 ? 1 : 0))) }));
-      return { table: out, report: [RT.tiles([[ok.length, 'patients with follow-up'], [nEv, 'events'], [RT.round(St.median(ok.map((x) => x[0])), 1), `median follow-up (${P.unit})`], [py ? RT.round((nEv / py) * 1000, 1) : '', 'events per 1,000 person-years']]),
-        { type: 'km', title: 'Kaplan-Meier: share without the event', curves, unit: P.unit },
-        RT.note([bad ? `${bad} patients have no usable time (see End reason).` : '', onIdx ? `${onIdx} events on or before the index date were ignored.` : '', P.death2 === 'compete' ? 'Event = 2 marks death as a competing event; the curve above treats it as censored.' : ''].filter(Boolean).join(' '))] };
+      const nts = [];
+      if (ce < 0 && !evMap) nts.push('No event source was chosen (no event date column and no events table), so every patient has Event 0 or a death code. Choose an event source if you need events.'); // T10
+      if (bad) nts.push(`${bad} patient${bad > 1 ? 's have' : ' has'} no usable time (see End reason).`);
+      if (beforeIdx) nts.push(`${beforeIdx} event date${beforeIdx > 1 ? 's' : ''} before the index date ${beforeIdx > 1 ? 'were' : 'was'} not used; a later event still counts.`);
+      if (onIdx) nts.push(`${onIdx} event${onIdx > 1 ? 's' : ''} on the index date ${onIdx > 1 ? 'were' : 'was'} not counted (open choice, not yet decided).`);
+      if (afterLast) nts.push(`${afterLast} patient${afterLast > 1 ? 's have' : ' has'} an event or death after the last follow-up date; follow-up ends at the earliest date, so that event is not counted (open choice, not yet decided).`);
+      if (sameDay) nts.push(`${sameDay} patient${sameDay > 1 ? 's have' : ' has'} the event and death on the same day; ${P.death2 === 'compete' ? 'death (2) is kept and the event is not counted' : 'the event (1) is kept'} (open choice, not yet decided).`);
+      const ur = Object.entries(unread); if (ur.length) nts.push(`Unreadable dates were treated as missing: ${ur.map(([k, n]) => `${n} ${k}`).join('; ')}.`);
+      if (reps.length) nts.push(`${reps.length} patient ID${reps.length > 1 ? 's are' : ' is'} on more than one row (${reps.slice(0, 8).map((m) => `"${m}"`).join(', ')}${reps.length > 8 ? ', ...' : ''}); each row is counted as a patient. The cohort should have one row per patient.`);
+      if (groups.size > 6) nts.push(`Only the first 6 of ${groups.size} groups are drawn.`); // T11
+      if (P.death2 === 'compete') nts.push('Event = 2 marks death as a competing event; the curve above treats it as censored.');
+      nts.push(`Median follow-up is the reverse Kaplan-Meier estimate (events treated as censored). Months = 30.4375 days, years = 365.25 days.`);
+      return { table: out, report: [RT.tiles([[ok.length, 'patients with follow-up'], [nEv, 'events'], [rkm == null ? '' : RT.round(rkm, 1), `median follow-up (${P.unit}, reverse Kaplan-Meier)`], [RT.round(St.median(ok.map((x) => x[0])), 1), `median time, all patients (${P.unit})`], [py ? RT.round((nEv / py) * 1000, 1) : '', 'events per 1,000 person-years']]),
+        { type: 'km', title: 'Kaplan-Meier: share without the event', curves, unit: P.unit }, ...nts.map((x) => RT.note(x))] };
     },
   });
   RT.tool({
     id: 'pdc', group: 'cohort', name: 'Medication adherence', icon: 'calendar',
     desc: 'Proportion of days covered (PDC) and medication possession ratio from refill dates and days supply. Overlapping fills are shifted forward.',
     inputs: [{ key: 'main', label: 'Refills (MRN, drug, fill date, days supply)' }],
-    params: [{ key: 'mrn', label: 'Patient ID', type: 'col', guess: MRN, need: true }, { key: 'drug', label: 'Drug name (optional)', type: 'col', guess: /drug|med|name/i }, { key: 'date', label: 'Fill date', type: 'col', guess: /fill|disp|date/i, need: true }, { key: 'sup', label: 'Days supply', type: 'col', guess: /supply|days/i, need: true },
+    params: [{ key: 'mrn', label: 'Patient ID', type: 'col', guess: MRN, need: true }, { key: 'drug', label: 'Drug name (optional)', type: 'col', guess: /drug|med|name/i }, { key: 'date', label: 'Fill date', type: 'col', guess: /fill|disp|date/i, need: true }, { key: 'sup', label: 'Days supply', type: 'col', guess: /suppl/i, need: true },
       { key: 'by', label: 'Measure per', type: 'select', def: 'class', options: [['all', 'Patient (any drug)'], ['class', 'Patient and drug class'], ['drug', 'Patient and drug']] },
-      { key: 'days', label: 'Period length from the first fill (days)', type: 'num', def: 365 }, { key: 'shift', label: 'Shift overlapping fills forward', type: 'bool', def: true }, { key: 'cut', label: 'Adherent at PDC of at least', type: 'num', def: 0.8 }],
+      { key: 'days', label: 'Period length from the first fill (days)', type: 'num', def: 365 }, { key: 'shift', label: 'Shift overlapping fills forward', type: 'bool', def: true }, { key: 'cut', label: 'Adherent at PDC of at least (0 to 1, for example 0.8)', type: 'num', def: 0.8 },
+      { key: 'endobs', label: 'End of observation date (optional: death, leaving the plan, last data date)', type: 'col' }, { key: 'studyEnd', label: 'Data end date (optional)', type: 'date' },
+      { key: 'dupes', label: 'Identical fill rows (same patient, drug, date, supply)', type: 'select', def: 'keep', options: [['keep', 'Count each row (as before)'], ['once', 'Count them once']], help: 'Open choice: a repeated export row adds supply that was never dispensed.' },
+      { key: 'maxSup', label: 'Largest believable days supply', type: 'num', def: 365 }],
     run(I, P) {
-      const t = I.main, im = RT.ci(t, P.mrn), idr = RT.ci(t, P.drug), id = RT.ci(t, P.date), isu = RT.ci(t, P.sup), norm = medNormalizer('');
-      const recs = t.rows.map((r) => { const n = idr >= 0 ? norm(r[idr]) : {}; return { m: RT.mrn(r[im]), d: RT.date(r[id]), s: RT.num(r[isu]), k: P.by === 'all' || idr < 0 ? 'All' : P.by === 'class' ? n.cls || RT.str(r[idr]) : n.generic || RT.str(r[idr]) }; }).filter((x) => x.m && x.d != null && x.s > 0);
-      const rows = []; const L = Math.max(1, +P.days || 365);
-      for (const [key, list] of RT.groupBy(recs, (x) => x.m + '|' + x.k)) {
-        list.sort((a, b) => a.d - b.d); const start = RT.dayOf(list[0].d), end = start + L * RT.DAY;
+      const t = I.main, im = RT.ci(t, P.mrn), idr = RT.ci(t, P.drug), id = RT.ci(t, P.date), isu = RT.ci(t, P.sup), ie = RT.ci(t, P.endobs), norm = medNormalizer('');
+      if (P.days === '' || P.days == null || !(+P.days > 0) || !Number.isInteger(+P.days)) throw new Error('"Period length" must be a whole number of days, more than 0.'); // A7
+      if (P.cut === '' || P.cut == null || !isFinite(+P.cut)) throw new Error('Fill in the adherence cut-off, for example 0.8.'); // A4
+      if (+P.cut > 1 || +P.cut < 0) throw new Error(`The adherence cut-off is a share between 0 and 1 (for 80% type 0.8; it is ${P.cut}).`);
+      const maxSup = P.maxSup === '' || P.maxSup == null ? 365 : +P.maxSup;
+      const supplyDays = (v) => { if (typeof v === 'number') return isFinite(v) ? v : null; const m = /^\s*(-?\d+(?:\.\d+)?)\s*(?:d|days?)?\s*$/i.exec(RT.str(v)); return m ? +m[1] : null; };
+      const plain = (txt) => RT.lc(txt).replace(/\s*\d+(?:\.\d+)?\s*(?:mg|mcg|µg|ug|g|ml|units?|iu|%)\b.*$/i, '').trim(); // A10: unlisted names grouped without strength
+      const notUsed = []; const recs = []; const seenRow = new Map(); let dup = 0, revs = 0;
+      t.rows.forEach((r, i) => {
+        const n = idr >= 0 ? norm(r[idr]) : {}; const raw = idr >= 0 ? RT.str(r[idr]).trim() : '';
+        const k = P.by === 'all' || idr < 0 ? 'All' : !raw ? '(no drug name)' : P.by === 'class' ? n.cls || n.generic || plain(raw) : n.generic || plain(raw);
+        const m = RT.mrn(r[im]), d = RT.date(r[id]), su = supplyDays(r[isu]);
+        const why = !m ? 'no patient ID' : d == null ? 'fill date missing or unreadable' : su == null ? 'days supply missing or unreadable' : su < 0 ? 'negative days supply (a reversal?)' : su === 0 ? 'zero days supply' : su > maxSup ? `days supply above ${maxSup} (check)` : '';
+        if (why) { if (su != null && su < 0) revs++; notUsed.push([i + 2, RT.str(r[im]), raw, RT.str(r[id]), RT.str(r[isu]), why]); return; }
+        const sig = [m, RT.lc(raw), RT.dayOf(d), su].join('\u0001'); const isDup = seenRow.has(sig); seenRow.set(sig, 1);
+        if (isDup) { dup++; if (P.dupes === 'once') { notUsed.push([i + 2, RT.str(r[im]), raw, RT.str(r[id]), RT.str(r[isu]), 'identical to an earlier row (counted once)']); return; } }
+        recs.push({ m, d, s: Math.ceil(su), k, e: ie >= 0 ? RT.date(r[ie]) : null }); // A11: supply rounded up the same way for PDC and MPR
+      });
+      const dataEnd = RT.date(P.studyEnd); const lastFill = recs.length ? Math.max(...recs.map((x) => x.d)) : null;
+      const rows = []; const L0 = +P.days; let shortened = 0, pastData = 0;
+      for (const [, list] of RT.groupBy(recs, (x) => x.m + '|' + x.k)) {
+        list.sort((a, b) => a.d - b.d); const start = RT.dayOf(list[0].d);
+        const stops = [dataEnd, ...list.map((f) => f.e)].filter((x) => x != null).map((x) => RT.dayOf(x) + RT.DAY); // A3: the period ends at the end of observation if earlier
+        let L = L0; if (stops.length) { const k = Math.round((Math.min(...stops) - start) / RT.DAY); if (k < L) { L = Math.max(1, k); shortened++; } }
+        if (!stops.length && lastFill != null && start + L * RT.DAY > RT.dayOf(lastFill) + RT.DAY) pastData++;
+        const end = start + L * RT.DAY;
         const cov = new Uint8Array(L); let carry = start, supplied = 0;
-        for (const f of list) { if (f.d >= end) break; let from = RT.dayOf(f.d); if (P.shift && carry > from) from = carry; supplied += f.s; for (let k = 0; k < f.s; k++) { const day = Math.round((from - start) / RT.DAY) + k; if (day >= 0 && day < L) cov[day] = 1; } carry = from + f.s * RT.DAY; }
+        for (const f of list) { if (f.d >= end) break; let from = RT.dayOf(f.d); if (P.shift && carry > from) from = carry; supplied += f.s; for (let k = 0; k < f.s; k++) { const day = Math.round((from - start) / RT.DAY) + k; if (day >= L) break; if (day >= 0) cov[day] = 1; } carry = from + f.s * RT.DAY; }
         const covered = cov.reduce((a, b) => a + b, 0), pdc = covered / L;
         rows.push([list[0].m, list[0].k, list.filter((f) => f.d < end).length, RT.iso(start), L, covered, RT.round(pdc, 3), RT.round(supplied / L, 3), pdc >= +P.cut ? 'Yes' : 'No']);
       }
       const ad = rows.filter((r) => r[8] === 'Yes').length;
-      return { table: RT.table(['MRN', 'Drug or class', 'Fills in period', 'Period start', 'Period days', 'Days covered', 'PDC', 'MPR', 'Adherent'], rows),
-        report: [RT.tiles([[rows.length, 'patient-drug periods'], [rows.length ? RT.round((ad / rows.length) * 100, 1) + '%' : '', `adherent (PDC ≥ ${P.cut})`], [rows.length ? RT.round(St.median(rows.map((r) => r[6])), 2) : '', 'median PDC']]), RT.note('PDC caps each day at one supply; MPR is total days supplied divided by period days and can exceed 1. The period starts at the first fill.')] };
+      const why = new Map(); notUsed.forEach((r) => why.set(r[5], (why.get(r[5]) || 0) + 1));
+      const nts = [];
+      if (notUsed.length) nts.push(`${notUsed.length} fill row${notUsed.length > 1 ? 's were' : ' was'} not used: ${[...why].map(([k, n]) => `${n} ${k}`).join('; ')}. See "Fill rows not used".`);
+      if (revs) nts.push(`${revs} row${revs > 1 ? 's have' : ' has'} negative supply. The fill ${revs > 1 ? 'they reverse' : 'it reverses'} still counts; remove reversed fills first if they were not dispensed.`);
+      if (dup && P.dupes !== 'once') nts.push(`${dup} fill row${dup > 1 ? 's are' : ' is'} identical to an earlier row and ${dup > 1 ? 'were' : 'was'} counted again (open choice, not yet decided). Choose "Count them once" if these are repeated export rows.`);
+      if (shortened) nts.push(`${shortened} period${shortened > 1 ? 's were' : ' was'} shortened to the end of observation.`);
+      if (pastData) nts.push(`${pastData} period${pastData > 1 ? 's run' : ' runs'} past the last fill date in the file. If the data end there, days after it count as not covered; add an end of observation date or a data end date.`);
+      nts.push('PDC caps each day at one supply; MPR is total days supplied divided by period days and can exceed 1. Days supply is rounded up to whole days. Open choice, not yet decided: the period starts at the first fill (not an index date). Switching drugs within a class carries leftover supply forward.');
+      return { table: RT.table(['MRN', 'Drug or class', 'Fills in period', 'Period start', 'Period days', 'Days covered', 'PDC', 'MPR', 'Adherent'], rows), extras: notUsed.length ? [{ name: 'Fill rows not used', table: RT.table(['Fill row', 'Patient ID', 'Drug', 'Fill date', 'Days supply', 'Reason'], notUsed) }] : [],
+        report: [RT.tiles([[rows.length, 'patient-drug periods'], [rows.length ? RT.round((ad / rows.length) * 100, 1) + '%' : '', `adherent (PDC ≥ ${P.cut})`], [rows.length ? RT.round(St.median(rows.map((r) => r[6])), 2) : '', 'median PDC'], [notUsed.length, 'fill rows not used']]), ...nts.map((x) => RT.note(x))] };
     },
   });
 
@@ -732,11 +843,12 @@
       const recs = P.recipes && typeof P.recipes === 'object' ? P.recipes : {};
       const want = (P.cols && P.cols.length ? P.cols : Object.keys(recs)).map((c) => { const j = RT.ci(t, c); return j < 0 ? null : t.cols[j]; }).filter(Boolean);
       const cols = [...new Set(want)];
+      const goneRec = P.cols && P.cols.length ? [] : Object.keys(recs).filter((c) => RT.ci(t, c) < 0); // Tool 9 H6: name saved columns that are not in this table
       if (!cols.length) {
         const items = t.cols.map((c, j) => ({ col: c, ...HM.profileColumn(t.rows.map((r) => cellStr(r[j])), { num9: P.num9 }) }));
         const rank = (x) => (x.hint === 'text' ? 0 : x.hint === 'codes' ? 1 : 2);
         items.sort((a, b) => rank(a) - rank(b) || ((b.distinct - (b.groups || b.distinct)) - (a.distinct - (a.groups || a.distinct))));
-        return { table: t, tableName: 'Unchanged', extras: [], report: [{ type: 'hpick', cols: items }], log: ['No columns chosen yet, so nothing was changed.'] };
+        return { table: t, tableName: 'Unchanged', extras: [], report: [...(goneRec.length ? [RT.note(`Saved settings name ${goneRec.map((c) => `"${c}"`).join(', ')}, which ${goneRec.length > 1 ? 'are' : 'is'} not in this table. Nothing was changed; choose the columns again.`)] : []), { type: 'hpick', cols: items }], log: [goneRec.length ? `Saved columns not in this table: ${goneRec.join(', ')}. Nothing was changed.` : 'No columns chosen yet, so nothing was changed.'] };
       }
       const blocks = [], logRows = [], mapRows = [], addCols = [], recOut = [], bookRows = [], notes = [], valRows = [], missRows0 = [], trRows = [], dictRows = []; const allCols = t.cols.slice();
       let changed = 0, missRows = 0, checkN = 0, unsortedN = 0, applied = 0, waiting = 0, blocked = 0;
@@ -788,6 +900,7 @@
         for (const g of G) if (!g.unsorted) bookRows.push([col, g.missing ? (g.ocode !== '' ? HM.codeValue(g.ocode) : '') : (() => { const c = codeOf(g); return c == null ? '' : c; })(), g.missing ? `${g.name} (missing)` : g.name, g.n, ex(g)]);
         for (const g of G) for (const [raw, n, how, note] of g.values) (run.ok ? logRows : mapRows).push([col, raw, n, g.unsorted ? PILE[res.pileRule] || PILE.block : g.missing ? (res.missingOut === 'name' ? g.name : '(blank)') : g.name, g.unsorted ? '' : g.missing ? (g.ocode !== '' ? g.ocode : '') : (() => { const c = codeOf(g); return c == null ? '' : c; })(), GHOW[how] || how, HM.CHECK_HOWS.has(how) ? 'Yes' : 'No', note || '']);
         for (const g of G.filter((x) => x.missing)) for (const [raw, n] of g.values) missRows0.push([col, g.name, raw === '' ? '(empty cell)' : raw, n, cells.length ? RT.round((n / cells.length) * 100, 1) : 0, HM.missTypeWhy(raw)[1], res.missingOut === 'name' ? g.name : g.ocode !== '' ? g.ocode : '(blank)']);
+        if (res.badCuts && res.badCuts.length) notes.push(`${col}: date cut point${res.badCuts.length > 1 ? 's' : ''} ${res.badCuts.map((x) => `"${x}"`).join(', ')} could not be read as a real date and ${res.badCuts.length > 1 ? 'were' : 'was'} not used.`);
         if (run.ok) notes.push(`${col}: applied mapping version ${run.version}.`);
         else notes.push(`${col}: ${STATE[run.state] || run.state}.${run.validation.errors.length ? ` ${run.validation.errors.length} blocking ${run.validation.errors.length === 1 ? 'error' : 'errors'}.` : ''}`);
         const noCode = run.validation.errors.find((e) => e.id === 'nocode') ? 1 : 0; const dupE = run.validation.errors.find((e) => e.id === 'dupcode');
@@ -838,29 +951,54 @@
     run(I, P) {
       const t = RT.copy(I.main), now = Date.now(), iid = RT.ci(t, P.id); const issues = t.rows.map(() => []);
       const dcols = t.cols.map((c, j) => j).filter((j) => RT.isDateCol(t, j) || /date|dob|birth/i.test(t.cols[j]));
+      const W = (w) => new RegExp(`(^|[^a-z])(${w})`, 'i'); // L3: whole word starts ("admission", not "readmission")
+      const planned = /next|planned|due|scheduled|appointment|expected|future/i; let plannedHits = 0;
+      const notRun = []; const unreadable = []; const laterDeaths = [];
       if (P.auto) {
-        for (const j of dcols) t.rows.forEach((r, i) => { const d = RT.date(r[j]); if (d == null) return; if (d > now + RT.DAY) issues[i].push(`${t.cols[j]} is in the future`); if (d < Date.UTC(1900, 0, 1)) issues[i].push(`${t.cols[j]} is before 1900`); });
-        t.cols.forEach((c, j) => { if (/^age\b|age.?(at|years)/i.test(c)) t.rows.forEach((r, i) => { const v = RT.num(r[j]); if (v != null && (v < 0 || v > 110)) issues[i].push(`${c} = ${v}`); }); if (/weight|height|bmi/i.test(c)) t.rows.forEach((r, i) => { const v = RT.num(r[j]); if (v != null && v <= 0) issues[i].push(`${c} = ${v}`); }); });
-        const pairs = [[/admi/i, /disch/i], [/start|begin/i, /stop|end/i], [/onset/i, /arrival|admi/i], [/birth|dob/i, /death|died/i], [/index|baseline/i, /death|died/i]];
-        for (const [x, y] of pairs) { const a = dcols.find((j) => x.test(t.cols[j])), b = dcols.find((j) => y.test(t.cols[j]) && j !== a); if (a != null && b != null) t.rows.forEach((r, i) => { const da = RT.date(r[a]), db = RT.date(r[b]); if (da != null && db != null && db < RT.dayOf(da)) issues[i].push(`${t.cols[b]} before ${t.cols[a]}`); }); }
+        for (const j of dcols) t.rows.forEach((r, i) => { const d = RT.date(r[j]); if (d == null) return; if (d > now + RT.DAY) { issues[i].push(`${t.cols[j]} is in the future`); if (planned.test(t.cols[j])) plannedHits++; } if (d < Date.UTC(1900, 0, 1)) issues[i].push(`${t.cols[j]} is before 1900`); });
+        t.cols.forEach((c, j) => {
+          if (/^age\b|age.?(at|years)/i.test(c) && !/month|week|day/i.test(c)) t.rows.forEach((r, i) => { const v = RT.num(r[j]); if (v != null && (v < 0 || v > 110)) issues[i].push(`${c} = ${v}`); }); // L6: ages in months, weeks or days are not checked against 110 years
+          if (/weight|height|bmi/i.test(c) && !/change|diff|delta|loss|gain|z.?score|percentile/i.test(c)) t.rows.forEach((r, i) => { const v = RT.num(r[j]); if (v != null && v <= 0) issues[i].push(`${c} = ${v}`); }); // L6: a change can be negative
+        });
+        const pairs = [['admi', 'disch'], ['start|begin', 'stop|end'], ['onset', 'arrival|admi'], ['birth|dob', 'death|died'], ['index|baseline', 'death|died'], ['index|baseline', 'last.?(follow|contact|seen|visit)']];
+        const done = new Set();
+        for (const [x, y] of pairs) for (const a of dcols.filter((j) => W(x).test(t.cols[j]))) for (const b of dcols.filter((j) => j !== a && W(y).test(t.cols[j]) && !W(x).test(t.cols[j]))) { // L3: every matching pair
+          const key = a + '|' + b; if (done.has(key)) continue; done.add(key);
+          t.rows.forEach((r, i) => { const da = RT.date(r[a]), db = RT.date(r[b]); if (da == null || db == null) return; const timed = RT.hasTime(r[a]) && RT.hasTime(r[b]); if (timed ? db < da : RT.dayOf(db) < RT.dayOf(da)) issues[i].push(`${t.cols[b]} before ${t.cols[a]}`); }); // L8: times compared when both have them
+        }
+        // R1: death after last follow-up can be real (a registry death), so it is counted in a note, not listed as an issue
+        for (const a of dcols.filter((j) => W('last.?(follow|contact|seen|visit)').test(t.cols[j]))) for (const b of dcols.filter((j) => W('death|died').test(t.cols[j]))) {
+          const n = t.rows.filter((r) => { const da = RT.date(r[a]), db = RT.date(r[b]); return da != null && db != null && RT.dayOf(db) > RT.dayOf(da); }).length;
+          if (n) laterDeaths.push(`${n} row${n > 1 ? 's have' : ' has'} ${t.cols[b]} after ${t.cols[a]}. This can be correct (a death found later), so these are not listed as issues; check that follow-up was updated.`);
+        }
       }
-      for (const R of P.rules || []) {
-        const a = RT.ci(t, R.a), b = RT.ci(t, R.b); if (a < 0) continue;
+      (P.rules || []).forEach((R, k) => {
+        const a = RT.ci(t, R.a), b = RT.ci(t, R.b);
+        if (a < 0) { notRun.push(`Rule ${k + 1}: column "${R.a || '(none)'}" is not in the table`); return; } // L1
+        if (R.b && b < 0) { notRun.push(`Rule ${k + 1}: column "${R.b}" to compare with is not in the table`); return; } // L2
+        let cant = 0;
         t.rows.forEach((r, i) => {
           const x = r[a], y = b >= 0 ? r[b] : R.v; let bad = false;
           if (R.op === 'blank') bad = RT.blank(x); else if (R.op === 'notblank') bad = !RT.blank(x);
-          else if (R.op === 'before' || R.op === 'after') { const dx = RT.date(x), dy = RT.date(y); if (dx != null && dy != null) bad = R.op === 'before' ? RT.dayOf(dx) < RT.dayOf(dy) : RT.dayOf(dx) > RT.dayOf(dy); }
-          else if (R.op === '<' || R.op === '>') { const nx = RT.num(x), ny = RT.num(y); if (nx != null && ny != null) bad = R.op === '<' ? nx < ny : nx > ny; }
-          else if (R.op === '=') bad = RT.lc(x) === RT.lc(y); else if (R.op === '!=') bad = RT.lc(x) !== RT.lc(y);
+          else if (R.op === 'before' || R.op === 'after') { const dx = RT.date(x), dy = RT.date(y); if (dx != null && dy != null) bad = R.op === 'before' ? RT.dayOf(dx) < RT.dayOf(dy) : RT.dayOf(dx) > RT.dayOf(dy); else if (!RT.blank(x) && !RT.blank(y)) cant++; }
+          else if (R.op === '<' || R.op === '>') { const nx = RT.num(x), ny = RT.num(y); if (nx != null && ny != null) bad = R.op === '<' ? nx < ny : nx > ny; else if (!RT.blank(x) && !RT.blank(y)) cant++; }
+          else if (R.op === '=' || R.op === '!=') { const nx = RT.num(x), ny = RT.num(y); const same = nx != null && ny != null ? nx === ny : RT.lc(x).trim() === RT.lc(y).trim(); bad = R.op === '=' ? same : !same; } // L7: 1.0 equals 1
           if (bad) issues[i].push(`${R.a} ${R.op === 'blank' ? 'is blank' : R.op === 'notblank' ? 'is not blank' : R.op + ' ' + (b >= 0 ? R.b : R.v)}`);
         });
-      }
+        if (cant) unreadable.push(`Rule ${k + 1} (${R.a} ${R.op} ${b >= 0 ? R.b : R.v}): ${cant} row${cant > 1 ? 's' : ''} could not be read and ${cant > 1 ? 'were' : 'was'} not checked`); // L5
+      });
       const list = []; issues.forEach((l, i) => l.forEach((x) => list.push([i + 2, iid >= 0 ? RT.str(t.rows[i][iid]) : '', x])));
       const nBad = issues.filter((l) => l.length).length; let out = t;
       if (P.action === 'drop') out = { cols: t.cols, rows: t.rows.filter((_, i) => !issues[i].length) }; else RT.addCol(t, 'Issues', issues.map((l) => l.join('; ')));
       const byRule = RT.groupBy(list, (x) => x[2].replace(/= -?[\d.]+/, '= …'));
+      const nts = [];
+      if (notRun.length) nts.push(`${notRun.length} rule${notRun.length > 1 ? 's were' : ' was'} not run: ${notRun.join('; ')}. Choose the column again.`);
+      if (unreadable.length) nts.push(unreadable.join('. ') + '.');
+      nts.push(...laterDeaths);
+      if (plannedHits) nts.push(`${plannedHits} future date${plannedHits > 1 ? 's are' : ' is'} in columns whose name suggests a planned date (next, due, scheduled...). They are listed as issues (open choice, not yet decided).`);
+      nts.push('"Row in table" counts the header as row 1 and assumes no earlier step removed rows.');
       return { table: out, extras: [{ name: 'Issues found', table: RT.table(['Row in table', 'ID', 'Issue'], list) }],
-        report: [RT.tiles([[t.rows.length, 'rows checked'], [nBad, 'rows with an issue'], [list.length, 'issues']]), list.length ? RT.bars('Issues by kind', [...byRule].map(([k, v]) => [k, v.length]).sort((a, b) => b[1] - a[1]).slice(0, 12)) : RT.note('No issues found.')] };
+        report: [RT.tiles([[t.rows.length, 'rows checked'], [nBad, 'rows with an issue'], [list.length, 'issues'], [notRun.length, 'rules not run']]), list.length ? RT.bars('Issues by kind', [...byRule].map(([k, v]) => [k, v.length]).sort((a, b) => b[1] - a[1]).slice(0, 12)) : RT.note(notRun.length ? 'No issues found by the checks that ran. Some rules were not run (see below).' : 'No issues found.'), ...nts.map((x) => RT.note(x))] };
     },
   });
   // Jaro-Winkler similarity
@@ -881,72 +1019,128 @@
       { key: 'dob', label: 'Date of birth', type: 'col', guess: /dob|birth/i, need: true }, { key: 'sex', label: 'Sex (optional)', type: 'col', guess: /^sex|gender/i }, { key: 'min', label: 'Name similarity needed (0–1)', type: 'num', def: 0.9 }],
     run(I, P) {
       const t = I.main, im = RT.ci(t, P.mrn), iff = RT.ci(t, P.first), il = RT.ci(t, P.last), idb = RT.ci(t, P.dob), isx = RT.ci(t, P.sex);
-      const clean = (s) => RT.str(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
-      const ppl = t.rows.map((r) => { const f = iff >= 0 ? clean(r[iff]) : ''; let l = clean(r[il]); let ff = f; if (!f && l.includes(' ')) { const p = l.split(' '); ff = p[0]; l = p.slice(1).join(' '); } const d = RT.date(r[idb]); const dd = d == null ? null : new Date(d); return { m: RT.mrn(r[im]), f: ff, l, d, y: dd ? dd.getUTCFullYear() : null, mo: dd ? dd.getUTCMonth() + 1 : null, da: dd ? dd.getUTCDate() : null, sx: isx >= 0 ? RT.lc(r[isx]).slice(0, 1) : '', raw: r }; }).filter((p) => p.m);
-      const blocks = new Map(); const add = (k, i) => { if (!k) return; (blocks.get(k) || blocks.set(k, []).get(k)).push(i); };
+      const min = RT.blank(P.min) ? 0.9 : +P.min; // D8: 0 is a real setting
+      if (!isFinite(min) || min < 0 || min > 1) throw new Error(`Name similarity needed must be between 0 and 1 (it is ${P.min})`);
+      const clean = (s) => RT.str(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim(); // D4: letters of any script kept; R2: numbers in names kept
+      let blankMrn = 0, noName = 0;
+      const ppl = []; t.rows.forEach((r) => { const m = RT.mrn(r[im]); if (!m) { blankMrn++; return; } const f = iff >= 0 ? clean(r[iff]) : ''; let l = clean(r[il]); let ff = f; if (!f && l.includes(' ')) { const p = l.split(' '); ff = p[0]; l = p.slice(1).join(' '); } if (!ff && !l) noName++; const d = RT.date(r[idb]); const dd = d == null ? null : new Date(d); ppl.push({ m, f: ff, l, d, y: dd ? dd.getUTCFullYear() : null, mo: dd ? dd.getUTCMonth() + 1 : null, da: dd ? dd.getUTCDate() : null, sx: isx >= 0 ? RT.lc(r[isx]).slice(0, 1) : '', raw: r }); }); // D7
+      const BIG = 400; const blocks = new Map(); const add = (k, i) => { if (!k) return; (blocks.get(k) || blocks.set(k, []).get(k)).push(i); };
       ppl.forEach((p, i) => { if (p.d != null) add('d' + p.d, i); add('s' + soundex(p.l) + p.y, i); add('f' + soundex(p.f) + soundex(p.l), i); });
-      const seen = new Set(), out = [], min = +P.min || 0.9;
+      // D3: a big block is split again by the sound of either name (so swapped first and last names still meet), never skipped silently
+      const bigDates = []; let skipped = 0;
+      for (const [k, list] of [...blocks]) if (list.length > BIG) {
+        blocks.delete(k); if (k[0] === 'd') bigDates.push([RT.iso(ppl[list[0]].d), list.length]);
+        const sub = new Map(); for (const i of list) for (const n of new Set([soundex(ppl[i].f), soundex(ppl[i].l)])) if (n) (sub.get(n) || sub.set(n, []).get(n)).push(i);
+        for (const [n, l2] of sub) { if (l2.length > BIG) { skipped += l2.length; continue; } blocks.set(k + '/' + n, l2); }
+      }
+      const digits1 = (x, y) => { const a = String(x), b = String(y); if (a.length !== b.length) return false; let n = 0; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) n++; return n === 1; }; // D6
+      const placeholder = /\b(baby|infant|newborn|unknown|unk|test|patient|doe|twin)\b/;
+      const best = new Map();
       for (const list of blocks.values()) {
-        if (list.length > 400) continue;
         for (let x = 0; x < list.length; x++) for (let y = x + 1; y < list.length; y++) {
-          const a = ppl[list[x]], b = ppl[list[y]]; if (a.m === b.m) continue; const key = [a.m, b.m].sort().join('|'); if (seen.has(key)) continue; seen.add(key);
+          const a = ppl[list[x]], b = ppl[list[y]]; if (a.m === b.m) continue; // D2: RT.mrn keeps leading zeros, so "00123" and "123" are different MRNs
+          if ((!a.f && !a.l) || (!b.f && !b.l)) continue; // D5: a blank name is never "the same name"
           const nm = Math.max((jw(a.f, b.f) + jw(a.l, b.l)) / 2, (jw(a.f, b.l) + jw(a.l, b.f)) / 2 - 0.02);
           let dob = '', ds = 0;
-          if (a.d != null && a.d === b.d) { dob = 'same'; ds = 1; } else if (a.y === b.y && a.mo === b.da && a.da === b.mo) { dob = 'day and month swapped'; ds = 0.85; } else if (a.y === b.y && a.mo === b.mo && Math.abs(a.da - b.da) <= 1) { dob = 'one day apart'; ds = 0.7; } else if (a.mo === b.mo && a.da === b.da && Math.abs(a.y - b.y) === 1) { dob = 'year off by one'; ds = 0.7; } else if (a.mo === b.mo && a.da === b.da && Math.abs(a.y - b.y) % 10 === 0 && a.y !== b.y) { dob = 'year differs in one digit'; ds = 0.6; }
+          if (a.d != null && a.d === b.d) { dob = 'same'; ds = 1; } else if (a.y === b.y && a.mo === b.da && a.da === b.mo) { dob = 'day and month swapped'; ds = 0.85; } else if (a.y === b.y && a.mo === b.mo && Math.abs(a.da - b.da) <= 1) { dob = 'one day apart'; ds = 0.7; } else if (a.mo === b.mo && a.da === b.da && Math.abs(a.y - b.y) === 1) { dob = 'year off by one'; ds = 0.7; } else if (a.y != null && b.y != null && a.mo === b.mo && a.da === b.da && digits1(a.y, b.y)) { dob = 'year differs in one digit'; ds = 0.6; }
           if (!ds || nm < min - (ds === 1 ? 0.05 : 0)) continue;
           const sx = a.sx && b.sx && a.sx !== b.sx ? 'sex differs' : '';
-          out.push([a.m, b.m, `${a.f} ${a.l}`.trim(), `${b.f} ${b.l}`.trim(), RT.iso(a.d), RT.iso(b.d), RT.round(nm, 3), dob, RT.round(nm * 0.6 + ds * 0.4 - (sx ? 0.15 : 0), 3), [nm === 1 ? 'same name' : 'similar name', sx].filter(Boolean).join('; ')]);
+          const twin = dob === 'same' && a.l && a.l === b.l && a.f !== b.f ? 'possible twins (same birth date and last name, different first name)' : ''; // R1, open question Q1: still listed, with this note
+          const ph = placeholder.test(`${a.f} ${a.l}`) || placeholder.test(`${b.f} ${b.l}`) ? 'placeholder-like name' : '';
+          const score = RT.round(nm * 0.6 + ds * 0.4 - (sx ? 0.15 : 0), 3);
+          const key = [a.m, b.m].sort().join('|'); const prev = best.get(key);
+          if (!prev || score > prev[8]) best.set(key, [a.m, b.m, `${a.f} ${a.l}`.trim(), `${b.f} ${b.l}`.trim(), RT.iso(a.d), RT.iso(b.d), RT.round(nm, 3), dob, score, [nm === 1 ? 'same name' : 'similar name', sx, twin, ph].filter(Boolean).join('; ')]); // D1: the best row pair per MRN pair
         }
       }
-      out.sort((a, b) => b[8] - a[8]);
+      const out = [...best.values()].sort((a, b) => b[8] - a[8]);
+      const nts = [RT.note('Every pair is a suggestion: confirm in the record before merging. Names and birth dates are identifiers; this runs only in your browser.')];
+      if (blankMrn) nts.push(RT.note(`${blankMrn} row${blankMrn > 1 ? 's have' : ' has'} no MRN and ${blankMrn > 1 ? 'were' : 'was'} not compared.`));
+      if (noName) nts.push(RT.note(`${noName} record${noName > 1 ? 's have' : ' has'} no name and ${noName > 1 ? 'were' : 'was'} not compared (two blank names are never treated as the same name).`));
+      if (bigDates.length) nts.push(RT.note(`Many records share these birth dates, which may be placeholders: ${bigDates.map(([d, n]) => `${d} (${n})`).join(', ')}. They were compared within groups of similar names.`));
+      if (skipped) nts.push(RT.note(`${skipped} record placements were in groups too big to compare (more than ${BIG} records with the same birth date and the same sounding name) and were not compared. Check these by hand.`));
+      const tw = out.filter((r) => /possible twins/.test(r[9])).length;
+      if (tw) nts.push(RT.note(`${tw} pair${tw > 1 ? 's look' : ' looks'} like possible twins and ${tw > 1 ? 'are' : 'is'} still listed with a note (open choice: list or leave out, not yet decided).`));
       return { table: RT.table(['MRN A', 'MRN B', 'Name A', 'Name B', 'Birth date A', 'Birth date B', 'Name similarity', 'Birth date', 'Score', 'Notes'], out),
-        report: [RT.tiles([[ppl.length, 'records'], [out.length, 'likely duplicate pairs']]), RT.note('Every pair is a suggestion: confirm in the record before merging. Names and birth dates are identifiers; this runs only in your browser.')] };
+        report: [RT.tiles([[ppl.length, 'records'], [out.length, 'likely duplicate pairs'], [blankMrn, 'rows with no MRN']]), ...nts] };
     },
   });
   // medication normalizer shared with exposure and adherence tools
   function medNormalizer(customText) {
     const idx = new Map(); const add = (k, v) => { k = k.toLowerCase().trim(); if (k && !idx.has(k)) idx.set(k, v); };
-    for (const l of RT.lines(customText)) { const m = l.match(/^(.*?)\s*=\s*([^|]*)(?:\|(.*))?$/); if (m) add(m[1], { generic: m[2].trim().toLowerCase(), cls: (m[3] || '').trim(), group: (m[3] || '').trim() }); }
-    for (const l of REF.DRUGS.split('\n')) { const [g, cls, grp, br] = l.split('|'); const v = { generic: g, cls, group: grp }; add(g, v); for (const b of (br || '').split(',')) add(b, v); }
-    const keys = [...idx.keys()].sort((a, b) => b.length - a.length);
+    for (const l of RT.lines(customText)) { const m = l.match(/^(.*?)\s*=\s*([^|]*)(?:\|([^|]*))?(?:\|(.*))?$/); if (m) add(m[1], { generic: m[2].trim().toLowerCase(), cls: (m[3] || '').trim(), group: (m[4] || m[3] || '').trim() }); } // M8: name = generic | class | group
+    for (const l of REF.DRUGS.split('\n')) { const [g, cls, grp, br] = l.split('|'); const v = { generic: g, cls, group: grp }; add(g, v); if (g.includes('/')) add(g.split('/').reverse().join('/'), v); for (const b of (br || '').split(',')) add(b, v); } // M3: a listed combination in either order
+    const keys = [...idx.keys()].sort((a, b) => b.length - a.length); const single = keys.filter((k) => !k.includes('/')), combos = keys.filter((k) => k.includes('/'));
     const cache = new Map();
     return (raw) => {
       const s = RT.lc(raw); if (!s) return {}; if (cache.has(s)) return cache.get(s);
-      let v = idx.get(s);
-      if (!v) { const s2 = ' ' + s.replace(/[^a-z0-9/ ]/g, ' ').replace(/\s+/g, ' ') + ' '; const k = keys.find((x) => s2.includes(' ' + x + ' ')); if (k) v = idx.get(k); }
-      const o = v ? { ...v, matched: true } : { generic: '', cls: '', group: '', matched: false };
+      let v = idx.get(s), parts = null;
+      if (!v) {
+        const sc = ' ' + s.replace(/\s*[-+&]\s*/g, '/').replace(/[^\p{L}0-9/ ]/gu, ' ').replace(/\s*\/\s*/g, '/').replace(/\s+/g, ' ') + ' ';
+        const ck = combos.find((x) => sc.includes(' ' + x + ' ')); if (ck) v = idx.get(ck); // M3: "carbidopa-levodopa" = levodopa/carbidopa
+        if (!v) { // M3: two different listed drugs joined by / - + or & are a combination, not the longer name alone
+          const seg = sc.split('/');
+          for (let i = 0; i + 1 < seg.length && !v; i++) {
+            const L = ' ' + seg[i].trim() + ' ', R = ' ' + seg[i + 1].trim() + ' ';
+            const k1 = single.find((x) => L.endsWith(' ' + x + ' ')), k2 = single.find((x) => R.startsWith(' ' + x + ' '));
+            if (k1 && k2) { const a = idx.get(k1), b = idx.get(k2); if (a.generic !== b.generic) { v = { generic: `${a.generic} + ${b.generic}`, cls: a.cls === b.cls ? a.cls : `${a.cls} + ${b.cls}`, group: a.group === b.group ? a.group : `${a.group} + ${b.group}`, combo: true }; parts = [a.generic, b.generic]; } }
+          }
+        }
+        if (!v) { const s2 = ' ' + s.replace(/[^a-z0-9/ ]/g, ' ').replace(/\s+/g, ' ') + ' '; const k = keys.find((x) => s2.includes(' ' + x + ' ')); if (k) v = idx.get(k); }
+      }
+      const o = v ? { ...v, matched: true, ...(parts ? { parts } : {}), ...(v.combo || v.generic.includes('/') ? { combo: true } : {}) } : { generic: '', cls: '', group: '', matched: false };
       cache.set(s, o); return o;
     };
   }
   RT.medNormalizer = medNormalizer;
-  const FREQ = [[/\b(qid|four times (a|per) day|4 ?x ?(daily|a day)|q6h)\b/, 4], [/\b(tid|three times (a|per) day|3 ?x ?(daily|a day)|q8h)\b/, 3], [/\b(bid|twice (a|per) day|twice daily|2 ?x ?(daily|a day)|q12h|every 12 hours)\b/, 2], [/\b(qd|daily|once (a|per) day|once daily|every day|qam|qpm|qhs|at bedtime|nightly|q24h|1 ?x ?(daily|a day))\b/, 1], [/\b(weekly|once a week|q ?week|qwk)\b/, 1 / 7], [/\b(monthly|once a month|q ?month|every 4 weeks|q4w)\b/, 1 / 30]];
+  // M1, M5: "three times daily", "every 8 hours", "every other day"; the more specific wordings come before "daily"
+  const FREQ = [[/\b(q ?4h|every 4 hours)\b/, 6], [/\b(qid|four times (a|per) day|four times daily|4 times (a day|daily)|4 ?x ?(daily|a day)|q ?6h|every 6 hours)\b/, 4], [/\b(tid|three times (a|per) day|three times daily|3 times (a day|daily)|3 ?x ?(daily|a day)|q ?8h|every 8 hours)\b/, 3], [/\b(bid|twice (a|per) day|twice daily|two times (a day|daily)|2 times (a day|daily)|2 ?x ?(daily|a day)|q ?12h|every 12 hours)\b/, 2], [/\b(qod|every other day|alternate days)\b/, 0.5], [/\b(qd|daily|once (a|per) day|once daily|every day|qam|qpm|qhs|at bedtime|nightly|q ?24h|every 24 hours|1 ?x ?(daily|a day))\b/, 1], [/\b(weekly|once a week|q ?week|qwk)\b/, 1 / 7], [/\b(monthly|once a month|q ?month|every 4 weeks|q4w)\b/, 1 / 30]];
   RT.parseDose = (sig) => {
     const s = RT.lc(sig); const m = s.match(/(\d+(?:\.\d+)?)\s*(mg|mcg|µg|ug|g|units?|iu|ml|meq)\b/); const tabs = s.match(/\b(take\s+)?(\d+(?:\.\d+)?|one|two|half|1\/2)\s+(tab|tablet|cap|capsule|pill)s?\b/);
+    const range = /\b\d+(?:\.\d+)?\s*(-|to|or)\s*\d+(?:\.\d+)?\s*(tab|tablet|cap|capsule|pill|puff|drop)s?\b/.test(s); // R3: "1-2 tablets" has no single count
     const n = tabs ? ({ one: 1, two: 2, half: 0.5, '1/2': 0.5 }[tabs[2]] ?? +tabs[2]) : 1;
     const f = FREQ.find(([re]) => re.test(s));
     const dose = m ? +m[1] : null, unit = m ? m[2].replace(/µg|ug/, 'mcg').replace(/^units?$|^iu$/, 'units') : '';
-    return { dose, unit, perDay: f ? f[1] : null, prn: /\bprn\b|as needed/.test(s), daily: dose != null && f ? RT.round(dose * n * f[1], 3) : null };
+    const conc = /\d\s*(mg|mcg|g|units?)\s*\/\s*(\d+(?:\.\d+)?\s*)?ml\b/.test(s);
+    return { dose, unit, perDay: f ? f[1] : null, prn: /\bprn\b|as needed/.test(s), range, conc, daily: dose != null && f && !range ? RT.round(dose * n * f[1], 3) : null };
   };
   RT.tool({
     id: 'medsnorm', group: 'clean', name: 'Medication normalizer', icon: 'pill',
     desc: 'Maps brand names to generic names (Eliquis → apixaban), adds drug class and group (DOAC, statin, antiplatelet...), and reads dose, frequency and daily dose from text like "5 mg BID".',
     inputs: [{ key: 'main', label: 'Medication list' }],
-    params: [{ key: 'col', label: 'Medication name column', type: 'col', guess: /drug|med|name|description/i, need: true }, { key: 'sig', label: 'Dose or instructions column (optional)', type: 'col', guess: /sig|dose|instruction|strength|direction/i },
-      { key: 'custom', label: 'Your own mappings: name = generic | class', type: 'textarea', def: '', help: 'Checked first. Example: ASA 81 = aspirin | Antiplatelet' }],
+    params: [{ key: 'col', label: 'Medication name column', type: 'col', guess: /drug|medic|^meds?\b|description|^(drug|med\w*).?name/i, need: true }, { key: 'sig', label: 'Dose or instructions column (optional)', type: 'col', guess: /sig|dose|instruction|strength|direction/i },
+      { key: 'custom', label: 'Your own mappings: name = generic | class | group', type: 'textarea', def: '', help: 'Checked first. Example: ASA 81 = aspirin | Antiplatelet | Antithrombotic (the group is optional; without it the class is used)' }],
     run(I, P) {
       const t = RT.copy(I.main), j = RT.ci(t, P.col), js = RT.ci(t, P.sig), norm = medNormalizer(P.custom);
-      const G = [], C = [], Gr = [], D = [], U = [], F = [], DD = [], PR = [], NT = []; const un = new Map(); const byGroup = new Map();
+      const G = [], C = [], Gr = [], D = [], U = [], F = [], DD = [], PR = [], NT = [], DN = []; const un = new Map(); const byGroup = new Map();
       // shared fix H (Tool 12 M4), flag only: text that says the drug is not taken is marked; the drug is still mapped as before
       const NOTTAKEN = /\b(allerg\w*|intoleran\w*|stopped|discontinued|d\/c'?d|held|on hold|not taking|no longer|refused|declined|never took)\b|^\s*no\s+\w/i;
+      let blanks = 0, matched = 0, nCombo = 0, nDiff = 0, nRange = 0, nLiquid = 0;
       for (const r of t.rows) {
-        const n = norm(r[j]); G.push(n.generic || ''); C.push(n.cls || ''); Gr.push(n.group || '');
+        if (RT.blank(r[j])) blanks++;
+        const n = norm(r[j]); G.push(n.generic || ''); C.push(n.cls || ''); Gr.push(n.group || ''); if (n.matched) matched++; if (n.combo) nCombo++;
         if (!n.matched && !RT.blank(r[j])) un.set(RT.str(r[j]), (un.get(RT.str(r[j])) || 0) + 1);
         if (n.group) byGroup.set(n.group, (byGroup.get(n.group) || 0) + 1);
-        const d = RT.parseDose(js >= 0 ? `${RT.str(r[j])} ${RT.str(r[js])}` : r[j]); D.push(d.dose ?? ''); U.push(d.unit); F.push(d.perDay != null ? RT.round(d.perDay, 3) : ''); DD.push(d.daily ?? ''); PR.push(d.prn ? 'Yes' : ''); NT.push(n.matched && NOTTAKEN.test(`${RT.str(r[j])} ${js >= 0 ? RT.str(r[js]) : ''}`) ? 'Check' : '');
+        // M2: the dose in the instructions comes first; the strength in the name is used only when the instructions give none
+        const name = RT.str(r[j]), sig = js >= 0 ? RT.str(r[js]) : '';
+        const dn = RT.parseDose(name), ds = RT.parseDose(sig), both = RT.parseDose(`${name} ${sig}`);
+        let d = both, note = [];
+        if (js >= 0 && ds.dose != null) { d = { ...both, dose: ds.dose, unit: ds.unit, daily: ds.dose != null && both.perDay != null && !both.range ? RT.parseDose(`${sig} ${name.replace(/(\d+(?:\.\d+)?)\s*(mg|mcg|µg|ug|g|units?|iu|ml|meq)\b/gi, '')}`).daily : null };
+          if (dn.dose != null && (dn.dose !== ds.dose || dn.unit !== ds.unit)) { note.push(`name says ${dn.dose} ${dn.unit}, instructions say ${ds.dose} ${ds.unit}; instructions used`); nDiff++; } }
+        if (both.range) { note.push('dose range (for example 1-2 tablets): no daily dose'); nRange++; }
+        if (d.unit === 'ml' || both.conc) { note.push('liquid: dose in ml or a concentration, not converted to mg'); nLiquid++; } // M6, question Q2 open
+        D.push(d.dose ?? ''); U.push(d.unit); F.push(d.perDay != null ? RT.round(d.perDay, 3) : ''); DD.push(d.daily ?? ''); PR.push(d.prn ? 'Yes' : ''); NT.push(n.matched && NOTTAKEN.test(`${name} ${sig}`) ? 'Check' : ''); DN.push(note.join('; '));
       }
-      [['Generic name', G], ['Drug class', C], ['Drug group', Gr], ['Dose', D], ['Dose unit', U], ['Times per day', F], ['Daily dose', DD], ['As needed', PR], ['Possibly not taken', NT]].forEach(([n, v]) => RT.addCol(t, n, v)); const nNT = NT.filter(Boolean).length;
+      [['Generic name', G], ['Drug class', C], ['Drug group', Gr], ['Dose', D], ['Dose unit', U], ['Times per day', F], ['Daily dose', DD], ['As needed', PR], ['Possibly not taken', NT], ['Dose note', DN]].forEach(([n, v]) => RT.addCol(t, n, v)); const nNT = NT.filter(Boolean).length;
+      const nDrugs = REF.DRUGS.split('\n').filter((l) => l.trim()).length;
+      const nts = [];
+      if (nNT) nts.push(RT.note(`${nNT} row${nNT > 1 ? 's mention' : ' mentions'} an allergy, a stop or "no" next to the drug. They are still mapped to the drug; "Possibly not taken" marks them for checking.`));
+      if (nCombo) nts.push(RT.note(`${nCombo} row${nCombo > 1 ? 's are combinations' : ' is a combination'} of two drugs, kept as one row with both generic names (open choice: one row, or a 0/1 column per drug, not yet decided).`));
+      if (nDiff) nts.push(RT.note(`${nDiff} row${nDiff > 1 ? 's give' : ' gives'} a different dose in the name and the instructions. The instructions were used; see "Dose note".`));
+      if (nRange) nts.push(RT.note(`${nRange} row${nRange > 1 ? 's give' : ' gives'} a dose range, so no daily dose was worked out.`));
+      if (nLiquid) nts.push(RT.note(`${nLiquid} row${nLiquid > 1 ? 's are' : ' is'} liquid doses (ml or a concentration). Their daily dose is in ml, not mg, so don't add them to mg doses (open choice, not yet decided).`));
+      nts.push(RT.note(`The built-in list has ${nDrugs} drugs common in neurology and vascular research, not a full formulary. Add others as your own mappings.`));
       return { table: t, extras: un.size ? [{ name: 'Not recognised', table: RT.table(['Medication text', 'Rows'], [...un].sort((a, b) => b[1] - a[1])) }] : [],
-        report: [RT.tiles([[t.rows.length - [...un.values()].reduce((a, b) => a + b, 0), 'rows recognised'], [un.size, 'names not recognised']]), RT.bars('Rows per drug group', [...byGroup].sort((a, b) => b[1] - a[1])), ...(nNT ? [RT.note(`${nNT} row${nNT > 1 ? 's mention' : ' mentions'} an allergy, a stop or "no" next to the drug. They are still mapped to the drug; "Possibly not taken" marks them for checking.`)] : []), RT.note('The built-in list has about 190 drugs common in neurology and vascular research, not a full formulary. Add others as your own mappings.')] };
+        report: [RT.tiles([[matched, 'rows recognised'], [un.size, 'names not recognised'], [blanks, 'blank rows']]), RT.bars('Rows per drug group', [...byGroup].sort((a, b) => b[1] - a[1])), ...nts] };
     },
   });
   if (typeof module !== 'undefined' && module.exports) module.exports = RT;

@@ -15,6 +15,9 @@ const dayDiff = (a, b) => Math.round((RT.date(a) - RT.date(b)) / RT.DAY);
 
 console.log('--- I1 every readable date is shifted (US style, mixed with "pending"), unreadable cells are listed ---');
 { const t = T(['MRN', 'Visit date', 'Scan'], [['101', '05/01/2024', '2024-03-02 09:15'], ['102', '06/15/2024', '2024-03-05'], ['103', 'pending', '1/5/2024 9:15'], ['101', '07/04/2024', '']]);
+  // second pass (Dec 16 2026, "stop, ask, save answer"): "Scan" holds one 1/5/2024-style date that could be read either way,
+  // so the run now asks; this test gives the user's answer (month first) and checks the shifting as before.
+  RT.dateAnswers = { Scan: 'mdy' };
   const o = run({ main: t }, { mrn: 'MRN', drop: [], scrub: [] }); const K = keyOf(o); const v = col(o, 'Visit date'), s = col(o, 'Scan');
   ok(dayDiff(v[0], '2024-05-01') === K.get('101').sh && K.get('101').sh !== 0, 'I1 05/01/2024 (month first, since 06/15 shows the order) moved by the patient\'s shift');
   ok(dayDiff(v[1], '2024-06-15') === K.get('102').sh, 'I1 06/15/2024 moved by its patient\'s shift');
@@ -24,8 +27,13 @@ console.log('--- I1 every readable date is shifted (US style, mixed with "pendin
   ok(tile(o, 'date cells not shifted') === 1 && tile(o, 'date columns shifted') === 2, 'I1 tiles count 2 shifted date columns and 1 unshifted cell');
   ok(/09:15$/.test(s[0]) && dayDiff(s[0], '2024-03-02') === K.get('101').sh, 'I1/E a date-time keeps its time and moves by the shift');
   ok(/could not be read as dates/.test(notes(o)), 'I1 a note asks to check the unshifted cells'); }
-{ const t = T(['MRN', 'When'], [['1', '03/04/2024'], ['2', '05/06/2024']]); const o = run({ main: t }, { mrn: 'MRN', drop: [], scrub: [] });
-  ok(/Day and month order could not be worked out/.test(notes(o)), 'I1 a column where day and month order cannot be told gets a note'); }
+{ const t = T(['MRN', 'When'], [['1', '03/04/2024'], ['2', '05/06/2024']]); RT.dateAnswers = {};
+  // second pass: this used to run with a note and TAL's setting; it now stops and asks, and the answer is named in the notes
+  let e = null; try { run({ main: t }, { mrn: 'MRN', drop: [], scrub: [] }); } catch (x) { e = x; }
+  ok(e && /Day\/month order needed/.test(e.message) && e.dateAsk && e.dateAsk[0].name === 'When' && e.dateAsk[0].dmy === '2024-04-03' && e.dateAsk[0].mdy === '2024-03-04', 'I1 a column where day and month order cannot be told stops the run and asks, with both readings');
+  RT.dateAnswers = { When: 'dmy' }; const o = run({ main: t }, { mrn: 'MRN', drop: [], scrub: [] }); const K = keyOf(o);
+  ok(dayDiff(col(o, 'When')[0], '2024-04-03') === K.get('1').sh && /"When" were read day first \(your answer for this column\)/.test(notes(o)), 'I1 with the answer day first, 03/04/2024 is 3 April and the note names the answer');
+  RT.dateAnswers = {}; }
 { const t = T(['MRN', 'Admit date'], [['1', 45000], ['2', '2024-02-01']]); const o = run({ main: t }, { mrn: 'MRN', drop: [], scrub: [] });
   ok(col(o, 'Admit date')[0] === 45000 && extra(o, /Dates not shifted/).rows.length === 1, 'I1 a plain number in a date column is not guessed as a date; it is listed'); }
 

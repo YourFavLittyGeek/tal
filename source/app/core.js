@@ -26,13 +26,80 @@
     return +s;
   };
   RT.dateOrder = 'auto';
+  /* Second-pass fixes (Dec 2026, Selim's choice "stop, ask, save answer"): with the "auto" setting the day/month order of
+     text dates like 03/04/2024 is decided per column, never cell by cell. A column whose values show the order (some day
+     over 12) is read that way; a column where every such date could be read either way stops the run and asks, and the
+     answer is kept in RT.dateAnswers (by column name), saved in the pipeline file and named in the run notes. An explicit
+     setting (dmy or mdy) is used for every column. RT.planDates() looks at the input tables when a tool starts. */
+  RT.dateAnswers = {};
+  const SLASH_D = /^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})\b/;
+  let DCTX = null;
+  RT.orderWord = (o) => (o === 'dmy' ? 'day first' : 'month first');
+  const isoOf = (s, o) => { const ms = E.parseDate(s, o); return ms == null ? '' : E.fmtDate(ms); };
+  RT.needDatesError = (cols) => { const e = new Error(`Day/month order needed: ${cols.map((c) => `"${c.name}" (for example ${c.example})`).join(', ')} could be read either way. Choose the order for ${cols.length > 1 ? 'each column' : 'this column'}; your answer is kept and saved with the pipeline.`); e.dateAsk = cols.map((c) => ({ name: c.name, example: c.example, dmy: isoOf(c.example, 'dmy'), mdy: isoOf(c.example, 'mdy') })); return e; };
+  RT.planDates = (tables) => {
+    const ctx = { map: new Map(), cols: new Map(), used: new Set() }; const seen = new Set();
+    for (const t of tables) {
+      if (!t || !t.cols || !t.rows || seen.has(t)) continue; seen.add(t);
+      t.cols.forEach((name, j) => {
+        let dmy = 0, mdy = 0, amb = 0, ex = ''; const strs = new Set();
+        for (const r of t.rows) {
+          const v = r[j]; if (typeof v !== 'string') continue; const c = v.charCodeAt(0); if (!(c >= 48 && c <= 57) && c !== 32) continue;
+          const s = v.trim(); const m = SLASH_D.exec(s); if (!m) continue; const a = +m[1], b = +m[2]; if (a === b) continue;
+          strs.add(s); if (a > 12 && b <= 12) dmy++; else if (b > 12 && a <= 12) mdy++; else if (a <= 12 && b <= 12) { amb++; if (!ex) ex = s; }
+        }
+        if (!strs.size) return;
+        const ans = RT.dateAnswers[name];
+        const info = { name, dmy, mdy, amb, example: ex, order: null, how: '', changed: 0 };
+        if (RT.dateOrder === 'dmy' || RT.dateOrder === 'mdy') { info.order = RT.dateOrder; info.how = 'your date setting'; }
+        else if (ans === 'dmy' || ans === 'mdy') { info.order = ans; info.how = 'your answer for this column'; }
+        else if (dmy && !mdy) { info.order = 'dmy'; info.how = 'found from the values'; }
+        else if (mdy && !dmy) { info.order = 'mdy'; info.how = 'found from the values'; }
+        else if (!amb && !dmy && !mdy) { info.order = 'mdy'; info.how = 'found from the values'; } // only impossible dates like 13/13: order makes no difference
+        if (!info.order && !ex) ex = info.example = [...strs][0];
+        if (info.order === 'dmy' && RT.dateOrder === 'auto') info.changed = amb; // the old per-cell rule read these month first
+        if (info.order) info.misfit = info.order === 'dmy' ? mdy : dmy; // M1: dates that cannot be in this order (13/... read month first) stay unreadable; the note counts them
+        const key = name + '\u0000' + ctx.cols.size; ctx.cols.set(key, info); (ctx.byTable || (ctx.byTable = new Map())).set(t, (ctx.byTable.get(t) || new Map()).set(j, info));
+        for (const s of strs) {
+          const e = ctx.map.get(s) || { order: undefined, infos: [] };
+          if (info.order) { if (e.order === undefined) e.order = info.order; else if (e.order && e.order !== info.order) e.order = false; } // false: the same text is read two ways in two columns
+          else e.need = true;
+          e.infos.push(info); ctx.map.set(s, e);
+        }
+      });
+    }
+    return ctx;
+  };
+  // the order a tool should use for one column of an input table (for tools that hand raw text to engine.js); null when
+  // the column has no text dates whose order matters. Throws the ask when the column is undecided.
+  RT.colDateOrder = (t, j) => {
+    if (RT.dateOrder === 'dmy' || RT.dateOrder === 'mdy') return RT.dateOrder;
+    if (!DCTX || !DCTX.byTable || j == null || j < 0) return null; const m = DCTX.byTable.get(t); const info = m && m.get(j); if (!info) return null;
+    if (!info.order) throw RT.needDatesError([info]); DCTX.used.add(info); return info.order;
+  };
   RT.date = (v) => {
     if (v == null || v === '') return null;
     if (typeof v === 'object' && 'd' in v) return v.d;
     if (v instanceof Date) return isNaN(v) ? null : Date.UTC(v.getFullYear(), v.getMonth(), v.getDate(), v.getHours(), v.getMinutes());
-    if (typeof v === 'number') return v > 1 && v < 110000 ? E.serialToMs(v) : null;
+    if (typeof v === 'number') return v >= 1000 && v < 110000 ? E.serialToMs(v) : null; // second pass: numbers under 1000 (before 1902) are not read as Excel days
+    if (DCTX && typeof v === 'string') {
+      const s = v.trim(), m = SLASH_D.exec(s);
+      if (m && +m[1] !== +m[2]) {
+        const e = DCTX.map.get(s);
+        if (e) {
+          if (e.need) throw RT.needDatesError(e.infos.filter((x) => !x.order));
+          if (e.order === false) throw new Error(`The date "${s}" is read day first in one column and month first in another (${e.infos.map((x) => `"${x.name}"`).join(', ')}). Set the date order on the Data page so both columns use the same rule.`);
+          e.infos.forEach((x) => DCTX.used.add(x)); return E.parseDate(s, e.order);
+        }
+        if (RT.dateOrder === 'auto' && +m[1] <= 12 && +m[2] <= 12) throw new Error(`The date "${s}" could be ${isoOf(s, 'dmy')} or ${isoOf(s, 'mdy')}. Type it as year-month-day, for example ${isoOf(s, 'dmy')}.`);
+      }
+    }
     return E.parseDate(v, RT.dateOrder);
   };
+  // Saved per-column answers handed to the lab engine, which keys its date columns "labs:", "anchor:" and "demo:".
+  RT.labDateOrders = () => { const o = {}; for (const [k, v] of Object.entries(RT.dateAnswers || {})) if (v === 'dmy' || v === 'mdy') { o[`labs:${k}`] = v; o[`anchor:${k}`] = v; o[`demo:${k}`] = v; } return o; };
+  // notes for the output: which order each date column was read in, and how many dates read differently from the old rule
+  RT.dateNotes = (ctx) => [...(ctx ? ctx.used : [])].map((x) => RT.note(`Dates like ${x.example || '03/04/2024'} in "${x.name}" were read ${RT.orderWord(x.order)} (${x.how}).${x.changed ? ` ${x.changed} date${x.changed > 1 ? 's' : ''} in this column ${x.changed > 1 ? 'are' : 'is'} read differently from before Dec 16 2026, when each date was read on its own (month first unless the first number was over 12).` : ''}${x.misfit ? ` ${x.misfit} date${x.misfit > 1 ? 's' : ''} in this column cannot be ${RT.orderWord(x.order)} and ${x.misfit > 1 ? 'were' : 'was'} left unreadable.` : ''}`));
   RT.iso = (ms, withTime) => (ms == null ? '' : E.fmtDate(ms, withTime && ms % DAY !== 0));
   RT.dayOf = (ms) => Math.floor(ms / DAY) * DAY;
   RT.days = (a, b) => Math.round((RT.dayOf(b) - RT.dayOf(a)) / DAY);
@@ -46,13 +113,16 @@
     if (/^(n|no|false|f|0|absent|negative|neg|-|none)$/.test(s)) return false;
     return null;
   };
+  // Event and yes/no columns (Dec 2026 tool fixes): 1/0 and yes/no style words only. Any other value (2, "Died", text) and blank give null,
+  // so a tool can count and list it instead of silently turning a competing-risk code 2 into an event or a blank into "no event".
+  RT.ev01 = (v) => { if (typeof v === 'number') return v === 1 ? 1 : v === 0 ? 0 : null; if (typeof v === 'string' && /^\s*[01](\.0+)?\s*$/.test(v)) return +v.trim()[0]; const t = RT.truthy(v); return t === true ? 1 : t === false ? 0 : null; };
   RT.groupBy = (list, keyf) => { const m = new Map(); for (const r of list) { const k = keyf(r); (m.get(k) || m.set(k, []).get(k)).push(r); } return m; };
   RT.lines = (s) => String(s || '').split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
   // re may be one pattern or a list tried in order (shared fix C: a specific name is preferred to a column that only contains a word)
   RT.guessCol = (cols, re, not) => { for (const r of Array.isArray(re) ? re : [re]) for (const c of cols) if (r.test(String(c)) && !(not && not.test(String(c)))) return c; return ''; };
   // shared fix E (Dec 2026): a cell counts as a date when TAL's date reader can read it (ISO, US or day-first text, month names,
   // date-times, Excel dates). Plain numbers and digit-only text are never counted, so IDs and values are not taken for dates.
-  RT.dateText = (v) => { if (v == null) return false; if (typeof v === 'object') return v instanceof Date ? !isNaN(v) : 'd' in v; if (typeof v !== 'string') return false; const s = v.trim(); if (!/\D/.test(s) || /^[-+]?\d*\.?\d+$/.test(s)) return false; return RT.date(s) != null; };
+  RT.dateText = (v) => { if (v == null) return false; if (typeof v === 'object') return v instanceof Date ? !isNaN(v) : 'd' in v; if (typeof v !== 'string') return false; const s = v.trim(); if (!/\D/.test(s) || /^[-+]?\d*\.?\d+$/.test(s)) return false; return E.parseDate(s, 'dmy') != null || E.parseDate(s, 'mdy') != null; }; // second pass: asks only whether it is a date, so it never needs the order
   RT.isDateCol = (t, j, share = 0.8) => { let n = 0, d = 0; for (const r of t.rows) { const v = r[j]; if (RT.blank(v)) continue; if (++n > 200) { n--; break; } if (RT.dateText(v)) d++; } return n > 0 && d / n >= share; };
   RT.hasTime = (v) => (v && typeof v === 'object' && 'd' in v ? !!v.t : /\d{1,2}:\d{2}/.test(RT.str(v)));
   // shared fix G: values that differ only in case, spacing or punctuation, and one-letter values that are the start of exactly one other value
@@ -157,7 +227,9 @@
     for (const i of tool.inputs) if (i.need !== false && !inputs[i.key]) throw new Error(`Choose a table for "${i.label}".`);
     const P = RT.resolve(tool, params, inputs);
     const t0 = Date.now();
-    const out = tool.run(inputs, P, ctx || {}) || {};
+    const prevD = DCTX; const dctx = DCTX = RT.planDates(Object.values(inputs)); let out;
+    try { out = tool.run(inputs, P, ctx || {}) || {}; } finally { DCTX = prevD; }
+    if (dctx.used.size) { out.report = out.report || []; out.report.push(...RT.dateNotes(dctx)); out.dateOrders = [...dctx.used].map((x) => ({ column: x.name, order: x.order, how: x.how })); }
     out.ms = Date.now() - t0; out.params = P; if (inputs.main && out.table && inputs.main.cols.every((x, j) => out.table.cols[j] === x) && out.table.cols.length > inputs.main.cols.length) out.inCols = inputs.main.cols.length; out.extras = out.extras || []; out.report = out.report || []; out.log = out.log || [];
     return out;
   };
@@ -187,7 +259,7 @@
         out.rowsIn = inputs.main ? inputs.main.rows.length : null;
         results[i] = out;
       } catch (e) {
-        results[i] = { error: e.message || String(e), extras: [], report: [], log: [] };
+        results[i] = { error: e.message || String(e), dateAsk: e.dateAsk || null, extras: [], report: [], log: [] };
         if (onStep) onStep(i, results[i]);
         break;
       }

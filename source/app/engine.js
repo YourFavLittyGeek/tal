@@ -41,15 +41,16 @@
   }
   // Looks at text dates like 03/04/2024 and says which order they must be in.
   function detectDateOrder(values) {
-    let dmy = 0, mdy = 0, amb = 0;
+    let dmy = 0, mdy = 0, amb = 0, strict = 0, example = '';
     for (const v of values) {
       if (typeof v !== 'string') continue;
       const m = v.trim().match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})\b/);
       if (!m) continue;
       const a = +m[1], b = +m[2];
-      if (a > 12 && b <= 12) dmy++; else if (b > 12 && a <= 12) mdy++; else amb++;
+      if (a > 12 && b <= 12) dmy++; else if (b > 12 && a <= 12) mdy++; else { amb++; if (a !== b && a <= 12 && b <= 12) { strict++; if (!example) example = v.trim(); } }
     }
-    return { dmy, mdy, amb, order: dmy && !mdy ? 'dmy' : mdy && !dmy ? 'mdy' : dmy && mdy ? 'mixed' : amb ? 'unknown' : 'none' };
+    // strict: dates whose two numbers differ and are both 12 or less, so the order changes the date (03/04 but not 04/04)
+    return { dmy, mdy, amb, strict, example, order: dmy && !mdy ? 'dmy' : mdy && !dmy ? 'mdy' : dmy && mdy ? 'mixed' : amb ? 'unknown' : 'none' };
   }
   const pad = (n) => String(n).padStart(2, '0');
   function fmtDate(ms, withTime) {
@@ -133,13 +134,15 @@
   function resolveUnit(rawUnit, a) {
     const raw = rawUnit == null ? '' : String(rawUnit).trim();
     const u = normUnit(raw);
-    if (!a) return { unit: u, how: raw ? 'as is' : 'none' };
-    if (!raw) return { unit: a.unit, how: a.unitless ? 'same' : 'missing' };
+    // Labs second pass, fix B: a blank unit is never assumed. For a lab TAL does not recognise, a unit TAL knows is used as written,
+    // and a unit it does not know is unrecognised.
+    if (!a) return raw ? { unit: u, how: KNOWN_UNITS.has(u) ? 'as is' : 'unknown' } : { unit: '', how: 'missing' };
+    if (!raw) return a.unitless ? { unit: a.unit, how: 'nounit' } : { unit: '', how: 'missing' };
     const ok = [a.unit, ...Object.keys(a.conv)];
     if (ok.includes(u)) return { unit: u, how: u === a.unit ? 'same' : 'convert' };
     // A real unit this lab has no conversion for (mg/L for a lab kept in mg/dL, nmol/L, ...) is not a misspelling:
     // it is left out as unrecognised, never read as a nearby unit.
-    if (KNOWN_UNITS.has(u)) return { unit: u, how: 'unknown' };
+    if (KNOWN_UNITS.has(u)) return { unit: u, how: 'notconv' };
     // a misspelling of one of this lab's units: only if exactly one unit is that close
     const key = unitKey(raw);
     if (key.length >= 3) {
@@ -234,11 +237,32 @@
   }
 
   /* ---------- helpers ---------- */
+  // Labs second pass (Dec 2026), fix A: an ID is text. Trimmed at the ends only; leading zeros, letters, letter case, inner spaces
+  // and decimals are kept; numbers are never rounded. A digits-only text ID ending in ".0" loses the ".0" (the rule Selim approved
+  // for the Sheet merger, Dec 15). A blank never matches. No arithmetic is used.
   function normMrn(v) {
     if (v == null) return '';
-    if (typeof v === 'number') return String(Math.round(v));
-    const s = String(v).trim().replace(/\.0+$/, '');
-    return /^\d+$/.test(s) ? s.replace(/^0+(?=\d)/, '') : s; // Excel often drops leading zeros
+    if (typeof v === 'number') return isFinite(v) ? String(v) : '';
+    if (typeof v === 'boolean') return String(v);
+    return String(v).trim().replace(/^(\d+)\.0+$/, '$1');
+  }
+  // What needs a look about an ID: stored as a number (zeros may already be lost), or trimmed spaces.
+  function idNoteOf(v) {
+    if (typeof v === 'number') return 'ID stored as a number in the file (leading zeros, if it had any, cannot be recovered)';
+    if (typeof v === 'string' && v !== v.trim() && v.trim()) return 'spaces at the start or end of the ID were removed';
+    return '';
+  }
+  // IDs that look alike but are kept apart: same apart from leading zeros, or same apart from letter case.
+  function idClashes(ids) {
+    const z = new Map(), c = new Map();
+    for (const id of ids) {
+      if (!id) continue;
+      if (/^\d+$/.test(id)) { const k = id.replace(/^0+(?=\d)/, ''); (z.get(k) || z.set(k, new Set()).get(k)).add(id); }
+      const k2 = id.toLowerCase(); (c.get(k2) || c.set(k2, new Set()).get(k2)).add(id);
+    }
+    const zeros = [...z.values()].filter((s) => s.size > 1).map((s) => [...s].sort());
+    const cases = [...c.values()].filter((s) => s.size > 1).map((s) => [...s].sort());
+    return { zeros, cases };
   }
   function guessHeaderRow(rows) {
     for (let i = 0; i < Math.min(rows.length, 30); i++) {
@@ -416,11 +440,78 @@
     const rules = cfg.rules || {};
     const plaus = cfg.plausibility !== false;
     const dOrder = cfg.dateOrder || 'auto';
+    // Second pass (Dec 2026, H1): with the date setting on "work it out", each date column gets ONE day/month order.
+    // It comes from the values when they settle it (a first number over 12 means day first), or from the user's saved
+    // answer (cfg.dateOrders, keyed "labs:<column>", "anchor:<column>" or "demo:<column>"). A column that could be
+    // read either way, with no answer, stops the run with a question (error.dateAsk) instead of guessing cell by cell.
+    const dAns = cfg.dateOrders || {};
+    const dNotes = [], dAsk = [], dUsed = {};
+    const isoAs = (v, o) => { const ms = parseDate(v, o); return ms == null ? '' : fmtDate(ms); };
+    const planCol = (key, name, values) => {
+      if (dOrder !== 'auto') return dOrder;
+      const ev = detectDateOrder(values);
+      const ans = dAns[key] === 'dmy' || dAns[key] === 'mdy' ? dAns[key] : null;
+      const word = (o) => (o === 'dmy' ? 'day first' : 'month first');
+      let o = null, how = '';
+      if (ans && (ev.dmy || ev.mdy || ev.strict)) { o = ans; how = 'your answer for this column'; }
+      else if (ev.dmy && !ev.mdy) { o = 'dmy'; how = 'found from the values'; }
+      else if (ev.mdy && !ev.dmy) { o = 'mdy'; how = 'found from the values'; }
+      else if (!ev.dmy && !ev.mdy && !ev.strict) return 'mdy'; // no text date where the order changes anything
+      if (!o) {
+        const ex = ev.example || values.find((v) => typeof v === 'string' && /^\s*\d{1,2}[-\/.]\d{1,2}[-\/.]\d{2,4}/.test(v)) || '';
+        const exs = String(ex).trim();
+        dAsk.push({ key, name, example: exs, dmy: isoAs(exs, 'dmy'), mdy: isoAs(exs, 'mdy'), mixed: !!(ev.dmy && ev.mdy) });
+        return null;
+      }
+      dUsed[key] = o;
+      if (ev.strict || ev.dmy || ev.mdy) dNotes.push(`Text dates in "${name}"${ev.example ? ` (like ${ev.example})` : ''} were read ${word(o)} (${how}).${ev.dmy && ev.mdy ? ` ${o === 'dmy' ? ev.mdy : ev.dmy} dates in this column do not fit that order and were left unreadable.` : ''}`);
+      return o;
+    };
+    const colVals = (rs, hdr, j) => { const out = []; if (j == null || j < 0) return out; for (let i = hdr + 1; i < rs.length; i++) { const v = (rs[i] || [])[j]; if (typeof v === 'string') out.push(v); } return out; };
+    const hName = (rs, hdr, j, def) => { const x = (rs[hdr] || [])[j]; return x == null || String(x).trim() === '' ? def : String(x).trim(); };
+    const oLab = cfg.labMap && cfg.labMap.date >= 0 ? planCol(`labs:${hName(rows, h, cfg.labMap.date, 'Result date')}`, hName(rows, h, cfg.labMap.date, 'Result date'), colVals(rows, h, cfg.labMap.date)) : dOrder;
+    let oDemo = dOrder;
+    if (cfg.egfr && cfg.demo && cfg.demo.map && cfg.demo.map.dob >= 0) { const D = cfg.demo; const nm = hName(D.rows, D.header, D.map.dob, 'Date of birth'); oDemo = planCol(`demo:${nm}`, nm, colVals(D.rows, D.header, D.map.dob)); }
+    const oAnchor = new Map();
+    if ((cfg.anchorMode || 'none') === 'sheet' && cfg.anchorMap && cfg.anchorRows) {
+      for (const dc of cfg.anchorMap.dates || [{ col: cfg.anchorMap.date }]) {
+        if (dc.col == null || dc.col < 0 || oAnchor.has(dc.col)) continue;
+        const nm = hName(cfg.anchorRows, cfg.anchorHeader, dc.col, dc.name || 'Anchor date');
+        oAnchor.set(dc.col, planCol(`anchor:${nm}`, nm, colVals(cfg.anchorRows, cfg.anchorHeader, dc.col)));
+      }
+    }
+    if (dAsk.length) {
+      const e = new Error(`Day/month order needed: ${dAsk.map((a) => `"${a.name}" (for example ${a.example})`).join(', ')} could be read either way. Choose day first or month first for ${dAsk.length > 1 ? 'these columns' : 'this column'}; your answer is kept with the setup.`);
+      e.dateAsk = dAsk;
+      throw e;
+    }
     const cens = cfg.censored === 'exclude' ? 'exclude' : cfg.censored === 'half' ? 'half' : 'keep';
     const limitsOf = (a) => { const rr = rules[a.id] || {}; return { lo: rr.min ?? a.min, hi: rr.max ?? a.max }; };
     // a range typed for one lab wins over the default for its type; for a lab with no known type it is the only range
     const num0 = (x) => (x == null || x === '' || !isFinite(+x) ? null : +x);
-    const rangeOf = (lc, a) => { const d = a ? limitsOf(a) : { lo: null, hi: null }; const lo = num0(lc.min), hi = num0(lc.max); return { lo: lo ?? d.lo, hi: hi ?? d.hi, own: lo != null || hi != null }; };
+    const rangeOf = (lc, a) => {
+      const d = a ? limitsOf(a) : { lo: null, hi: null }; const lo = num0(lc.min), hi = num0(lc.max);
+      const rr = a ? rules[a.id] || {} : {};
+      const edited = a && (rr.min != null || rr.max != null);
+      const src = lo != null || hi != null ? 'limit you typed for this lab' : edited ? 'default limit you edited' : a ? a.src || 'built-in limit' : '';
+      return { lo: lo ?? d.lo, hi: hi ?? d.hi, own: lo != null || hi != null, src };
+    };
+    // unit resolutions: per lab in cfg.labs[name].unitFix ({ "<unit as typed, '' for blank>": { unit, reason } }) or a list in
+    // cfg.unitFix ([{ lab, from, unit, reason }], lab = name in the export or in the output, case ignored; from '' = blank)
+    const fixList = Array.isArray(cfg.unitFix) ? cfg.unitFix : [];
+    const fixFor = (labOrig, labName, rawU) => {
+      const lc0 = cfg.labs && cfg.labs[labOrig];
+      const own = lc0 && lc0.unitFix ? lc0.unitFix : null;
+      const k = unitKey(rawU);
+      if (own) for (const [from, f] of Object.entries(own)) if (unitKey(from) === k && f) return f;
+      const L = (x) => String(x ?? '').trim().toLowerCase();
+      for (const f of fixList) if (f && (L(f.lab) === L(labOrig) || L(f.lab) === L(labName)) && unitKey(f.from ?? '') === k) return f;
+      return null;
+    };
+    // restorations of values left out by a plausibility limit: [{ row, reason }] by source row number
+    const restoreOf = new Map();
+    for (const x of Array.isArray(cfg.restore) ? cfg.restore : []) if (x && x.row != null && String(x.row).trim() !== '') restoreOf.set(String(x.row).trim(), x);
+    const censAgg = cfg.censAgg === 'asset' ? 'asset' : 'block';
     const recs = [];
     const rangeUsed = {};
     let blank = 0;
@@ -433,9 +524,9 @@
       if (!lc.include) { droppedLabs[labOrig] = (droppedLabs[labOrig] || 0) + 1; continue; }
       const a = lc.analyte ? ANALYTE_BY_ID[lc.analyte] : null;
       const rec = {
-        row: i + 1 + (cfg.labRowOffset || 0), mrn: normMrn(get(r, 'mrn')), labOrig, lab: lc.out || (a ? a.name : labOrig) || '(no name)', analyte: a ? a.id : '',
+        row: i + 1 + (cfg.labRowOffset || 0), mrn: normMrn(get(r, 'mrn')), rawMrn: get(r, 'mrn'), idNote: idNoteOf(get(r, 'mrn')), review: [], unitStatus: '', factor: '', labOrig, lab: lc.out || (a ? a.name : labOrig) || '(no name)', analyte: a ? a.id : '',
         rawValue: get(r, 'value'), rawUnit: get(r, 'unit'), rawRange: get(r, 'range'), rawDate: get(r, 'date'), kind: '',
-        date: parseDate(get(r, 'date'), dOrder), num: null, qual: '', unit: '', refLow: null, refHigh: null, refBad: false, abn: '', flags: [], notes: [], excluded: '',
+        date: parseDate(get(r, 'date'), oLab), num: null, qual: '', unit: '', refLow: null, refHigh: null, refBad: false, abn: '', flags: [], notes: [], excluded: '',
       };
       const ex = (why) => { if (!rec.excluded) rec.excluded = why; };
       if (!rec.mrn) { rec.flags.push('missing MRN'); ex('missing MRN'); }
@@ -451,21 +542,39 @@
           if (cens === 'exclude') ex('censored value');
         }
       }
-      // units: the same unit, a known other unit to convert, or a misspelling of one of this lab's units
-      const ru = resolveUnit(rec.rawUnit, a);
+      // units (Labs second pass, fix B): every row gets a unit status. Missing, unrecognised and not-convertible units are excluded
+      // from quantitative analysis unless the investigator resolved that unit for that lab, with a reason.
+      const rawU = rec.rawUnit == null ? '' : String(rec.rawUnit).trim();
+      let ru = resolveUnit(rec.rawUnit, a);
+      const fix = fixFor(labOrig, rec.lab, rawU);
+      if (fix && ['missing', 'unknown', 'notconv'].includes(ru.how)) {
+        if (!fix.reason) rec.flags.push(`unit resolution for ${rawU ? '"' + rawU + '"' : 'a blank unit'} not used: no reason given`);
+        else {
+          const fu = fix.unit == null ? '' : String(fix.unit).trim();
+          const fn = fu && a ? normUnit(fu) : fu;
+          if (a && ![a.unit, ...Object.keys(a.conv)].includes(fn)) rec.flags.push(`unit resolution "${fu}" not used: ${a.name} has no conversion from it`);
+          else { ru = { unit: fn, how: 'resolved', from: ru.how }; rec.resolved = { from: rawU, unit: fn, reason: fix.reason }; rec.review.push(`unit ${rawU ? '"' + rawU + '"' : '(blank)'} resolved by you as ${fn || 'no unit'}: ${fix.reason}`); }
+        }
+      }
       const origU = ru.unit;
       let u = ru.unit;
       let factor = null;
-      if (a) {
-        if (ru.how === 'missing') rec.flags.push(`unit missing, assumed ${a.unit}`);
-        if (ru.how.startsWith('spelling')) { rec.notes.push(`unit "${String(rec.rawUnit).trim()}" read as ${ru.unit}`); rec.flags.push(`unit "${String(rec.rawUnit).trim()}" read as ${ru.unit} (spelling guess, check it)`); }
-        if (ru.how === 'unknown') { rec.flags.push(`unrecognised unit "${String(rec.rawUnit).trim()}"`); ex('unit not convertible'); }
-        else if (u !== a.unit) {
-          factor = a.conv[u];
-          if (rec.num != null) rec.num = tidy(applyConv(factor, rec.num));
-          rec.notes.push(`converted ${u} → ${a.unit}`);
-          u = a.unit;
-        }
+      const shownU = rawU ? `"${rawU}"` : '';
+      if (ru.how === 'missing') { rec.unitStatus = 'missing unit'; rec.flags.push(`unit missing${a ? `, not assumed (${a.name} is usually in ${a.unit})` : ''}`); ex('missing unit'); }
+      else if (ru.how === 'unknown') { rec.unitStatus = 'unrecognised unit'; rec.flags.push(`unrecognised unit ${shownU}`); ex('unrecognised unit'); }
+      else if (ru.how === 'notconv') { rec.unitStatus = 'recognised, not convertible'; rec.flags.push(`unit ${shownU} not convertible for ${a.name} (a known unit with no conversion to ${a.unit})`); ex('unit not convertible'); }
+      else if (ru.how === 'nounit') rec.unitStatus = 'no unit needed';
+      else if (ru.how === 'as is') rec.unitStatus = 'as written';
+      else if (ru.how === 'resolved') rec.unitStatus = 'resolved by you';
+      else if (ru.how.startsWith('spelling')) { rec.unitStatus = 'spelling guess'; rec.notes.push(`unit ${shownU} read as ${ru.unit}`); rec.flags.push(`unit ${shownU} read as ${ru.unit} (spelling guess, check it)`); rec.review.push('unit read from a spelling guess'); }
+      else rec.unitStatus = ru.how === 'convert' ? 'converted' : 'same unit';
+      if (a && ['same', 'convert', 'spelling', 'spelling+convert', 'resolved'].includes(ru.how) && u && u !== a.unit) {
+        factor = a.conv[u];
+        if (rec.num != null) rec.num = tidy(applyConv(factor, rec.num));
+        rec.notes.push(`converted ${u} → ${a.unit}`);
+        rec.factor = typeof factor === 'function' ? `${u} → ${a.unit} by formula` : `×${tidy(factor)} (${u} → ${a.unit})`;
+        if (rec.unitStatus === 'same unit') rec.unitStatus = 'converted';
+        u = a.unit;
       }
       rec.unit = u;
       // values below a detection limit can be set to half the limit
@@ -488,8 +597,22 @@
           const inR = (x) => (lo == null || x >= lo) && (hi == null || x <= hi);
           if (!hint) { if (inR(rec.num / 1000)) hint = ', looks 1000 times too high'; else if (inR(rec.num * 1000)) hint = ', looks 1000 times too low'; }
           const rtxt = lo != null && hi != null ? `${lo}–${hi}` : lo != null ? `${lo} or more` : `up to ${hi}`;
-          rec.flags.push(`outside range (${rec.num}${rec.unit || u ? ' ' + (a ? a.unit : u) : ''}; kept ${rtxt}${R0.own ? ', your range' : ''}${hint})`);
-          ex('outside range');
+          // Labs second pass, fix C: a plausibility limit catches impossible values (typing or unit errors). It is not a reference
+          // interval and not a diagnostic cut-off. The row stays in every table, with the rule and its source, and can be restored.
+          const ut = rec.unit || u ? ' ' + (a ? a.unit : u) : '';
+          rec.plaus = { lo, hi, rule: `${rtxt}${ut}`, src: R0.src };
+          let rs = restoreOf.get(String(rec.row));
+          // a restoration saved with the lab name and value applies only to that same row (protects against a different file)
+          if (rs && ((rs.lab != null && rs.lab !== '' && String(rs.lab) !== labOrig) || (rs.value != null && rs.value !== '' && String(rs.value).trim() !== String(rec.rawValue ?? '').trim()))) { rec.flags.push('a saved restoration for this row number did not match its lab or value, so it was not used'); rs = null; }
+          if (rs && String(rs.reason || '').trim()) {
+            rec.restored = { reason: String(rs.reason).trim() };
+            rec.flags.push(`outside plausibility limit (${rec.num}${ut}; limit ${rtxt}; source: ${R0.src}${hint}); restored by you: ${rec.restored.reason}`);
+            rec.review.push(`restored by you after a plausibility limit: ${rec.restored.reason}`);
+          } else {
+            if (rs) rec.flags.push('restore not used: no reason given');
+            rec.flags.push(`outside plausibility limit (${rec.num}${ut}; limit ${rtxt}; source: ${R0.src}${hint})`);
+            ex('outside plausibility limit');
+          }
         }
       }
       // reference range: also a check that the unit is right
@@ -523,7 +646,38 @@
     }
     L(`Read ${rows.length - h - 1} data rows from the lab sheet; ${blank} empty rows skipped.`);
     if (dOrder !== 'auto') L(`Text dates like 03/04/2024 read as ${dOrder === 'dmy' ? 'day/month (3 April)' : 'month/day (March 4)'}.`);
+    for (const n of dNotes) L(n);
     for (const [k, n] of Object.entries(droppedLabs)) L(`Left out ${n} rows of "${k}" (not selected).`);
+
+    // patient IDs (Labs second pass, fix A): kept as text exactly as written; no zero stripping, no rounding, no case change
+    const looseId = (id) => (/^\d+$/.test(id) ? id.replace(/^0+(?=\d)/, '') : String(id).toLowerCase());
+    const labIdSet = new Set(recs.map((r) => r.mrn).filter(Boolean));
+    const clash = idClashes([...labIdSet]);
+    const idAttn = [];
+    const clashOf = new Map();
+    for (const g of clash.zeros) { idAttn.push({ ids: g, why: 'same apart from leading zeros; kept as different patients' }); for (const id of g) clashOf.set(id, 'another patient ID differs only by leading zeros (' + g.join(', ') + '); kept apart'); }
+    for (const g of clash.cases) { idAttn.push({ ids: g, why: 'same apart from upper and lower case; kept as different patients' }); for (const id of g) clashOf.set(id, 'another patient ID differs only by letter case (' + g.join(', ') + '); kept apart'); }
+    const numIds = [...new Set(recs.filter((r) => typeof r.rawMrn === 'number' && r.mrn).map((r) => r.mrn))].sort();
+    if (numIds.length) idAttn.push({ ids: numIds.slice(0, 50), count: numIds.length, why: 'stored as numbers in the file, so any leading zeros were lost before TAL read them' });
+    const spIds = [...new Set(recs.filter((r) => /spaces/.test(r.idNote || '')).map((r) => r.mrn))];
+    L('Patient IDs were kept as text exactly as written: spaces at the ends removed, a trailing ".0" on an all-digit ID dropped, leading zeros and letter case kept, never rounded.');
+    if (numIds.length) L(`${numIds.length} patient IDs were stored as numbers in the lab file; any leading zeros they had were lost in the export. Check the export if your IDs have leading zeros.`);
+    if (spIds.length) L(`${spIds.length} patient IDs had spaces at the start or end; the spaces were removed.`);
+    if (clash.zeros.length) L(`${clash.zeros.length} groups of patient IDs differ only by leading zeros (for example ${clash.zeros[0].join(' and ')}); they were kept as different patients and marked for review.`);
+    if (clash.cases.length) L(`${clash.cases.length} groups of patient IDs differ only by letter case (for example ${clash.cases[0].join(' and ')}); they were kept as different patients and marked for review.`);
+    // IDs in another sheet that would match a lab ID only after removing zeros or changing case are reported, never matched
+    const crossCheck = (ids, sheet) => {
+      const byLoose = new Map();
+      for (const id of labIdSet) { const k = looseId(id); (byLoose.get(k) || byLoose.set(k, []).get(k)).push(id); }
+      const near = [];
+      for (const id of new Set(ids)) if (id && !labIdSet.has(id) && byLoose.has(looseId(id))) near.push([id, ...byLoose.get(looseId(id))]);
+      const nearLab = new Set(near.flatMap((g) => g.slice(1)));
+      for (const r of recs) if (nearLab.has(r.mrn)) { r.idAttn = true; if (!r.flags.some((f) => /only after removing leading zeros/.test(f))) r.flags.push(`an ID in the ${sheet} matches this ID only after removing leading zeros or changing case; not matched`); }
+      if (near.length) {
+        idAttn.push({ ids: near.slice(0, 50).map((g) => g.join(' ~ ')), count: near.length, why: `ID in the ${sheet} matches a lab ID only after removing leading zeros or changing case; not matched` });
+        L(`${near.length} IDs in the ${sheet} match a lab-file ID only after removing leading zeros or changing case (for example ${near[0].join(' and ')}); they were not matched. Check how each file stores IDs.`);
+      }
+    };
 
     // units for labs with no known analyte: keep the most common unit
     const groupBy = (list, keyf) => { const m = new Map(); for (const r of list) { const k = keyf(r); (m.get(k) || m.set(k, []).get(k)).push(r); } return m; };
@@ -546,7 +700,7 @@
     const mode0 = cfg.anchorMode || 'none';
     const conflict = cfg.conflict === 'blank' ? 'blank' : 'first';
     const near2 = (x, y) => x.qual === y.qual && Math.abs(x.num - y.num) <= 1e-9 * Math.max(1, Math.abs(x.num), Math.abs(y.num));
-    let nCopy = 0, nSameTime = 0, nDay = 0;
+    let nCopy = 0, nSameTime = 0, nDay = 0, nDayBlock = 0;
     for (const list of groupBy(recs.filter((r) => !r.excluded && r.date != null), (r) => [r.mrn, r.lab, r.date].join('|')).values()) {
       if (list.length < 2) continue;
       const kept = [];
@@ -578,10 +732,17 @@
           if (dayKeep === 'last') keep = list[list.length - 1];
           else if (dayKeep === 'max') keep = list.reduce((m, x) => (x.num > m.num ? x : m));
           else if (dayKeep === 'min') keep = list.reduce((m, x) => (x.num < m.num ? x : m));
-          if (dayKeep === 'mean') { const v = list.reduce((t, x) => t + x.num, 0) / list.length; keep.dayMean = tidy(v); keep.notes.push(`mean of ${list.length} results that day (${list.map((x) => x.num).join(', ')})`); keep.num = tidy(v); }
+          if (dayKeep === 'mean' && censAgg === 'block' && list.some((x) => x.qual)) {
+            // Labs second pass, fix D: a mean with a "<" or ">" value is not computed unless a substitution method was chosen
+            for (const r of list) { r.flags.push(`daily mean not computed: ${list.filter((x) => x.qual).length} censored value(s) that day; all ${list.length} results kept`); r.review.push('daily mean not computed because of censored values'); }
+            nDayBlock++;
+            continue;
+          }
+          if (dayKeep === 'mean') { const v = list.reduce((t, x) => t + x.num, 0) / list.length; keep.dayMean = tidy(v); keep.notes.push(`mean of ${list.length} results that day (${list.map((x) => x.num).join(', ')})${list.some((x) => x.qual) ? '; censored values counted at the reported limit' + (cens === 'half' ? ' ("<" values at half the limit)' : '') : ''}`); keep.num = tidy(v); if (list.some((x) => x.qual)) { keep.qual = 'mean includes < or >'; keep.review.push('daily mean used censored values at their limit'); } }
           for (const r of list) if (r !== keep) { r.excluded = 'other result same day'; r.flags.push(`another result the same day was kept (row ${keep.row})`); nDay++; }
         }
         L(`One result per patient, lab and day: kept the ${{ first: 'first', last: 'last', max: 'highest', min: 'lowest', mean: 'mean' }[dayKeep]} and left out ${nDay} other results${dayKeep === 'mean' ? ' (the kept row carries the mean)' : ''}.`);
+        if (nDayBlock) L(`${nDayBlock} patient-days had a "<" or ">" value, so no daily mean was computed for them; all their results were kept and marked for review.`);
       }
     }
 
@@ -594,8 +755,9 @@
         const r = D.rows[i] || [];
         const mrn = normMrn(r[DM.mrn]);
         if (!mrn) continue;
-        demo.set(mrn, { dob: DM.dob >= 0 ? parseDate(r[DM.dob], dOrder) : null, age: DM.age >= 0 && r[DM.age] != null && r[DM.age] !== '' ? +r[DM.age] : null, sex: DM.sex >= 0 ? parseSex(r[DM.sex]) : '' });
+        demo.set(mrn, { dob: DM.dob >= 0 ? parseDate(r[DM.dob], oDemo) : null, age: DM.age >= 0 && r[DM.age] != null && r[DM.age] !== '' ? +r[DM.age] : null, sex: DM.sex >= 0 ? parseSex(r[DM.sex]) : '' });
       }
+      crossCheck([...demo.keys()], 'age and sex sheet');
       let made = 0, noDemo = 0, young = 0, noSex = 0;
       const creat = recs.filter((r) => r.analyte === 'creat' && !r.excluded && r.num != null && r.unit === 'mg/dL');
       for (const c of creat) {
@@ -605,7 +767,7 @@
         if (!p.sex) { noSex++; continue; }
         if (age == null || !(age >= 18)) { young++; continue; }
         const v = egfr2021(c.num, age, p.sex);
-        recs.push({ row: `calc from row ${c.row}`, mrn: c.mrn, labOrig: EGFR_NAME, lab: EGFR_NAME, analyte: 'egfr', rawValue: null, rawUnit: '', rawRange: '', rawDate: c.rawDate, kind: 'num', date: c.date, num: round(v, 1), qual: c.qual.startsWith('<') ? '>' : c.qual.startsWith('>') ? '<' : '', unit: 'mL/min/1.73m²', refLow: null, refHigh: null, abn: '', flags: [], notes: [`CKD-EPI 2021 from creatinine ${c.num} mg/dL, age ${Math.floor(age)}, ${p.sex}`], excluded: '' });
+        recs.push({ row: `calc from row ${c.row}`, mrn: c.mrn, rawMrn: c.rawMrn, idNote: c.idNote, review: [...c.review], unitStatus: 'calculated', factor: '', calc: true, labOrig: EGFR_NAME, lab: EGFR_NAME, analyte: 'egfr', rawValue: null, rawUnit: '', rawRange: '', rawDate: c.rawDate, kind: 'num', date: c.date, num: round(v, 1), qual: c.qual.startsWith('<') ? '>' : c.qual.startsWith('>') ? '<' : '', unit: 'mL/min/1.73m²', refLow: null, refHigh: null, abn: '', flags: [], notes: [`CKD-EPI 2021 from creatinine ${c.num} mg/dL, age ${Math.floor(age)}, ${p.sex}`], excluded: '' });
         made++;
       }
       labUnit[EGFR_NAME] = 'mL/min/1.73m²';
@@ -613,6 +775,19 @@
       L(`Calculated eGFR (CKD-EPI 2021 creatinine equation, no race term) for ${made} of ${creat.length} usable creatinine results${noDemo ? `; ${noDemo} had no row in the age and sex sheet` : ''}${noSex ? `; ${noSex} had no readable sex` : ''}${young ? `; ${young} were under 18 or had no age` : ''}.`);
     }
 
+    // status per row (Labs second pass, UI): Accepted, Needs review, or Excluded from quantitative analysis, with the exact reason
+    for (const r of recs) {
+      if (clashOf.has(r.mrn) || r.idNote) r.idAttn = true;
+      if (r.excluded) { r.status = ST_EX; r.reason = r.excluded; continue; }
+      const rv = [...r.review];
+      if (r.qual && !/includes/.test(r.qual)) rv.push(`censored value (${r.qual}${r.num}): not an exact number`);
+      if (r.sameTime) rv.push('another value for this patient and lab at the same time');
+      if (r.refBad) rv.push('reference range does not fit the unit');
+      if (clashOf.has(r.mrn)) rv.push(clashOf.get(r.mrn));
+      if (clashOf.has(r.mrn) || r.idNote) r.idAttn = true;
+      r.status = rv.length ? ST_REV : ST_OK;
+      r.reason = rv.length ? rv.join('; ') : r.copyOf ? `repeat of row ${r.copyOf.row}, counted once` : '';
+    }
     const byLab = groupBy(recs, (r) => r.lab);
     const noteCounts = {};
     for (const r of recs) for (const n of r.notes) { const k = n.replace(/ from creatinine.*/, ''); noteCounts[k] = (noteCounts[k] || 0) + 1; }
@@ -623,11 +798,16 @@
     for (const r of recs) if (r.excluded) exCounts[r.excluded] = (exCounts[r.excluded] || 0) + 1;
     for (const [k, n] of Object.entries(exCounts)) L(`Left out: ${n} rows (${k}).`);
     const usedAnalytes = ANALYTES.filter((a) => recs.some((r) => r.analyte === a.id && r.lab !== EGFR_NAME));
-    const rtx = (r) => (r.lo != null && r.hi != null ? `${r.lo}–${r.hi}` : r.lo != null ? `${r.lo} or more` : `up to ${r.hi}`) + (r.unit ? ' ' + r.unit : '') + (r.own ? ' (your range)' : '');
-    const ru = Object.entries(rangeUsed);
-    if (ru.length) L(`Kept values inside these ranges${plaus ? '' : ' (default ranges turned off, so only ranges you typed)'}: ` + ru.map(([l, r]) => `${l} ${rtx(r)}`).join('; ') + '.');
-    else L(plaus ? 'No range applied: none of the selected labs has a known type or a range you typed.' : 'Default ranges were turned off.');
-    L(`Values like "<5": ${cens === 'exclude' ? 'left out' : cens === 'half' ? '"<" values set to half the limit, ">" values kept as the limit' : 'kept as the number, with the < or > in the Qualifier column'}.`);
+    const rtx = (r) => (r.lo != null && r.hi != null ? `${r.lo}–${r.hi}` : r.lo != null ? `${r.lo} or more` : `up to ${r.hi}`) + (r.unit ? ' ' + r.unit : '') + ` (source: ${r.src || 'built-in'})`;
+    const ru = Object.entries(rangeUsed).filter(([, r]) => plaus || r.own);
+    if (ru.length) L(`Plausibility limits (they catch impossible values such as typing or unit errors; they are not reference intervals and not diagnostic cut-offs)${plaus ? '' : ' (built-in limits turned off, so only limits you typed)'}: ` + ru.map(([l, r]) => `${l} ${rtx(r)}`).join('; ') + '. Values outside them were left out of the analysis but kept in every table, and you can restore any of them with a reason.');
+    else L(plaus ? 'No plausibility limit applied: none of the selected labs has a known type or a limit you typed.' : 'Built-in plausibility limits were turned off.');
+    const nRest = recs.filter((r) => r.restored).length;
+    if (nRest) L(`${nRest} values outside a plausibility limit were restored by you, each with a reason; they are marked for review.`);
+    L(`Values like "<5": ${cens === 'exclude' ? 'left out' : cens === 'half' ? '"<" values set to half the limit, ">" values kept as the limit' : 'kept as the number, with the < or > in the Qualifier column; they are not exact numbers'}.`);
+    L(censAgg === 'block' ? 'Means and medians that would include a "<" or ">" value were not computed (no substitution method chosen); those cells are blank with the reason.' : `Means and medians include "<" and ">" values by substitution at the reported limit${cens === 'half' ? ' ("<" values at half the limit)' : ''}; this method is named in the output.`);
+    const nRes = recs.filter((r) => r.resolved).length;
+    if (nRes) L(`${nRes} rows used a unit you resolved by hand (each with a reason); they are marked for review.`);
     const nRefBad = recs.filter((r) => r.refBad).length;
     if (nRefBad) L(`${nRefBad} rows have a reference range that does not fit their unit; their High/Low flag was left blank. Check the unit on those rows.`);
 
@@ -653,7 +833,7 @@
         for (const dc of dcols) {
           const raw = r[dc.col];
           if (multiType && (raw == null || String(raw).trim() === '')) continue;
-          const d = parseDate(raw, dOrder);
+          const d = parseDate(raw, oAnchor.has(dc.col) ? oAnchor.get(dc.col) : dOrder);
           if (d == null) { bad++; continue; }
           anchors.push({ mrn, date: d, type: multiType ? dc.name : '', label: AM.label >= 0 ? String(r[AM.label] ?? '').trim() : '', row: i + 1 + (cfg.anchorRowOffset || 0) });
         }
@@ -673,6 +853,7 @@
         anchors = anchors.filter((a) => { const key = a.mrn + '|' + a.date + '|' + a.type + '|' + a.label; if (k.has(key)) return false; k.add(key); return true; });
         L(`Patients with several anchor dates: each date gets its own output row (${nSeveral} patients have more than one).`);
       }
+      crossCheck(anchors.map((a) => a.mrn), 'anchor sheet');
       const labMrns = new Set(recs.map((r) => r.mrn));
       const noLabs = [...new Set(anchors.filter((a) => !labMrns.has(a.mrn)).map((a) => a.mrn))].length;
       if (noLabs) L(`${noLabs} patients in the anchor sheet have no lab rows at all.`);
@@ -684,7 +865,7 @@
 
     // de-identification
     const allMrns = [...new Set([...recs.map((r) => r.mrn), ...anchors.map((a) => a.mrn)].filter(Boolean))].sort();
-    const idOf = {}, shiftOf = {}, isNew = {};
+    const idOf = {}, shiftOf = {}, isNew = {}, viaZeros = {};
     const D = cfg.deid || {};
     const rnd = cfg.random || Math.random;
     let keyRows = null;
@@ -692,6 +873,15 @@
       const prefix = D.prefix ?? 'S';
       const old = new Map();
       for (const k of D.key || []) { const m = normMrn(k.mrn); if (m && k.id) old.set(m, { id: String(k.id).trim(), shift: k.shift == null || k.shift === '' ? null : Math.round(+k.shift) }); }
+      // Labs second pass, fix A2: keys saved by older versions stored IDs with leading zeros removed. An exact match comes first;
+      // an ID that matches exactly one older key only after removing leading zeros reuses it, and the key says so.
+      const nowSet = new Set(allMrns);
+      const looseOld = new Map();
+      for (const k of old.keys()) if (/^\d+$/.test(k) && !nowSet.has(k)) { const lk = looseId(k); (looseOld.get(lk) || looseOld.set(lk, []).get(lk)).push(k); }
+      const claim = new Map();
+      for (const m of allMrns) if (!old.has(m) && /^\d+$/.test(m)) { const c = looseOld.get(looseId(m)); if (c && c.length === 1) (claim.get(c[0]) || claim.set(c[0], []).get(c[0])).push(m); }
+      for (const [k, ms] of claim) if (ms.length === 1) { old.set(ms[0], old.get(k)); old.delete(k); viaZeros[ms[0]] = k; }
+      if (Object.keys(viaZeros).length) L(`${Object.keys(viaZeros).length} IDs matched the earlier key only after removing leading zeros (the earlier key was made by an older version that dropped them); their study IDs were reused and the key marks them.`);
       const fresh = allMrns.filter((m) => !old.has(m));
       for (let i = fresh.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [fresh[i], fresh[j]] = [fresh[j], fresh[i]]; }
       let maxN = 0, w = D.digits || 4;
@@ -706,7 +896,7 @@
         const o = old.get(m);
         shiftOf[m] = D.shift ? (o && o.shift != null && o.shift !== 0 ? o.shift : newShift()) : 0;
       }
-      keyRows = [...new Set([...allMrns, ...old.keys()])].map((m) => ({ mrn: m, id: idOf[m], shift: shiftOf[m], status: isNew[m] ? 'new in this run' : allMrns.includes(m) ? 'from earlier key' : 'from earlier key, not in this run' })).sort((a, b) => (a.id < b.id ? -1 : 1));
+      keyRows = [...new Set([...allMrns, ...old.keys()])].map((m) => ({ mrn: m, id: idOf[m], shift: shiftOf[m], status: isNew[m] ? 'new in this run' : viaZeros[m] ? `matched after leading zeros (older key: ${viaZeros[m]})` : allMrns.includes(m) ? 'from earlier key' : 'from earlier key, not in this run' })).sort((a, b) => (a.id < b.id ? -1 : 1));
       L(`De-identified: ${allMrns.length} MRNs replaced with study IDs${old.size ? ` (${allMrns.length - fresh.length} reused from the earlier key, ${fresh.length} new, numbered after the last one)` : ' in random order'}${D.shift ? `; every date moved by a random shift of up to ${D.shiftMax} days per patient (days between dates stay the same)` : ''}. Free text such as comments in result cells, and long numbers in labels, were removed. The key is a separate file.`);
     }
     const pid = (m) => (D.on ? idOf[m] || '' : m);
@@ -727,12 +917,51 @@
     const recsBy = groupBy(recs.filter((r) => !r.excluded && !r.copyOf), (r) => r.mrn + '|' + r.lab);
     const allBy = groupBy(recs.filter((r) => r.date != null || r.excluded), (r) => r.mrn + '|' + r.lab);
     const labMrnSet = new Set(recs.map((r) => r.mrn));
-    const MISS = ['MRN not in the lab file', 'No result for this lab', 'Result only outside the window', 'Value in the window was removed by cleaning', 'Two different values at the same time'];
+    const MISS = ['MRN not in the lab file', 'No result for this lab', 'Result only outside the window', 'Value in the window was removed by cleaning', 'Two different values at the same time', 'Mean or median not computed (censored values)'];
     for (const list of recsBy.values()) list.sort((x, y) => x.date - y.date);
     const stats = {};
     for (const lab of labs) stats[lab] = { anchors: 0, hit: 0, dist: [], miss: Object.fromEntries(MISS.map((k) => [k, 0])), cleanWhy: {} };
     let nConfPick = 0;
     const dayDiff = (rd, ad) => (cal ? Math.round((dayStart(rd) - dayStart(ad)) / DAY) : (rd - ad) / DAY);
+    // KDIGO laboratory staging (Labs second pass, fix E). The baseline is a creatinine BEFORE the anchor (never on or after it),
+    // within the look-back (cfg.kLook days, or the creatinine window's days before). Follow-up is the anchor day to day N.
+    // Stage 1: rise of 0.3 mg/dL or more within 48 hours ending at a follow-up value, or a follow-up value up to day 7 at 1.5 to
+    // 1.9 times the baseline; 2: 2.0 to 2.9 times; 3: 3 times or more, or 4.0 mg/dL or more with an acute rise. Urine output not used.
+    const kbase = cfg.kbase === 'lowest' ? 'lowest' : 'recent';
+    const KRULE = { recent: 'most recent before the anchor', lowest: 'lowest before the anchor' };
+    const kdigoOf = (all, W) => {
+      const look = cfg.kLook != null && cfg.kLook !== '' && isFinite(+cfg.kLook) ? Math.max(0, +cfg.kLook) : W.before;
+      const out = { aki: null, kBase: null, kBaseQual: '', kBaseDay: null, kRule: KRULE[kbase], kLow: null, kLowDay: null, kNote: '' };
+      const pre = all.filter((x) => x.d < 0 && -x.d <= look);
+      const fu = all.filter((x) => x.d >= 0 && x.d <= X.fu);
+      if (pre.length) { const lo = pre.reduce((m, x) => (x.r.num < m.r.num ? x : m)); out.kLow = lo.r.num; out.kLowDay = lo.d; }
+      if (!look) { out.kNote = 'no baseline: the look-back before the anchor is 0 days'; return out; }
+      if (!pre.length) { out.kNote = `no baseline: no creatinine in the ${look} days before the anchor`; return out; }
+      const b = kbase === 'lowest' ? pre.reduce((m, x) => (x.r.num < m.r.num ? x : m)) : pre[pre.length - 1];
+      out.kBase = b.r.num; out.kBaseQual = b.r.qual; out.kBaseDay = b.d;
+      const notes = [];
+      if (pre.length > 1) notes.push(`${pre.length} values before the anchor; used the ${KRULE[kbase]} (lowest was ${out.kLow} on day ${out.kLowDay})`);
+      if (b.r.qual) { out.kNote = [`not staged: the baseline is a censored value (${b.r.qual}${b.r.num})`, ...notes].join('; '); return out; }
+      const fuOk = fu.filter((x) => !/^</.test(x.r.qual));
+      if (fu.length > fuOk.length) notes.push(`${fu.length - fuOk.length} "<" follow-up value(s) not used for rises`);
+      if (fuOk.some((x) => /^>/.test(x.r.qual))) notes.push('a ">" follow-up value was counted at its limit, so the true rise is at least this');
+      if (!fuOk.length) { out.kNote = [`not staged: no creatinine from the anchor day to day ${X.fu}`, ...notes].join('; '); return out; }
+      const ratioPts = fuOk.filter((x) => x.d <= 7);
+      const ratio = ratioPts.length ? Math.max(...ratioPts.map((x) => x.r.num)) / b.r.num : 0;
+      const seq = [b, ...pre.filter((x) => x !== b && x.r.date > b.r.date && !x.r.qual), ...fuOk].sort((p, q) => p.r.date - q.r.date);
+      let rise48 = false;
+      for (let j = 0; j < seq.length; j++) {
+        if (!fuOk.includes(seq[j])) continue;
+        for (let i = 0; i < j; i++) if (seq[j].r.date - seq[i].r.date <= 2 * DAY && seq[j].r.num - seq[i].r.num >= 0.3 - 1e-9) rise48 = true;
+      }
+      const peakV = Math.max(...fuOk.map((x) => x.r.num));
+      let stage = 0;
+      if (ratio >= 3 || (peakV >= 4 && (rise48 || ratio >= 1.5))) stage = 3; else if (ratio >= 2) stage = 2; else if (ratio >= 1.5 || rise48) stage = 1;
+      out.aki = stage;
+      if (!ratioPts.length) notes.push('no follow-up value up to day 7, so only the 48-hour rise was checked');
+      out.kNote = notes.join('; ');
+      return out;
+    };
     if (mode !== 'none') {
       L(`Window: ${winText(defW)}${cal ? ', counted in calendar days (times of day ignored)' : ', counted exactly to the minute'}.`);
       for (const lab of labs) { const w = winOf(lab); if (w !== defW) L(`${lab} has its own window: ${winText(w)}.`); }
@@ -766,6 +995,7 @@
             const nearTxt = out ? `nearest is ${Math.abs(Math.round(out.d))} day${Math.abs(Math.round(out.d)) === 1 ? '' : 's'} ${out.d < 0 ? 'before' : 'after'}` : 'no results for this patient';
             matched.push({ ...base, value: null, qual: '', rdate: null, days: null, flags: `missing: ${why.toLowerCase()}; ${nearTxt}`, abn: '', ref: '', row: '', near: out ? dd(out) : null, miss: why });
             w.cells[lab] = { value: null, days: null, n: 0, near: out ? dd(out) : null, miss: why };
+            if (X && labAnalyte[lab] === 'creat' && labUnit[lab] === 'mg/dL') Object.assign(w.cells[lab], kdigoOf(all, W));
             continue;
           }
           stats[lab].hit++;
@@ -790,24 +1020,40 @@
             if (conflict === 'blank') {
               matched.push({ ...base, value: null, qual: '', rdate: sd(an.mrn, chosen.r.date), days: dd(chosen), flags: `left blank: ${others.length + 1} different values at the same time (rows ${[chosen, ...others].map((x) => x.r.row).join(', ')})`, abn: '', ref: '', row: '', near: null });
               w.cells[lab] = { value: null, days: null, n: list.length, conflict: true, miss: MISS[4] };
+              if (X && labAnalyte[lab] === 'creat' && labUnit[lab] === 'mg/dL') Object.assign(w.cells[lab], kdigoOf(all, W));
               stats[lab].hit--; stats[lab].miss[MISS[4]]++; nConfPick++;
               continue;
             }
             chosen = { ...chosen, conflictNote: `another value at the same time: ${others.map((x) => x.r.num + ' (row ' + x.r.row + ')').join(', ')}; kept the first row in the file` };
             nConfPick++;
           }
+          if (chosen && (pickM === 'min' || pickM === 'max') && list.length > 1) {
+            // a "<" value could be lower, and a ">" value higher, than its number shows
+            const unsure = list.filter((x) => x !== chosen && (pickM === 'min' ? /^</.test(x.r.qual) : /^>/.test(x.r.qual)));
+            if (unsure.length || (pickM === 'min' ? /^>/.test(chosen.r.qual) : /^</.test(chosen.r.qual))) chosen = { ...chosen, conflictNote: `order uncertain: a censored value in the window may be ${pickM === 'min' ? 'lower' : 'higher'} than the one picked` };
+          }
           if (chosen) {
             const o = one(chosen);
             if (chosen.conflictNote) o.flags = [o.flags, chosen.conflictNote].filter(Boolean).join('; ');
             if (list.length > 1) o.flags = [o.flags, `${list.length - 1} other value(s) in window`].filter(Boolean).join('; ');
             matched.push(o);
-            cell = { value: o.value, qual: o.qual, days: o.days, n: list.length, picked: [chosen.r], base: chosen.r };
+            cell = { value: o.value, qual: o.qual, days: o.days, n: list.length, picked: [chosen.r], base: chosen.r, note: chosen.conflictNote || '' };
           } else {
             const vals = list.map((x) => x.r.num);
+            const nC = list.filter((x) => x.r.qual).length;
+            if (nC && censAgg === 'block') {
+              // Labs second pass, fix D: no silent number for a mean or median that includes censored values
+              const why = `${pickM} not computed: ${nC} of ${vals.length} values are censored (${list.filter((x) => x.r.qual).map((x) => x.r.qual + x.r.num).join(', ')}); choose a substitution method to compute it`;
+              matched.push({ ...base, value: null, qual: '', rdate: null, days: null, flags: why, abn: '', ref: '', row: list.map((x) => x.r.row).join(', '), miss: MISS[5] });
+              w.cells[lab] = { value: null, days: null, n: list.length, blocked: true, miss: MISS[5], note: why, picked: list.map((x) => x.r) };
+              stats[lab].hit--; stats[lab].miss[MISS[5]]++;
+              if (X && labAnalyte[lab] === 'creat' && labUnit[lab] === 'mg/dL') Object.assign(w.cells[lab], kdigoOf(all, W));
+              continue;
+            }
             const v = pickM === 'mean' ? vals.reduce((s, x) => s + x, 0) / vals.length : median(vals);
-            const hasC = list.some((x) => x.r.qual);
-            matched.push({ ...base, value: round(v, 3), qual: '', rdate: null, days: null, flags: `${pickM} of ${vals.length} value(s), days ${dd(list[0])}…${dd(list[list.length - 1])}${hasC ? '; includes < or > values' : ''}`, abn: '', ref: '', row: list.map((x) => x.r.row).join(', ') });
-            cell = { value: round(v, 3), qual: hasC ? `${pickM} includes < or >` : '', days: null, n: list.length, picked: list.map((x) => x.r), base: { num: round(v, 3), date: an.date } };
+            const meth = nC ? `; ${nC} censored value(s) counted at the reported limit${cens === 'half' ? ' ("<" values at half the limit)' : ''} (substitution method)` : '';
+            matched.push({ ...base, value: round(v, 3), qual: nC ? `${pickM} includes < or >` : '', rdate: null, days: null, flags: `${pickM} of ${vals.length} value(s), days ${dd(list[0])}…${dd(list[list.length - 1])}${meth}`, abn: '', ref: '', row: list.map((x) => x.r.row).join(', ') });
+            cell = { value: round(v, 3), qual: nC ? `${pickM} includes < or >` : '', days: null, n: list.length, picked: list.map((x) => x.r), base: { num: round(v, 3), date: an.date }, note: meth.replace(/^; /, '') };
           }
           // extra measures after the anchor
           if (X && cell.base) {
@@ -818,43 +1064,61 @@
               Object.assign(cell, { peak: pk.r.num, peakDay: dd(pk), low: nd.r.num, lowDay: dd(nd), dPeak: round(pk.r.num - b.num, 3), pLow: b.num ? round(((nd.r.num - b.num) / b.num) * 100, 1) : null });
             }
             const ana = labAnalyte[lab];
-            if (ana === 'creat' && labUnit[lab] === 'mg/dL') {
-              const seq = [{ t: b.date, v: b.num }, ...fu.map((x) => ({ t: x.r.date, v: x.r.num }))].sort((p, q) => p.t - q.t);
-              const in7 = seq.filter((p) => p.t - b.date <= 7 * DAY);
-              const ratio = Math.max(...in7.map((p) => p.v)) / b.num;
-              const peakV = Math.max(...seq.map((p) => p.v));
-              let rise48 = false;
-              for (let i = 0; i < seq.length; i++) for (let j = i + 1; j < seq.length; j++) if (seq[j].t - seq[i].t <= 2 * DAY && seq[j].v - seq[i].v >= 0.3 - 1e-9) rise48 = true;
-              let stage = 0;
-              if (ratio >= 3 || (peakV >= 4 && (rise48 || ratio >= 1.5))) stage = 3; else if (ratio >= 2) stage = 2; else if (ratio >= 1.5 || rise48) stage = 1;
-              cell.aki = fu.length ? stage : null;
-            }
             if (ana === 'platelets' && cell.low != null && b.num > 0) cell.pltFall = round(((b.num - Math.min(cell.low, b.num)) / b.num) * 100, 1);
           }
+          if (X && labAnalyte[lab] === 'creat' && labUnit[lab] === 'mg/dL') Object.assign(cell, kdigoOf(all, W));
           w.cells[lab] = cell;
         }
         wide.push(w);
       }
       if (nConfPick) L(`${nConfPick} picked values had a second, different value at the same time: ${conflict === 'blank' ? 'left blank' : 'kept the first row in the file and flagged it'}.`);
       for (const lab of labs) L(`${lab}: a result in the window for ${stats[lab].hit} of ${stats[lab].anchors} anchor dates.`);
-      if (X) L(`Extra measures: highest and lowest value from day 1 to day ${X.fu} after the anchor, change from the matched value, creatinine rise staged with KDIGO laboratory criteria (rise of 0.3 mg/dL or more within 48 hours, or 1.5, 2 or 3 times the matched value within 7 days; urine output not used), and platelet fall in percent from the matched value.`);
+      if (X) L(`Extra measures: highest and lowest value from day 1 to day ${X.fu} after the anchor, change from the matched value, and platelet fall in percent from the matched value.`);
+      if (X && Object.values(labAnalyte).includes('creat')) L(`KDIGO creatinine staging (laboratory criteria only, urine output not used): baseline = the ${KRULE[kbase]} within ${cfg.kLook != null && cfg.kLook !== '' ? cfg.kLook + ' days' : "the creatinine window's days before"}; values on or after the anchor day are follow-up only and never the baseline. Stage 1 = rise of 0.3 mg/dL or more within 48 hours ending at a follow-up value, or a follow-up value up to day 7 at 1.5 to 1.9 times the baseline; stage 2 = 2.0 to 2.9 times; stage 3 = 3 times or more, or 4.0 mg/dL or more with an acute rise. Blank with a reason when there is no baseline, no follow-up, or a censored baseline. A single value is never staged.`);
     }
     const nPatients = new Set(anchors.map((a) => a.mrn)).size;
     let missing = null;
     if (mode !== 'none') {
       const per = labs.map((l) => { const st = stats[l]; return { lab: l, total: st.anchors, have: st.hit, na: st.anchors - st.hit, why: st.miss, cleanWhy: st.cleanWhy }; });
       const cells = per.reduce((t, p) => t + p.total, 0), na = per.reduce((t, p) => t + p.na, 0);
-      const rowsAny = wide.filter((w) => labs.some((l) => !((w.cells[l] || {}).n > 0) || (w.cells[l] || {}).conflict)).length;
+      const rowsAny = wide.filter((w) => labs.some((l) => !((w.cells[l] || {}).n > 0) || (w.cells[l] || {}).conflict || (w.cells[l] || {}).blocked)).length;
       missing = { per, cells, na, rows: wide.length, rowsAny, reasons: MISS };
       L(`Missing data: ${na} of ${cells} lab cells are empty (${cells ? Math.round((na / cells) * 1000) / 10 : 0}%); ${rowsAny} of ${wide.length} rows have at least one empty lab.`);
     }
-    const full = wide.filter((w) => labs.every((l) => (w.cells[l] || {}).n > 0)).length;
+    const full = wide.filter((w) => labs.every((l) => (w.cells[l] || {}).n > 0 && !(w.cells[l] || {}).blocked && !(w.cells[l] || {}).conflict)).length;
+    const summary = reviewSummary(recs, idAttn);
     return {
       recs, labs, labUnit, labAnalyte, matched, wide, anchors, log, flagCounts, noteCounts, exCounts, stats, mode, pickM, prefer, cal, defW, winOf, extra: X, egfr: egfrInfo,
-      key: keyRows, pid, sd, deid: !!D.on, shift: !!(D.on && D.shift), shiftMax: D.shiftMax, cens, conflict, nConf: nConfPick, nCopy, nSameTime, dupOn, dayOn, dayKeep, nDay, multi, nSeveral, multiType: anchors.some((a) => a.type), plaus, dateOrder: dOrder,
-      missing, ownRange: Object.values(rangeUsed).some((r) => r.own), rangeUsed, nPatients, full, usedAnalytes: usedAnalytes.map((a) => ({ name: a.name, unit: a.unit, ...limitsOf(a) })), reusedKey: !!(D.key && D.key.length),
+      key: keyRows, pid, sd, deid: !!D.on, shift: !!(D.on && D.shift), shiftMax: D.shiftMax, cens, conflict, nConf: nConfPick, nCopy, nSameTime, dupOn, dayOn, dayKeep, nDay, multi, nSeveral, multiType: anchors.some((a) => a.type), plaus, dateOrder: dOrder, dateOrders: dUsed,
+      missing, ownRange: Object.values(rangeUsed).some((r) => r.own), rangeUsed, summary, idAttn, censAgg, kbase, kLook: cfg.kLook ?? null, kRule: KRULE[kbase], mapHistory: Array.isArray(cfg.mapHistory) ? cfg.mapHistory : [], unitFixList: fixList, nDayBlock, nPatients, full, usedAnalytes: usedAnalytes.map((a) => ({ name: a.name, unit: a.unit, ...limitsOf(a) })), reusedKey: !!(D.key && D.key.length),
     };
   }
+  const ST_OK = 'Accepted', ST_REV = 'Needs review', ST_EX = 'Excluded from quantitative analysis';
+  // the review summary shown before saving; each key also filters the rows behind its number (drill-down)
+  const REVIEW_KEYS = [
+    { key: 'imported', label: 'Rows imported', test: (r) => !r.calc },
+    { key: 'accepted', label: 'Accepted', test: (r) => r.status === ST_OK },
+    { key: 'review', label: 'Needs review', test: (r) => r.status === ST_REV },
+    { key: 'excluded', label: 'Excluded from quantitative analysis', test: (r) => r.status === ST_EX },
+    { key: 'missingUnit', label: 'Missing unit', test: (r) => r.unitStatus === 'missing unit' },
+    { key: 'unknownUnit', label: 'Unrecognised unit', test: (r) => r.unitStatus === 'unrecognised unit' },
+    { key: 'notConv', label: 'Recognised unit, no conversion', test: (r) => r.unitStatus === 'recognised, not convertible' },
+    { key: 'spelling', label: 'Unit read from a spelling guess', test: (r) => r.unitStatus === 'spelling guess' },
+    { key: 'resolved', label: 'Unit resolved by you', test: (r) => !!r.resolved },
+    { key: 'plaus', label: 'Outside a plausibility limit', test: (r) => r.excluded === 'outside plausibility limit' || !!r.restored },
+    { key: 'restored', label: 'Restored by you', test: (r) => !!r.restored },
+    { key: 'duplicates', label: 'Duplicates (exact repeats or same-day extras)', test: (r) => !!r.copyOf || r.excluded === 'duplicate' || r.excluded === 'other result same day' },
+    { key: 'sameTime', label: 'Two different values at the same time', test: (r) => !!r.sameTime },
+    { key: 'censored', label: 'Censored values (<, >, ≤, ≥)', test: (r) => r.kind === 'censored' },
+    { key: 'ids', label: 'Rows with an ID needing attention', test: (r) => !!r.idAttn },
+  ];
+  function reviewSummary(recs, idAttn) {
+    const out = { counts: {}, labels: {}, idGroups: (idAttn || []).length };
+    for (const k of REVIEW_KEYS) { out.counts[k.key] = recs.filter(k.test).length; out.labels[k.key] = k.label; }
+    return out;
+  }
+  function reviewRows(res, key) { const k = REVIEW_KEYS.find((x) => x.key === key); return k ? res.recs.filter(k.test) : []; }
+  const ENGINE_VERSION = 'TAL Labs engine 2026-12-16 (Labs second pass)';
   function refText(r) {
     if (r.refBad) return String(r.rawRange ?? '') + ' (does not fit unit)';
     if (r.refLow == null && r.refHigh == null) return '';
@@ -893,7 +1157,10 @@
     ex.push('results without a usable date or patient identifier');
     P.push(`We excluded ${ex.slice(0, -1).join(', ')}${ex.length > 1 ? ' and ' : ''}${ex[ex.length - 1]}.`);
     if (res.cens === 'half') P.push('Results below the detection limit were set to half the limit.');
-    else if (res.cens === 'keep') P.push('Results reported as below or above a detection limit were analysed at the limit.');
+    else if (res.cens === 'keep') P.push('Results reported as below or above a detection limit were kept with their qualifier and are not exact values.');
+    if (res.censAgg === 'asset') P.push(`Means and medians that included results below or above a detection limit were computed by substituting the reported limit${res.cens === 'half' ? ' (half the limit for results below it)' : ''}.`);
+    else P.push('Means and medians were not computed when they would have included a result below or above a detection limit.');
+    P.push('Results with a missing, unrecognised or non-convertible unit were excluded from quantitative analysis unless the investigator assigned the unit with a documented reason. Plausibility limits were used only to remove impossible values; they are not reference intervals.');
     if (res.mode === 'none') {
       if (res.dupOn) P.push('Exact duplicate results (same patient, test, time and value, including a result reported in two units when the values matched exactly after unit conversion) were removed.');
       if (res.dayOn) P.push(`When a patient had more than one result for a test on the same day, the ${{ first: 'first', last: 'last', max: 'highest', min: 'lowest', mean: 'mean' }[res.dayKeep]} ${res.dayKeep === 'mean' ? 'was used' : 'result was kept'}.`);
@@ -909,7 +1176,7 @@
       if (cov.length) P.push(`Of ${res.wide.length} ${anchorWord}s in ${res.nPatients} patients, ${res.full} (${res.wide.length ? Math.round((res.full / res.wide.length) * 100) : 0}%) had a value for every test; availability ranged from ${cov[0].p}% (${cov[0].l}) to ${cov[cov.length - 1].p}% (${cov[cov.length - 1].l}).`);
       if (res.extra) {
         const ana = Object.values(res.labAnalyte);
-        P.push(`We also recorded the highest and lowest values from day 1 to day ${res.extra.fu} after the ${anchorWord}${ana.includes('creat') ? '; acute kidney injury was staged with KDIGO serum creatinine criteria (an increase of 0.3 mg/dL or more within 48 hours, or 1.5, 2 or 3 times the baseline value within 7 days), without urine output' : ''}${ana.includes('platelets') ? '; platelet fall was expressed as the percent decrease from baseline to the lowest count' : ''}.`);
+        P.push(`We also recorded the highest and lowest values from day 1 to day ${res.extra.fu} after the ${anchorWord}${ana.includes('creat') ? `; acute kidney injury was staged with KDIGO serum creatinine criteria (an increase of 0.3 mg/dL or more within 48 hours, or 1.5, 2 or 3 times the baseline value within 7 days), without urine output, using as baseline the ${res.kRule || 'most recent before the anchor'} creatinine before the ${anchorWord}; values on or after the ${anchorWord} were never used as the baseline` : ''}${ana.includes('platelets') ? '; platelet fall was expressed as the percent decrease from baseline to the lowest count' : ''}.`);
       }
     }
     if (res.deid) P.push(`Patient identifiers were replaced with random study identifiers${res.shift ? ` and all dates were shifted by a random offset of up to ${res.shiftMax} days per patient, preserving intervals` : ''}; the linkage key was stored separately from the analysis data.`);
@@ -937,7 +1204,8 @@
       for (const lab of res.labs) {
         const u = res.labUnit[lab] || 'no unit';
         const w = res.winOf(lab);
-        wideH.push(`${lab} (${u})`, `${lab} qualifier`, `${lab} days from anchor`, `${lab} n in window`);
+        wideH.push(`${lab} (${u})`, `${lab} qualifier`, `${lab} days from anchor`, `${lab} n in window`, `${lab} note`);
+        describe(W1, `${lab} note`, 'Why a value is blank or uncertain: for example a mean not computed because of "<" or ">" values, or a min or max whose order is uncertain. Also names the substitution method when one was chosen.');
         describe(W1, `${lab} qualifier`, '< or > when the result was reported below or above a detection limit (the value column holds the number as set by "Results like <0.2"); "mean/median includes < or >" when an averaged value used such results. Blank for measured results.');
         describe(W1, `${lab} (${u})`, `${PICK_TEXT[res.pickM][0].toUpperCase() + PICK_TEXT[res.pickM].slice(1)} for ${lab}, ${winText(w)}. Blank means no result in the window.`);
         describe(W1, `${lab} days from anchor`, 'Days from the anchor to the result; negative is before.');
@@ -947,7 +1215,14 @@
           describe(W1, `${lab} highest day 1-${res.extra.fu}`, `Highest value after the anchor, up to day ${res.extra.fu}.`);
           describe(W1, `${lab} change to highest`, 'Highest value after the anchor minus the matched value.');
           describe(W1, `${lab} % change to lowest`, 'Percent change from the matched value to the lowest value after the anchor.');
-          if (res.labAnalyte[lab] === 'creat') { wideH.push(`${lab} KDIGO stage (lab criteria)`); describe(W1, `${lab} KDIGO stage (lab criteria)`, '0 to 3 from creatinine alone: 1 = rise of 0.3 mg/dL within 48 h or 1.5 to 1.9 times baseline; 2 = 2 to 2.9 times; 3 = 3 times or more, or 4.0 mg/dL or more. Urine output not used. Blank = no follow-up value.'); }
+          if (res.labAnalyte[lab] === 'creat') {
+            wideH.push(`${lab} KDIGO stage (lab criteria)`, `${lab} KDIGO baseline`, `${lab} KDIGO baseline day`, `${lab} KDIGO baseline rule`, `${lab} lowest before anchor`, `${lab} lowest before anchor day`, `${lab} KDIGO note`);
+            describe(W1, `${lab} KDIGO stage (lab criteria)`, `0 to 3 from creatinine alone, against the baseline in the next column: 1 = rise of 0.3 mg/dL or more within 48 h ending at a follow-up value, or a follow-up value up to day 7 at 1.5 to 1.9 times baseline; 2 = 2 to 2.9 times; 3 = 3 times or more, or 4.0 mg/dL or more with an acute rise. Follow-up = anchor day to day ${res.extra.fu}. Urine output not used. Blank = not staged; the KDIGO note says why.`);
+            describe(W1, `${lab} KDIGO baseline`, `The creatinine used as the baseline: the ${res.kRule}, within the look-back. Never a value on or after the anchor day. This can differ from the matched value, which is the value ${PICK_TEXT[res.pickM]}.`);
+            describe(W1, `${lab} KDIGO baseline day`, 'Days from the anchor to the baseline value (always negative).');
+            describe(W1, `${lab} lowest before anchor`, 'The lowest creatinine in the look-back before the anchor, shown for comparison whichever baseline rule was used.');
+            describe(W1, `${lab} KDIGO note`, 'Why the stage is blank, which baseline was chosen when there were several, and how censored values were handled.');
+          }
           if (res.labAnalyte[lab] === 'platelets') { wideH.push(`${lab} % fall to lowest`, `${lab} fall of 50% or more`); describe(W1, `${lab} fall of 50% or more`, 'Yes when the lowest count after the anchor is half the matched count or less. A screening flag, not a diagnosis.'); }
         }
       }
@@ -957,10 +1232,10 @@
         row.push(scrub(w.label), { d: w.date });
         for (const lab of res.labs) {
           const c = w.cells[lab] || {};
-          row.push(c.value ?? '', c.qual || '', c.days ?? '', c.n ?? 0);
+          row.push(c.value ?? '', c.qual || '', c.days ?? '', c.n ?? 0, c.note || '');
           if (res.extra) {
             row.push(c.peak ?? '', c.peakDay ?? '', c.low ?? '', c.lowDay ?? '', c.dPeak ?? '', c.pLow ?? '');
-            if (res.labAnalyte[lab] === 'creat') row.push(c.aki ?? '');
+            if (res.labAnalyte[lab] === 'creat') row.push(c.aki ?? '', c.kBase == null ? '' : (c.kBaseQual || '') + c.kBase, c.kBaseDay ?? '', c.kBase == null ? '' : c.kRule || '', c.kLow ?? '', c.kLowDay ?? '', c.kNote || '');
             if (res.labAnalyte[lab] === 'platelets') row.push(c.pltFall ?? '', c.pltFall == null ? '' : c.pltFall >= 50 ? 'Yes' : 'No');
           }
         }
@@ -993,12 +1268,16 @@
       }
       T.push({ name: 'Coverage by lab', head: ['Lab', 'Unit', 'Window (days)', 'Anchors', 'With a result', '% with a result', 'Missing', 'Median days from anchor (absolute)', 'Median results in window'], rows: cov });
     }
-    const cleanH = [idH, 'Lab', 'Lab name in export', 'Original value', 'Clean value', 'Qualifier', 'Original unit', 'Clean unit', 'Result date', 'Reference range', 'Abnormal', 'Used', 'Flags', 'Unit conversion', 'Source row'];
-    const clean = res.recs.map((r) => [res.pid(r.mrn), r.lab, scrub(r.labOrig), res.deid && r.kind === 'text' ? '[text removed]' : r.rawValue ?? '', r.num ?? '', r.qual, r.rawUnit ?? '', r.unit, { d: res.sd(r.mrn, r.date), t: true }, refText(r), r.abn, r.excluded ? 'No: ' + r.excluded : 'Yes', res.deid ? scrub(r.flags.map((f) => (/^text result/.test(f) ? 'text result (text removed)' : f)).join('; ')) : r.flags.join('; '), r.notes.join('; '), r.row]);
+    // Labs second pass: provenance columns are added at the end, so the existing column positions do not move
+    const cleanH = [idH, 'Lab', 'Lab name in export', 'Original value', 'Clean value', 'Qualifier', 'Original unit', 'Clean unit', 'Result date', 'Reference range', 'Abnormal', 'Used', 'Flags', 'Unit conversion', 'Source row', 'Status', 'Reason', 'Original patient ID', 'Recognised lab', 'Unit status', 'Conversion factor', 'Censored', 'Resolved or restored by you'];
+    const anaName = (id) => (ANALYTE_BY_ID[id] ? ANALYTE_BY_ID[id].name : '');
+    const byYou = (r) => [r.resolved ? `unit ${r.resolved.from ? '"' + r.resolved.from + '"' : '(blank)'} resolved as ${r.resolved.unit || 'no unit'}: ${r.resolved.reason}` : '', r.restored ? `restored: ${r.restored.reason}` : ''].filter(Boolean).join('; ');
+    const clean = res.recs.map((r) => [res.pid(r.mrn), r.lab, scrub(r.labOrig), res.deid && r.kind === 'text' ? '[text removed]' : r.rawValue ?? '', r.num ?? '', r.qual, r.rawUnit ?? '', r.unit, { d: res.sd(r.mrn, r.date), t: true }, refText(r), r.abn, r.excluded ? 'No: ' + r.excluded : 'Yes', res.deid ? scrub(r.flags.map((f) => (/^text result/.test(f) ? 'text result (text removed)' : f)).join('; ')) : r.flags.join('; '), r.notes.join('; '), r.row,
+      r.status || '', res.deid ? scrub(r.reason || '') : r.reason || '', res.deid ? '[removed]' : r.rawMrn == null ? '' : String(r.rawMrn), r.calc ? 'eGFR (calculated)' : anaName(r.analyte) || 'not recognised', r.unitStatus || '', r.factor || '', r.kind === 'censored' ? `Yes (${r.qual}${parseValue(r.rawValue).num ?? ''})` : '', scrub(byYou(r))]);
     const cm = { flagCol: 12, abnCol: 10, usedCol: 11, freezeCols: 2 };
     if (res.mode === 'none') {
-      const cH = [idH, 'Lab', 'Value', 'Qualifier', 'Unit', 'Result date', 'Reference range', 'Abnormal', 'Flags', 'Source row'];
-      T.push({ name: 'Clean results', head: cH, rows: res.recs.filter((r) => !r.excluded).map((r) => [res.pid(r.mrn), r.lab, r.num ?? '', r.qual, r.unit, { d: res.sd(r.mrn, r.date), t: true }, refText(r), r.abn, res.deid ? scrub(r.flags.join('; ')) : r.flags.join('; '), r.row]), meta: { flagCol: 8, abnCol: 7, freezeCols: 2 } });
+      const cH = [idH, 'Lab', 'Value', 'Qualifier', 'Unit', 'Result date', 'Reference range', 'Abnormal', 'Flags', 'Source row', 'Status', 'Reason'];
+      T.push({ name: 'Clean results', head: cH, rows: res.recs.filter((r) => !r.excluded).map((r) => [res.pid(r.mrn), r.lab, r.num ?? '', r.qual, r.unit, { d: res.sd(r.mrn, r.date), t: true }, refText(r), r.abn, res.deid ? scrub(r.flags.join('; ')) : r.flags.join('; '), r.row, r.status || '', res.deid ? scrub(r.reason || '') : r.reason || '']), meta: { flagCol: 8, abnCol: 7, freezeCols: 2 } });
       describe('Clean results', 'Value', 'The cleaned number, in the unit in the next column. Only rows that passed cleaning' + (res.dupOn || res.dayOn ? ' and the duplicate tool' : '') + ' are here.');
     }
     T.push({ name: 'All rows cleaned', head: cleanH, rows: clean, meta: cm });
@@ -1006,13 +1285,39 @@
     describe('All rows cleaned', 'Used', 'Yes, or No with the reason the row was left out.');
     describe('All rows cleaned', 'Flags', 'Everything unusual about the row: values outside the range, unit problems, repeats, text results.');
     describe('All rows cleaned', 'Clean value', 'The number after unit conversion' + (res.cens === 'half' ? '; values below a detection limit are half the limit.' : '.'));
+    describe('All rows cleaned', 'Status', 'Accepted; Needs review (used, but check the reason); or Excluded from quantitative analysis (kept here, never used in numbers).');
+    describe('All rows cleaned', 'Reason', 'The exact reason for the status.');
+    describe('All rows cleaned', 'Original patient ID', 'The ID exactly as read from the file, before trimming. Removed when de-identifying.');
+    describe('All rows cleaned', 'Unit status', 'missing unit, unrecognised unit, recognised but not convertible (all excluded unless you resolve them with a reason), spelling guess, resolved by you, converted, same unit, as written, or no unit needed.');
+    describe('All rows cleaned', 'Censored', 'Yes with the qualifier when the result was reported as below or above a limit; such a value is not an exact number.');
+    // review summary and provenance
+    const S = res.summary || { counts: {}, labels: {} };
+    T.push({ name: 'Review summary', head: ['Count', 'Rows'], rows: [...REVIEW_KEYS.map((k) => [k.label, S.counts[k.key] ?? 0]), ['ID groups needing attention', S.idGroups ?? 0], ...(res.idAttn || []).map((g) => ['  ' + g.why, res.deid ? `${g.count || g.ids.length} (IDs hidden when de-identifying)` : `${g.count || g.ids.length}: ${g.ids.slice(0, 20).join(', ')}${(g.count || g.ids.length) > 20 ? ', …' : ''}`])], meta: { wrap: true, width: 80 } });
+    describe('Review summary', 'Rows', 'How many rows fall in each group. The All rows cleaned sheet has the Status and Reason for every row, so you can filter to any group.');
+    const prov = [['Software', ENGINE_VERSION], ['Run on', o.date || ''], ['Plausibility limits on', res.plaus ? 'Yes' : 'Only limits you typed']];
+    for (const [l, r] of Object.entries(res.rangeUsed || {})) if (res.plaus || r.own) prov.push(['Plausibility limit: ' + l, `${r.lo ?? ''} to ${r.hi ?? ''} ${r.unit || ''} (source: ${r.src || 'built-in'})`]);
+    prov.push(['Results like <0.2', { keep: 'kept as the number at the limit, with the qualifier', half: '"<" set to half the limit, ">" kept at the limit', exclude: 'left out' }[res.cens]]);
+    prov.push(['Means and medians with censored values', res.censAgg === 'asset' ? 'computed by substitution at the reported limit' + (res.cens === 'half' ? ' ("<" at half the limit)' : '') : 'not computed (no substitution method chosen)']);
+    for (const f of res.unitFixList || []) prov.push(['Unit resolved by you', `${f.lab}: ${f.from ? '"' + f.from + '"' : '(blank)'} read as ${f.unit || 'no unit'}; reason: ${f.reason || '(none, so not used)'}`]);
+    const resolvedRows = res.recs.filter((r) => r.resolved);
+    if (resolvedRows.length) prov.push(['Rows using a unit you resolved', resolvedRows.length]);
+    for (const r of res.recs.filter((x) => x.restored)) prov.push(['Restored by you', `source row ${r.row} (${r.lab} ${parseValue(r.rawValue).num ?? ''}): ${scrub(r.restored.reason)}`]);
+    for (const h of res.mapHistory || []) prov.push(['Lab name mapping', `${scrub(h.name)}: ${h.from || '(none)'} → ${h.to || '(none)'}${h.at ? ' on ' + h.at : ''}`]);
+    if (res.mode !== 'none') {
+      prov.push(['Anchor', res.mode === 'fixed' ? 'one fixed date' : 'per-patient dates from the anchor sheet'], ['Window', winText(res.defW) + (res.cal ? ', calendar days' : ', exact time')], ['Pick', PICK_TEXT[res.pickM]]);
+      for (const l of res.labs) if (res.winOf(l) !== res.defW) prov.push(['Window for ' + l, winText(res.winOf(l))]);
+      if (res.extra && Object.values(res.labAnalyte).includes('creat')) prov.push(['KDIGO baseline', `${res.kRule}; look-back ${res.kLook != null && res.kLook !== '' ? res.kLook + ' days' : "= the creatinine window's days before"}; values on or after the anchor day are follow-up only; follow-up to day ${res.extra.fu}`]);
+    }
+    prov.push(['Duplicates', res.mode === 'none' ? (res.dupOn ? 'exact repeats removed' : 'exact repeats kept') + (res.dayOn ? `; one result per day (${res.dayKeep})` : '') : 'repeats kept until matching, counted once']);
+    prov.push(['De-identified', res.deid ? 'Yes' + (res.shift ? `, dates shifted up to ${res.shiftMax} days` : '') : 'No']);
+    T.push({ name: 'Provenance', head: ['Item', 'Detail'], rows: prov, meta: { wrap: true, width: 100 } });
     if (o.methods) T.push({ name: 'Methods text', head: ['Paragraph for your methods section (check and edit before use)'], rows: [[o.methods]], meta: { wrap: true, width: 110, noFilter: true } });
     T.push({ name: 'Data dictionary', head: ['Sheet', 'Column', 'What it means'], rows: dict, meta: { wrap: true } });
     T.push({ name: 'Rules log', head: ['What was done'], rows: res.log.map((x) => [x]), meta: { wrap: true, width: 120 } });
     return T;
   }
 
-  const api = { run, windowTester, winText, resolveUnit, unitKey, SRC_NOTE: 'Ranges marked judgement are wide limits meant to catch errors, not clinical cut-offs.', tables, coverage, methodsText, scrubText, egfr2021, parseDate, detectDateOrder, parseValue, normUnit, parseRange, detectAnalyte, specimenOf, guessHeaderRow, guessColumns, normMrn, fmtDate, msToSerial, serialToMs, ANALYTES, DAY, EGFR_NAME };
+  const api = { run, reviewRows, REVIEW_KEYS, ENGINE_VERSION, ST_OK, ST_REV, ST_EX, idClashes, windowTester, winText, resolveUnit, unitKey, SRC_NOTE: 'Ranges marked judgement are wide limits meant to catch errors, not clinical cut-offs.', tables, coverage, methodsText, scrubText, egfr2021, parseDate, detectDateOrder, parseValue, normUnit, parseRange, detectAnalyte, specimenOf, guessHeaderRow, guessColumns, normMrn, fmtDate, msToSerial, serialToMs, ANALYTES, DAY, EGFR_NAME };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.LabEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

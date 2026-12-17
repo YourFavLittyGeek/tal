@@ -23,7 +23,8 @@ ok(near(r.num, 0.8) && r.unit === 'mg/dL', 'audit C1: bilirubin 8 mg/L becomes 0
 r = one('Creatinine', '0.09', 'mmol/L');
 ok(near(r.num, 0.09 * 1000 * creat_umol_to_mgdl, 2e-4) && !r.excluded, 'creatinine 0.09 mmol/L converted (90 umol/L, about 1.02 mg/dL), not read as umol/L');
 r = one('Creatinine', '90', 'nmol/L');
-ok(r.excluded === 'unit not convertible' && r.flags.some((f) => /unrecognised unit "nmol\/L"/.test(f)), 'creatinine in nmol/L is flagged as unrecognised and left out, not read as umol/L');
+// Labs second pass: nmol/L is a real unit with no conversion for creatinine, so it is now reported as "recognised, not convertible" (was worded "unrecognised"); still left out and never read as umol/L
+ok(r.excluded === 'unit not convertible' && r.unitStatus === 'recognised, not convertible' && r.flags.some((f) => /unit "nmol\/L" not convertible/.test(f)) && r.num === 90, 'creatinine in nmol/L is flagged as not convertible and left out, not read as umol/L');
 r = one('Potassium', '4.1', 'mg/dL');
 ok(r.excluded === 'unit not convertible', 'a real unit with no conversion for the lab is left out and flagged');
 for (const [lab, v, want] of [['BUN', 14, 1.4], ['Glucose', 1000, 100], ['Calcium', 95, 9.5], ['Magnesium', 20, 2], ['Phosphate', 35, 3.5], ['Triglycerides', 1500, 150], ['Cholesterol', 2000, 200], ['LDL', 1000, 100], ['HDL', 500, 50], ['Fibrinogen', 3000, 300]]) {
@@ -37,7 +38,8 @@ ok(r.unit === 'mg/dL' && near(r.num, 1) && r.flags.some((f) => /spelling guess/.
 r = one('Creatinine', '1.0', 'mg/dll');
 ok(r.unit === 'mg/dL' && near(r.num, 1), 'a known way of writing mg/dL (mg/dll) is still read as mg/dL');
 r = one('Glucose', '5.5', '');
-ok(r.flags.some((f) => /unit missing, assumed mg\/dL/.test(f)), 'a missing unit stays flagged (behaviour unchanged until finding 6 is decided)');
+// Labs second pass, fix B: a missing unit is no longer assumed; the row is flagged and excluded from quantitative analysis (stronger than the earlier flag-only check)
+ok(r.flags.some((f) => /unit missing, not assumed/.test(f)) && r.excluded === 'missing unit' && r.unitStatus === 'missing unit' && r.rawValue === '5.5', 'a missing unit is flagged, not assumed, and left out of the numbers');
 r = clean([['1', 'Creatinine', '1.0', 'mg/L', '2024-03-01']]).recs[0];
 ok(r.rawValue === '1.0' && r.rawUnit === 'mg/L', 'original value and unit are kept on the row');
 
@@ -52,7 +54,8 @@ ok(T.find((s) => s.name === 'Data dictionary').rows.some((d) => d[1] === 'Tropon
 r = E.run({ ...base, labRows: [H, ['6', 'Troponin T', '<6', 'ng/L', '2024-03-01']], ...fixed, censored: 'half' });
 w = E.tables(r, {}).find((s) => s.name === 'One row per patient');
 ok(w.rows[0][w.head.indexOf('Troponin T qualifier')] === '<' && w.rows[0][w.head.indexOf('Troponin T (ng/L)')] === 3, 'with "half the limit" chosen by the user the value is 3 and the "<" is still shown');
-r = E.run({ ...base, labRows: [H, ['6', 'Troponin T', '<6', 'ng/L', '2024-02-28'], ['6', 'Troponin T', '10', 'ng/L', '2024-03-02']], ...fixed, pick: 'mean' });
+// Labs second pass, fix D: a mean with a "<" value is only computed when a substitution method is chosen (censAgg 'asset'); the default leaves it blank (checked in t_labsafe.js)
+r = E.run({ ...base, labRows: [H, ['6', 'Troponin T', '<6', 'ng/L', '2024-02-28'], ['6', 'Troponin T', '10', 'ng/L', '2024-03-02']], ...fixed, pick: 'mean', censAgg: 'asset' });
 w = E.tables(r, {}).find((s) => s.name === 'One row per patient');
 ok(/includes < or >/.test(w.rows[0][w.head.indexOf('Troponin T qualifier')]), 'a mean that used a "<" result says so in the qualifier column');
 const labT = { cols: H, rows: [['6', 'Troponin T', '<6', 'ng/L', '2024-03-01']] };

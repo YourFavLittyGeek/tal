@@ -166,7 +166,7 @@
       <div class="rt-card"><div class="rt-drop" id="rt-drop"><div style="flex:1 1 260px"><b>Drop Excel or CSV files here</b><div class="muted small">.xlsx, .xls and .csv. Each sheet becomes its own table; the header row is found for you.</div></div>
       <label class="rt-btn pri" style="cursor:pointer">${ic('plus')}Choose files<input type="file" id="rt-file" accept=".xlsx,.xls,.xlsm,.csv,.txt,.tsv" multiple hidden></label>
       <button class="rt-btn" data-act="sample">Load made-up sample data</button></div>
-      <div class="rt-row" style="margin-top:12px"><label class="rt-f" style="flex:0 1 260px"><b>Read dates written like 03/04/2024 as</b><select id="rt-dorder"><option value="auto">Work it out from the file</option><option value="mdy">Month/day/year (US)</option><option value="dmy">Day/month/year</option></select></label><span class="rt-sp"></span><span id="rt-loadmsg" class="small"></span></div></div>
+      <div class="rt-row" style="margin-top:12px"><label class="rt-f" style="flex:0 1 260px"><b>Read dates written like 03/04/2024 as</b><select id="rt-dorder"><option value="auto" ${RT.dateOrder !== 'mdy' && RT.dateOrder !== 'dmy' ? 'selected' : ''}>Work it out per column; ask when unclear</option><option value="mdy" ${RT.dateOrder === 'mdy' ? 'selected' : ''}>Month/day/year (US) for every column</option><option value="dmy" ${RT.dateOrder === 'dmy' ? 'selected' : ''}>Day/month/year for every column</option></select></label>${dateAnsHtml()}<span class="rt-sp"></span><span id="rt-loadmsg" class="small"></span></div></div>
       ${names.length ? `<div class="rt-tables">${names.map((n) => `<button class="rt-tcard" data-dsel="${esc(n)}" aria-pressed="${S.dataSel === n}"><b>${esc(n)}</b><span>${dims(S.ws.tables[n])}</span><br><span class="from">${esc(S.ws.source[n] || '')}</span></button>`).join('')}</div>
       <div class="rt-card" id="rt-dprev" style="margin-top:16px"></div>` : `<p class="muted" style="margin-top:16px">No tables yet. Load a file or the made-up sample.</p>`}`;
   }
@@ -283,6 +283,9 @@
     phenotype: { needs: ['Cohort', 'Diagnoses'], params: { crit: [{ label: 'Hypertension code', table: 'Diagnoses', col: 'ICD-10 Code', test: 'code', value: 'I10', n: 1 }, { label: 'Hypertension flag', table: 'Cohort', col: 'Hypertension', test: 'yes' }], idx: 'Index Date' } },
     sens: { needs: ['Cohort'], params: { out: 'ICH at follow-up', exp: 'Anticoagulant', covs: ['Age', 'Hypertension'], vars: [{ label: 'No covariates', kind: 'nocov' }, { label: 'Without implausible ages', kind: 'exclge', col: 'Age', value: '120' }, { label: 'Poor outcome (mRS 3 or more)', kind: 'ocut', col: 'mRS 90 days', value: '3' }] } },
     psm: { needs: ['Cohort'], params: { trt: 'Anticoagulant', covs: ['Age', 'Sex', 'Hypertension', 'Diabetes'] } },
+    tvsplit: { needs: ['Cohort', 'Medications'], params: { ev: 'ICH at follow-up' } },
+    // the sample Cohort writes sex as F, M, Female or Male; TAL no longer guesses which values mean female (second-pass fix M6)
+    riskscores: { needs: ['Cohort'], params: { female: 'F, Female', male: 'M, Male' } },
   };
   function toolHtml(tool) {
     if (!tool) return '<p>Tool not found.</p>';
@@ -296,6 +299,19 @@
       <div class="rt-runbar"><button class="rt-btn pri" data-act="runtool">${ic('play')}Run</button>${sample}<span class="rt-status" id="rt-tstatus"></span></div></div>
       <div id="rt-res"></div>`;
   }
+  // Second pass (Dec 2026, "stop, ask, save answer"): when a date column could be read either way the run stops and these
+  // buttons ask once per column. The answer goes in RT.dateAnswers, is saved in the pipeline file and named in the run notes.
+  function dateAskHtml(ask, where, i) {
+    if (!ask || !ask.length) return '';
+    return `<div class="rt-dask" style="margin-top:10px">${ask.map((a) => `<div class="rt-row" style="gap:8px;flex-wrap:wrap;margin:6px 0"><span>Dates in <b>${esc(a.name)}</b>, like <b>${esc(a.example)}</b>${a.mixed ? ' (this column also holds dates that fit each order, so some will stay unreadable either way)' : ''}:</span>
+      <button class="rt-btn sm" data-act="dateans" data-col="${esc(a.name)}" data-o="dmy" data-where="${where}" data-i="${i == null ? '' : i}">Day first${a.dmy ? ` (${esc(a.dmy)})` : ''}</button>
+      <button class="rt-btn sm" data-act="dateans" data-col="${esc(a.name)}" data-o="mdy" data-where="${where}" data-i="${i == null ? '' : i}">Month first${a.mdy ? ` (${esc(a.mdy)})` : ''}</button></div>`).join('')}</div>`;
+  }
+  function dateAnsHtml() {
+    const e = Object.entries(RT.dateAnswers || {}).filter(([, v]) => v === 'dmy' || v === 'mdy');
+    if (!e.length) return '';
+    return `<span class="small" id="rt-dans" style="margin-left:10px">Your date answers: ${e.map(([k, v]) => `${esc(k)} ${v === 'dmy' ? 'day first' : 'month first'}`).join('; ')} <button class="rt-btn sm" data-act="dateclear">Clear</button></span>`;
+  }
   function runToolPage(stay) {
     const tool = RT.byId[S.tool], st = tState(tool.id), form = $('rt-toolform');
     st.params = { ...st.params, ...readForm(form, tool) };
@@ -305,7 +321,10 @@
       const out = RT.runTool(tool, I, st.params, { ws: S.ws });
       S.toolOut[tool.id] = out; status.innerHTML = `<span class="rt-okt">Done in ${out.ms} ms.</span>`;
       drawResult($('rt-res'), out, 'tool'); if (!stay) $('rt-res').scrollIntoView({ behavior: 'smooth', block: 'start' });
-    } catch (e) { status.innerHTML = `<span class="rt-err">${esc(e.message || String(e))}</span>`; }
+    } catch (e) {
+      status.innerHTML = `<span class="rt-err">${esc(e.message || String(e))}</span>`;
+      if (e.dateAsk) { const box = $('rt-res'); box.innerHTML = `<div class="rt-card"><p class="rt-err" style="margin:0">${esc(e.message)}</p>${dateAskHtml(e.dateAsk, 'tool')}</div>`; }
+    }
   }
 
 
@@ -898,7 +917,7 @@
       <div class="rt-inputs"><label class="rt-f"><b>${esc((t.inputs.find((x) => x.key === 'main') || {}).label || 'Input')}</b><select data-sinp="main"><option value="@prev" ${!s.inputs.main || s.inputs.main === '@prev' ? 'selected' : ''}>Result of the step above</option>${srcOpts(s.inputs.main && s.inputs.main !== '@prev' ? s.inputs.main : '', false)}</select><span class="help">${I.main ? dims(I.main) : 'Run earlier steps to see their columns.'}</span></label>
       ${other.map((x) => `<label class="rt-f"><b>${esc(x.label)}</b><select data-sinp="${x.key}">${srcOpts(s.inputs[x.key] || '', x.need === false)}</select><span class="help">${I[x.key] ? dims(I[x.key]) : ''}</span></label>`).join('')}</div>
       <div id="rt-sform">${formHtml(t, s.params, I, { prefix: s.id, keys: P.steps.some((x) => x.tool === 'sens') })}</div>
-      <div class="rt-runbar"><button class="rt-btn pri" data-act="runto" data-i="${i}">${ic('play')}Run up to here</button><span class="rt-status small">${r ? (r.error ? `<span class="rt-err">${esc(r.error)}</span>` : `<span class="rt-okt">Ran in ${r.ms || 0} ms.</span>`) : 'Not run since the last change.'}</span></div></div>
+      <div class="rt-runbar"><button class="rt-btn pri" data-act="runto" data-i="${i}">${ic('play')}Run up to here</button><span class="rt-status small">${r ? (r.error ? `<span class="rt-err">${esc(r.error)}</span>` : `<span class="rt-okt">Ran in ${r.ms || 0} ms.</span>`) : 'Not run since the last change.'}</span></div>${r && r.dateAsk ? dateAskHtml(r.dateAsk, 'pipe', i) : ''}</div>
       <div id="rt-pres"></div>`;
     if (r && !r.error) drawResult($('rt-pres'), { ...r, tool: t }, 'step', 'Output of this step');
   }
@@ -926,7 +945,7 @@
     refreshFlow();
   }
   const PIPE_TEMPLATES = [
-    { name: 'Labs around the MRI date, then a cohort file', start: 'Lab export', steps: [{ tool: 'labs', inputs: { other: 'MRI dates' }, params: { before: 90, after: 30 } }, { tool: 'merge', inputs: { other: 'Cohort' }, params: { how: 'left' } }, { tool: 'riskscores' }, { tool: 'statsexport', params: { base: 'labs_cohort' } }] },
+    { name: 'Labs around the MRI date, then a cohort file', start: 'Lab export', steps: [{ tool: 'labs', inputs: { other: 'MRI dates' }, params: { before: 90, after: 30 } }, { tool: 'merge', inputs: { other: 'Cohort' }, params: { how: 'left' } }, { tool: 'riskscores', params: { female: 'F, Female', male: 'M, Male' } }, { tool: 'statsexport', params: { base: 'labs_cohort' } }] },
     { name: 'Cohort: comorbidity, drugs and follow-up time', start: 'Cohort', steps: [{ tool: 'harmonize', params: { cols: ['Smoking status', 'Race', 'Diabetes', 'Heart failure', 'Sex'] } }, { tool: 'exposure', inputs: { other: 'Medications' } }, { tool: 'tte', params: { edate: '' } }, { tool: 'logic' }] },
     { name: 'MRI reports: findings, then de-identify', start: 'MRI reports', steps: [{ tool: 'textmine' }, { tool: 'deid', params: { shift: true, scrub: ['Report Text'] } }] },
     { name: 'Matched analysis with sensitivity checks', start: 'Cohort', steps: [{ tool: 'harmonize', params: { cols: ['Diabetes', 'Heart failure', 'Sex'] } }, { tool: 'psm', params: { trt: 'Anticoagulant', covs: ['Age', 'Sex', 'Hypertension', 'Diabetes'] } }, { tool: 'sens', params: { out: 'ICH at follow-up', exp: 'Anticoagulant', covs: ['Age', 'Hypertension'], vars: [{ label: 'Unadjusted', kind: 'nocov' }, { label: 'Without implausible ages', kind: 'exclge', col: 'Age', value: '120' }, { label: 'Poor outcome (mRS 3 or more)', kind: 'ocut', col: 'mRS 90 days', value: '3' }] } }] },
@@ -941,7 +960,9 @@
     if (tp.steps.some((x) => (x.inputs || {}).other && !S.ws.tables[x.inputs.other])) toast('This template expects tables from the made-up sample; pick your own tables in each step.');
     refreshFlow();
   }
-  function pipeJson() { return JSON.stringify({ kind: 'research-toolkit-pipeline', version: 1, name: P.name, start: S.ws.start, note: 'Settings only. No data is stored in this file.', steps: P.steps.map((s) => ({ tool: s.tool, off: s.off, inputs: Object.fromEntries(Object.entries(s.inputs).map(([k, v]) => [k, v && v.startsWith('@step:') ? '@step:' + (stepIndex(v.slice(6)) + 1) : v && v.startsWith('@extra:') ? `@extra:${stepIndex(v.split(':')[1]) + 1}:${v.split(':').slice(2).join(':')}` : v])), params: Object.fromEntries(Object.entries(s.params).filter(([k]) => !k.startsWith('__'))) })) }, null, 2); }
+  // second pass: the date setting and the per-column date answers are saved with the pipeline (settings only, no data)
+  const dateAnsClean = (o) => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([k, v]) => typeof k === 'string' && (v === 'dmy' || v === 'mdy')));
+  function pipeJson() { return JSON.stringify({ kind: 'research-toolkit-pipeline', version: 1, name: P.name, start: S.ws.start, note: 'Settings only. No data is stored in this file.', dateOrder: RT.dateOrder, dateAnswers: dateAnsClean(RT.dateAnswers), steps: P.steps.map((s) => ({ tool: s.tool, off: s.off, inputs: Object.fromEntries(Object.entries(s.inputs).map(([k, v]) => [k, v && v.startsWith('@step:') ? '@step:' + (stepIndex(v.slice(6)) + 1) : v && v.startsWith('@extra:') ? `@extra:${stepIndex(v.split(':')[1]) + 1}:${v.split(':').slice(2).join(':')}` : v])), params: Object.fromEntries(Object.entries(s.params).filter(([k]) => !k.startsWith('__'))) })) }, null, 2); }
   function loadPipeJson(text) {
     const j = JSON.parse(text); if (j.kind !== 'research-toolkit-pipeline' || !Array.isArray(j.steps)) throw new Error('This file is not a saved pipeline.');
     const OLD = { recode: 'harmonize', 'harmonize-v1': 'harmonize' };
@@ -949,6 +970,8 @@
     for (const s of steps) for (const [k, v] of Object.entries(s.inputs)) { if (typeof v !== 'string') { delete s.inputs[k]; continue; } const m = v.match(/^@(step|extra):(\d+)(?::(.*))?$/); if (m) { const ref = steps[+m[2] - 1]; s.inputs[k] = ref ? (m[1] === 'step' ? '@step:' + ref.id : `@extra:${ref.id}:${m[3]}`) : ''; } }
     P.steps = steps; P.results = []; P.name = String(j.name || 'Loaded pipeline').slice(0, 80); P.sel = steps[0] ? steps[0].id : null; P.peek = null;
     if (j.start && S.ws.tables[j.start]) S.ws.start = j.start;
+    if (j.dateOrder === 'auto' || j.dateOrder === 'dmy' || j.dateOrder === 'mdy') RT.dateOrder = j.dateOrder;
+    if (j.dateAnswers) RT.dateAnswers = { ...RT.dateAnswers, ...dateAnsClean(j.dateAnswers) };
   }
 
   /* ---------------- saving ---------------- */
@@ -1048,6 +1071,8 @@
       case 'pipestart': S.ws.start = d.t; P.results = []; go('pipeline'); break;
       case 'runall': runPipe(); break;
       case 'runto': runPipe(+d.i); break;
+      case 'dateans': { RT.dateAnswers = { ...RT.dateAnswers, [d.col]: d.o === 'dmy' ? 'dmy' : 'mdy' }; toast(`Dates in "${d.col}" will be read ${d.o === 'dmy' ? 'day first' : 'month first'}. Saved with the pipeline.`); if (d.where === 'pipe') runPipe(+d.i); else runToolPage(true); break; }
+      case 'dateclear': RT.dateAnswers = {}; toast('Date answers cleared. TAL will ask again where a column could be read either way.'); render(); break;
       case 'saveall': await saveAllPipe(); break;
       case 'addend': saveStepForm(); P.adding = P.steps.length; P.peek = null; P.pickq = ''; refreshFlow(); break;
       case 'closepick': P.adding = null; refreshFlow(); break;
@@ -1098,7 +1123,7 @@
     if (el.matches('[data-hordered]')) { const v = el.checked; hEdit(el, ({ full }) => { const R = full(); R.ordered = v; return R; }); return; }
     if (el.matches('[data-hcuts]')) { const cuts = el.value.split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean).map(Number); if (cuts.some((x) => !Number.isFinite(x))) { toast('Type numbers only, separated by commas.'); return; } hEdit(el, ({ c, full }) => { const R = full(); return { ...R, cuts, binPreset: null, groups: R.groups.filter((g) => g.missing), prev: hSnap(c, 'before you changed the ranges') }; }); return; }
     if (el.matches('[data-hperiod]')) { const v = el.value; hEdit(el, ({ c, full }) => { const R = full(); return { ...R, period: v, groups: R.groups.filter((g) => g.missing), prev: hSnap(c, 'before you changed the periods') }; }, v === 'cuts' ? 'Type the dates that start each period below.' : undefined); return; }
-    if (el.matches('[data-hdcuts]')) { const d = el.value.split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean); const bad = d.filter((x) => RT.date(x) == null); if (bad.length) { toast(`Could not read ${bad[0]} as a date.`); return; } const iso = d.map((x) => RT.iso(RT.date(x))); hEdit(el, ({ c, full }) => { const R = full(); return { ...R, period: 'cuts', dcuts: iso, groups: R.groups.filter((g) => g.missing), prev: hSnap(c, 'before you changed the periods') }; }); return; }
+    if (el.matches('[data-hdcuts]')) { const d = el.value.split(/[,;]+/).map((x) => x.trim()).filter(Boolean); const bad = d.filter((x) => RT.date(x) == null); if (bad.length) { toast(`Could not read ${bad[0]} as a date.`); return; } const iso = d.map((x) => RT.iso(RT.date(x))); hEdit(el, ({ c, full }) => { const R = full(); return { ...R, period: 'cuts', dcuts: iso, groups: R.groups.filter((g) => g.missing), prev: hSnap(c, 'before you changed the periods') }; }); return; }
     if (el.matches('[data-href]')) { const v = el.value; hEdit(el, ({ full }) => { const R = full(); R.ref = v; return R; }); return; }
     if (el.dataset.hcode != null && el.matches('[data-hcode]')) { const k = el.dataset.hcode, v = el.value.trim(); hEdit(el, ({ full }) => { const R = full(); const gi = R.groups.findIndex((g) => !g.unsorted && g.values.includes(k)); const name = v || k; if (gi >= 0 && R.groups[gi].values.length === 1) R.groups[gi].name = name; else { if (gi >= 0) R.groups[gi].values = R.groups[gi].values.filter((x) => x !== k); R.groups.push({ name, values: [k] }); } return R; }); return; }
     if (el.matches('[data-husesaved]')) { const x = myRecs()[+el.value]; if (!x) return; hEdit(el, ({ c }) => ({ ...x.recipe, approved: false, approval: null, prev: hSnap(c, 'before you used a kept recipe') }), `Used the kept "${x.name}" recipe. Look it over, then approve it for this table.`); return; }
@@ -1265,9 +1290,10 @@
       let body = '';
       if (sel) {
         try {
-          const ref = SG.data.describeTable(api.table(sel), { kind: 'toolkit-table', name: sel, step: null });
+          const ref = SG.data.describeTable(api.table(sel), { kind: 'toolkit-table', name: sel, step: null }); const flags = RT.figFlags ? RT.figFlags(api.table(sel), ref) : [];
           body = `<div class="rt-tiles"><div class="rt-tile"><b>${fmtN(ref.nRows)}</b><span>rows</span></div><div class="rt-tile"><b>${ref.columns.length}</b><span>columns</span></div><div class="rt-tile"><b>${esc(ref.fingerprint.value.slice(0, 12))}</b><span>table fingerprint (SHA-256, first 12)</span></div></div>
-            <div class="rt-tw" style="margin-top:12px"><table><tr><th>Column</th><th>Read as</th><th>Missing</th><th>Levels or note</th></tr>${ref.columns.map((c) => `<tr><td>${esc(c.name)}</td><td>${esc(c.role)}</td><td class="n">${c.nMissing}</td><td>${esc(c.levels ? c.levels.slice(0, 8).join(', ') + (c.levels.length > 8 ? ` … (${c.levels.length})` : '') : c.nNonNumeric ? `${c.nNonNumeric} text entries left out of numbers` : c.coding ? 'coded 1 = event, 0 = other' : '')}</td></tr>`).join('')}</table></div>`;
+            <div class="rt-tw" style="margin-top:12px"><table><tr><th>Column</th><th>Read as</th><th>Missing</th><th>Levels or note</th><th>TAL's check</th></tr>${ref.columns.map((c, k) => { const lv = c.levels ? RT.natSort(c.levels) : null; return `<tr><td>${esc(c.name)}</td><td>${esc(c.role)}</td><td class="n">${c.nMissing}</td><td>${esc(lv ? lv.slice(0, 8).join(', ') + (lv.length > 8 ? ` … (${lv.length})` : '') : c.nNonNumeric ? `${c.nNonNumeric} text entries left out of numbers` : c.coding ? 'coded 1 = event, 0 = other' : '')}</td><td class="small">${esc(flags[k] || '')}</td></tr>`; }).join('')}</table></div>
+            ${flags.some(Boolean) ? `<p class="rt-warnbox small" style="margin-top:8px">${flags.filter(Boolean).length} column${flags.filter(Boolean).length > 1 ? 's are' : ' is'} read differently by the figure engine and the rest of TAL (see "TAL's check"). The engine's reading has not been changed yet; fix the column in TAL or check the plot.</p>` : ''}`;
         } catch (e) { body = `<p class="rt-err">${esc(e.message)}</p>`; }
       }
       main.innerHTML = `<div class="rt-toolhead"><span class="rt-bigic c-red">${ic('chart')}</span><div style="flex:1 1 400px"><p class="rt-kick"><span class="dot c-red"></span>Figures</p><h1 class="rt-h1">Figure data check</h1><p class="rt-lede" style="margin:0">Shows how the figure engine reads a table before you plot it: each column's type, its levels and missing values, and a fingerprint that later ties a figure to this exact data. The figure editor itself is still being built.</p></div></div>

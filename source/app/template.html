@@ -74,6 +74,10 @@ summary{cursor:pointer;color:var(--sky);font-weight:600;min-height:32px}
 .tile{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
 .tile b{display:block;font-size:34px;font-weight:300;line-height:1.1}
 .tile span{color:var(--mute);font-size:14px}
+.review{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin:0 0 22px}
+.revgrid{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.revbtn b{font-weight:600;margin-right:4px}.revbtn[aria-pressed=true]{outline:2px solid var(--accent,#5aa0e6)}
+.ufix{display:inline-flex;gap:4px;flex-wrap:wrap;margin:2px 0 6px}.ufix input[type=text]{min-width:9em}
 .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:22px}
 .bars div.b{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr) auto;gap:10px;align-items:center;margin:7px 0;font-size:14px}
 .track{height:12px;background:var(--deep);border-radius:6px;overflow:hidden}
@@ -205,7 +209,7 @@ table.miss td .btn{min-height:36px;padding:6px 12px;font-size:13px}
         <div class="grid" style="margin-top:6px">
           <label class="f"><b>Sheet</b><select id="labSheet"></select></label>
           <label class="f"><b>Header row</b><input type="number" id="labHeader" min="1" step="1"></label>
-          <label class="f"><b>Dates like 03/04/2024</b><select id="dateOrder"><option value="auto">Work it out</option><option value="mdy">Month first (US): March 4</option><option value="dmy">Day first: 3 April</option></select></label>
+          <label class="f"><b>Dates like 03/04/2024</b><select id="dateOrder"><option value="auto">Work it out per column; ask when unclear</option><option value="mdy">Month first (US): March 4, every column</option><option value="dmy">Day first: 3 April, every column</option></select></label>
         </div>
         <p class="note" id="dateMsg"></p>
         <div class="grid" id="labMap"></div>
@@ -217,11 +221,13 @@ table.miss td .btn{min-height:36px;padding:6px 12px;font-size:13px}
   </section>
 
   <section class="step" id="s2" data-page="2" hidden>
-    <div class="step-h"><span class="num">2</span><div><h2>Clean</h2><p class="mute small">Values that can't be real are left out (never deleted from your file) and units are made the same for each lab. Check the list, then go on. Type your own lowest or highest to change a range.</p></div></div>
-    <label class="chk"><input type="checkbox" id="plaus" checked> Use the default ranges (your own ranges always apply)</label>
+    <div class="step-h"><span class="num">2</span><div><h2>Clean</h2><p class="mute small">Values that can't be real are left out (never deleted from your file) and units are made the same for each lab. Check the list, then go on. Type your own lowest or highest to change a plausibility limit. Plausibility limits only catch impossible values; they are not reference intervals or diagnostic cut-offs. A row with a blank or unknown unit is left out unless you resolve the unit here, with a reason.</p></div></div>
+    <label class="chk"><input type="checkbox" id="plaus" checked> Use the built-in plausibility limits (limits you type always apply)</label>
     <div class="scroll"><table class="labs stack" id="labList"></table></div>
     <p class="note" style="margin-top:10px">Urine, CSF and other fluid tests start unticked, because their units and ranges differ from blood. Give two names the same output name to merge them, for example "PLATELET COUNT" and "Platelets". Ranges marked "judgement" are wide limits for catching errors, not clinical cut-offs.</p>
-    <div class="grid" style="margin-top:14px"><label class="f"><b>Results like "&lt;0.2" or "&gt;8.0"</b><select id="censored"><option value="keep">Keep the number and mark it</option><option value="half">Use half the limit for "&lt;" values</option><option value="exclude">Leave them out</option></select></label></div>
+    <div class="grid" style="margin-top:14px"><label class="f"><b>Results like "&lt;0.2" or "&gt;8.0"</b><select id="censored"><option value="keep">Keep the number and mark it</option><option value="half">Use half the limit for "&lt;" values</option><option value="exclude">Leave them out</option></select></label>
+      <label class="f"><b>Means and medians that would include them</b><select id="censAgg"><option value="block">Don't compute (blank, with the reason)</option><option value="asset">Compute with the value at the limit (named in the output)</option></select></label></div>
+    <p class="note">A result like "&lt;0.2" is not an exact number. It stays in every table with its qualifier. By default TAL won't average it with other values.</p>
     <div class="wnav"><button class="btn alt" type="button" data-step="1">Back</button><span class="wnav-gap"></span><button class="btn" type="button" data-step="3" id="next3">Next: anchor date</button></div>
   </section>
 
@@ -302,8 +308,10 @@ table.miss td .btn{min-height:36px;padding:6px 12px;font-size:13px}
     <details id="moreExtra"><summary>Extra measures after the anchor date</summary>
       <label class="chk"><input type="checkbox" id="extra"> Add highest, lowest and change after the anchor date</label>
       <div id="extraOpts" hidden>
-        <div class="grid"><label class="f"><b>Follow-up after the anchor (days)</b><input type="number" id="fuDays" min="1" max="365" value="7"></label></div>
-        <p class="note">The matched value is the baseline. Creatinine also gets a KDIGO stage from lab values alone (rise of 0.3 mg/dL within 48 hours, or 1.5, 2 or 3 times baseline within 7 days). Platelets also get the percent fall and a "fall of 50% or more" column. These are screening columns, not diagnoses.</p>
+        <div class="grid"><label class="f"><b>Follow-up after the anchor (days)</b><input type="number" id="fuDays" min="1" max="365" value="7"></label>
+          <label class="f"><b>Creatinine baseline for KDIGO</b><select id="kbase"><option value="recent">Most recent before the anchor</option><option value="lowest">Lowest before the anchor</option></select></label>
+          <label class="f"><b>Baseline look-back (days before the anchor)</b><input type="number" id="kLook" min="0" max="3650" placeholder="same as the creatinine window"></label></div>
+        <p class="note">Highest, lowest and change use the matched value. Creatinine also gets a KDIGO stage from lab values alone, against a baseline taken only from before the anchor (never on or after the anchor day): rise of 0.3 mg/dL within 48 hours, or 1.5, 2 or 3 times baseline up to day 7. With no creatinine before the anchor, or none after it, the stage is left blank with the reason. Platelets also get the percent fall and a "fall of 50% or more" column. These are screening columns, not diagnoses.</p>
       </div>
     </details>
 
@@ -401,6 +409,7 @@ table.miss td .btn{min-height:36px;padding:6px 12px;font-size:13px}
     <h2 id="resHead" style="font-size:clamp(26px,3.6vw,36px);font-weight:300;line-height:1.1"></h2>
     <p class="mute" id="resSub"></p>
     <div class="tiles" id="tiles"></div>
+    <div class="review" id="revBox"></div>
     <div class="save">
       <h3 style="margin-top:0">Save your files</h3>
       <div class="row">

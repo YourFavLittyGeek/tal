@@ -21,7 +21,7 @@ const runs=[
  ['medsnorm',{main:T['Medications']},{}],
  ['phenotype',{main:T['Cohort']},{crit:[{label:'I10 code',table:'Diagnoses',col:'ICD-10 Code',test:'code',value:'I10',n:1},{label:'HTN flag',table:'Cohort',col:'Hypertension',test:'yes'}],idx:'Index Date'}],
  ['comorb',{main:T['Diagnoses'],other:T['Cohort']},{pidx:'Index Date'}],
- ['riskscores',{main:T['Cohort']},{}],
+ ['riskscores',{main:T['Cohort']},{female:'F, Female',male:'M, Male'}], // second pass: the female values are now required (Selim, Dec 16 2026)
  ['scales',{main:T['PHQ-9 survey']},{items:T['PHQ-9 survey'].cols.slice(1,10),maxMiss:1}],
  ['textmine',{main:T['MRI reports']},{}],
  ['testchoose',{main:T['Cohort']},{out:'NIHSS admission',grp:'Anticoagulant'}],

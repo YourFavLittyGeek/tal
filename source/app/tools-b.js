@@ -13,7 +13,7 @@
     desc: 'Defines a condition from several sources at once, for example hypertension = an I10 code, or 2 systolic readings of 140 or more, or an antihypertensive. Each patient gets Yes/No and which rules were met.',
     inputs: [{ key: 'main', label: 'Patients (one row per patient)' }],
     params: [{ key: 'mrn', label: 'Patient ID', type: 'col', guess: MRN, need: true }, { key: 'name', label: 'Phenotype name', type: 'text', def: 'Hypertension' },
-      { key: 'crit', label: 'Rules', type: 'list', def: [], fields: [{ key: 'label', label: 'Name', type: 'text' }, { key: 'table', label: 'Table', type: 'table' }, { key: 'col', label: 'Column', type: 'tcol' }, { key: 'test', label: 'Test', type: 'select', options: [['code', 'code starts with'], ['text', 'text contains'], ['ge', 'number at least'], ['le', 'number at most'], ['yes', 'is yes / 1']] }, { key: 'value', label: 'Value(s)', type: 'text' }, { key: 'n', label: 'Times needed', type: 'num' }, { key: 'idcol', label: 'Patient ID column (blank = guess)', type: 'tcol' }, { key: 'datecol', label: 'Date column (blank = guess)', type: 'tcol' }] },
+      { key: 'crit', label: 'Rules', type: 'list', def: [], fields: [{ key: 'label', label: 'Name', type: 'text' }, { key: 'table', label: 'Table', type: 'table' }, { key: 'col', label: 'Column', type: 'tcol' }, { key: 'test', label: 'Test', type: 'select', options: [['code', 'code starts with'], ['text', 'text contains'], ['ge', 'number at least'], ['le', 'number at most'], ['yes', 'is yes / 1']] }, { key: 'value', label: 'Value(s)', type: 'text' }, { key: 'n', label: 'Times needed', type: 'num' }, { key: 'count', label: 'Count times as', type: 'select', options: [['rows', 'Every matching row (as before)'], ['days', 'Separate days only']] }, { key: 'idcol', label: 'Patient ID column (blank = guess)', type: 'tcol' }, { key: 'datecol', label: 'Date column (blank = guess)', type: 'tcol' }] },
       { key: 'combine', label: 'Phenotype is Yes when', type: 'select', def: 'any', options: [['any', 'any rule is met'], ['all', 'all rules are met'], ['k2', 'at least 2 rules are met']] },
       { key: 'idx', label: 'Index date column (optional, limits rules to a window)', type: 'col', guess: /index|anchor/i }, { key: 'before', label: 'Days before index', type: 'num', def: 365 }, { key: 'after', label: 'Days after index', type: 'num', def: 0 }],
     run(I, P, ctx) {
@@ -22,7 +22,7 @@
       if (!crit.length) throw new Error('Add at least one rule: pick a table, a column and a test.');
       // shared fixes A (exact IDs, blank never matches), C (rule columns can be chosen; better guesses; columns used are reported),
       // H (negated text matches are counted and flagged, still counted as before), I (code ranges, several codes per cell), J (blank values stop)
-      const idxOf = new Map(); t.rows.forEach((r) => { const m = RT.mrn(r[im]); if (m) idxOf.set(m, ii >= 0 ? RT.date(r[ii]) : null); });
+      const idxOf = new Map(), seenPt = new Map(); let dupPts = 0, noIdx = 0; t.rows.forEach((r) => { const m = RT.mrn(r[im]); if (!m) return; const d = ii >= 0 ? RT.date(r[ii]) : null; if (seenPt.has(m)) { if (seenPt.get(m) !== d) dupPts++; } else if (ii >= 0 && d == null) noIdx++; seenPt.set(m, d); idxOf.set(m, d); }); // R3, P3: counted
       if (ii >= 0) { if (P.before === '' || P.before == null || P.after === '' || P.after == null) throw new Error('Fill in "Days before index" and "Days after index" (0 is allowed), or clear the index date column.'); }
       const used = [], notes = [];
       const NEG = /\b(no|not|denies|denied|without|negative for|free of|absence of|ruled out|r\/o)\b[^.;:]{0,40}$/i;
@@ -37,10 +37,13 @@
         const vals = c.test === 'code' ? RT.codeList(c.value || '') : String(c.value || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
         if (c.test === 'code' && vals.bad.length) throw new Error(`Rule ${k + 1}: TAL could not read ${vals.bad.map((x) => `"${x}"`).join(', ')} as a code or range. Type it another way (for example I60-I69).`);
         const test = (v) => c.test === 'code' ? RT.codeHit(v, vals) : c.test === 'text' ? vals.some((x) => RT.lc(v).includes(x)) : c.test === 'ge' ? RT.num(v) != null && RT.num(v) >= +c.value : c.test === 'le' ? RT.num(v) != null && RT.num(v) <= +c.value : yes(v);
-        const cnt = new Map(); let negHits = 0, blankIds = 0;
+        const cnt = new Map(), dayKeys = new Set(); let negHits = 0, blankIds = 0, noIdxHits = 0; const byDays = c.count === 'days';
+        if (byDays && cd < 0) throw new Error(`Rule ${k + 1}: "Separate days only" needs a date column in ${c.table}. Choose it in the rule.`);
         for (const r of T.rows) {
           if (!test(r[cc])) continue; const m = RT.mrn(r[cm]); if (!m) { blankIds++; continue; } const ix = idxOf.get(m);
           if (ii >= 0 && ix != null && cd >= 0) { const d = RT.date(r[cd]); if (d == null) continue; const dd = RT.days(ix, d); if (dd < -(+P.before) || dd > +P.after) continue; }
+          if (ii >= 0 && ix == null && cd >= 0) noIdxHits++; // P3, open question Q1: still counted with any date, as before, and flagged
+          if (byDays) { const d = RT.date(r[cd]); if (d == null) continue; const key = m + '|' + RT.dayOf(d); if (dayKeys.has(key)) continue; dayKeys.add(key); } // P5
           if (c.test === 'text') { const low = RT.lc(r[cc]); if (vals.some((x) => { const at = low.indexOf(x); return at >= 0 && NEG.test(low.slice(0, at)); })) negHits++; }
           cnt.set(m, (cnt.get(m) || 0) + 1);
         }
@@ -48,9 +51,15 @@
         used.push(`Rule ${k + 1} (${label}): patient ID "${T.cols[cm]}"${cmG ? ' (guessed)' : ''}${ii >= 0 ? `, date ${cd >= 0 ? `"${T.cols[cd]}"${cdG ? ' (guessed)' : ''}` : 'none (window not applied)'}` : ''}`);
         if (negHits) notes.push(`Rule ${k + 1}: ${negHits} matching row${negHits > 1 ? 's look' : ' looks'} negated ("no", "denies", "without"... before the word). "Text contains" still counts ${negHits > 1 ? 'them' : 'it'}; check those rows.`);
         if (blankIds) notes.push(`Rule ${k + 1}: ${blankIds} matching row${blankIds > 1 ? 's have' : ' has'} no patient ID and ${blankIds > 1 ? 'were' : 'was'} not counted.`);
+        if (noIdxHits) notes.push(`Rule ${k + 1}: ${noIdxHits} matching row${noIdxHits > 1 ? 's belong' : ' belongs'} to patients with no readable index date, so the window could not be applied and ${noIdxHits > 1 ? 'they were' : 'it was'} counted with any date (open choice: leave out or count, not yet decided).`);
+        if (ii >= 0 && cd < 0) notes.push(`Rule ${k + 1}: ${c.table} has no date column, so the window was not applied to this rule.`); // P4
+        if ((+c.n || 1) > 1 && !byDays) notes.push(`Rule ${k + 1} needs ${+c.n} times and counts every matching row, so one reading entered twice, or two readings on the same day, count as 2. Choose "Separate days only" if your definition needs separate days (open choice, not yet decided).`);
         return { label, n: Math.max(1, +c.n || 1), cnt };
       });
       const blankPts = t.rows.filter((r) => !RT.mrn(r[im])).length; if (blankPts) notes.push(`${blankPts} patient row${blankPts > 1 ? 's have' : ' has'} no patient ID, so no rule can be met for ${blankPts > 1 ? 'them' : 'it'} (shown as No).`);
+      if (noIdx) notes.push(`${noIdx} patient${noIdx > 1 ? 's have' : ' has'} no readable index date, so their rules are not limited to the window.`);
+      if (dupPts) notes.push(`${dupPts} patient ID${dupPts > 1 ? 's are' : ' is'} on more than one patient row with different index dates; the last index date was used.`);
+      if (P.combine === 'k2' && crit.length < 2) notes.push('"At least 2 rules" is chosen but there is only one rule, so no patient can be Yes.'); // P9
       const need = P.combine === 'all' ? crit.length : P.combine === 'k2' ? 2 : 1; const R = [], W = []; const per = hitsPer.map(() => 0); let pos = 0;
       for (const r of t.rows) { const m = RT.mrn(r[im]); const met = hitsPer.map((h, k) => { const ok = !!m && (h.cnt.get(m) || 0) >= h.n; if (ok) per[k]++; return ok; }); const y = met.filter(Boolean).length >= need; if (y) pos++; R.push(y ? 'Yes' : 'No'); W.push(hitsPer.filter((_, k) => met[k]).map((h) => h.label).join('; ')); }
       RT.addCol(t, P.name || 'Phenotype', R); RT.addCol(t, `${P.name || 'Phenotype'}: rules met`, W);
@@ -65,62 +74,177 @@
       { key: 'pmrn', label: 'Patients: ID', type: 'col', of: 'other', guess: MRN }, { key: 'pidx', label: 'Patients: index date', type: 'col', of: 'other', guess: [/index|anchor/i, /date/i], not: /birth|\bdob\b|death|died/i },
       { key: 'look', label: 'Use codes from this many days before the index date (blank = all before)', type: 'num', def: 365 },
       { key: 'which', label: 'Scores', type: 'select', def: 'both', options: [['both', 'Charlson and Elixhauser'], ['charlson', 'Charlson only'], ['elix', 'Elixhauser only']] }],
+    /* Second-pass fixes (tool-audits/30 H5, H6, M5; Selim's decision "ICD-10 only, report ICD-9", Dec 16 2026):
+       - each code in a cell is sorted by its shape into ICD-10, ICD-9 or unreadable; only ICD-10-shaped codes are matched
+         against the ICD-10 lists, so ICD-9 E860-E879 no longer count as Elixhauser fluid disorders, nor E890 as hypothyroidism;
+       - a code written E8xx or E9xx with no dot could be either system: when the file has any code that can only be ICD-9,
+         these are taken as ICD-9 (not scored); otherwise they are read as ICD-10. Either way they are counted in a note;
+       - every patient gets the counts of codes scored, ICD-9 codes not scored, unreadable codes and codes with an unreadable
+         date, and a Coverage column; a patient with ICD-9 or unreadable codes is marked incomplete, never scored as if complete;
+       - the shape check is not a full code check (that needs the ICD-10-CM code set): I21XYZ still has an ICD-10 shape. */
     run(I, P) {
       const D = I.main, dm = RT.ci(D, P.mrn), dc = RT.ci(D, P.code), dd = RT.ci(D, P.date);
       const CH = REF.CHARLSON.map(([k, n, c, w1, w2]) => ({ k, n, pre: RT.codeList(c), w1, w2 })), EL = REF.ELIX.map(([k, n, c, w]) => ({ k, n, pre: RT.codeList(c), w }));
       let pts = null, idx = new Map();
       if (I.other && P.pmrn) { const O = I.other, om = RT.ci(O, P.pmrn), oi = RT.ci(O, P.pidx); pts = O.rows.map((r) => RT.mrn(r[om])); if (oi >= 0) O.rows.forEach((r) => { const m = RT.mrn(r[om]); if (m) idx.set(m, RT.date(r[oi])); }); }
-      const per = new Map(); let used = 0, skipped = 0, badD = 0, blankD = 0; // shared fix D: unreadable dates counted apart; A: blank IDs never match
+      const ptRows = pts ? pts.filter(Boolean) : []; const dupPts = ptRows.length - new Set(ptRows).size; const noIdx = pts && P.pidx ? [...new Set(ptRows)].filter((m) => idx.get(m) == null).length : 0; let noIdxCodes = 0;
+      // sort one code by shape: 'i10', 'i9', 'amb' (E8xx/E9xx with no dot) or 'bad'
+      const I10 = /^[A-Z][0-9][0-9A-Z](\.?[0-9A-Z]{1,4})?$/, I9 = /^(\d{3}(\.\d{1,2})?|\d{4,5}|V\d{2}(\.\d{1,2})?|E\d{3}\.\d)$/;
+      const kindOf = (raw) => {
+        let x = raw.trim().toUpperCase(); let sys = '';
+        const pm = x.match(/^ICD[-\s]?(9|10)(?:[-\s]?CM)?\s*[:=]?\s*/); if (pm) { sys = pm[1]; x = x.slice(pm[0].length); }
+        if (!x) return { k: 'bad', c: raw.trim() };
+        if (sys === '9') return { k: I9.test(x) || /^E\d{3,4}$/.test(x) ? 'i9' : 'bad', c: x };
+        if (/^E[89]\d{2,3}$/.test(x)) return { k: sys === '10' ? 'i10' : 'amb', c: x };
+        if (/^V\d{2}(\.\d{1,2})?$/.test(x) && sys !== '10') return { k: 'amb', c: x };
+        if (I10.test(x) && !(/^\d/.test(x))) return { k: 'i10', c: x };
+        if (I9.test(x)) return { k: 'i9', c: x };
+        return { k: 'bad', c: x };
+      };
+      // a cell may hold several codes ("I10; C78.0"); free text like "heart failure" is one unreadable entry
+      const cellCache = new Map();
+      const cellOf = (v) => {
+        const key = RT.str(v); let c = cellCache.get(key); if (c) return c; c = [];
+        for (const part of key.split(/[,;|]+/).map((x) => x.trim()).filter(Boolean)) {
+          const subs = part.split(/\s+/); const ks = subs.map(kindOf);
+          if (subs.length > 1 && ks.some((k) => k.k === 'bad') && !/^ICD/i.test(part)) c.push({ k: 'bad', c: part }); else c.push(...(subs.length > 1 && /^ICD/i.test(part) ? [kindOf(part)] : ks));
+        }
+        cellCache.set(key, c); return c;
+      };
+      const hitCache = new Map(); // C8: each distinct code is matched once
+      const hitsOf = (code) => { let h = hitCache.get(code); if (h) return h; const n = RT.codeNorm(code); h = []; for (const c of CH) if (RT.codeHit(n, c.pre)) h.push('c_' + c.k); for (const c of EL) if (RT.codeHit(n, c.pre)) h.push('e_' + c.k); hitCache.set(code, h); return h; };
+      // file-level rule for E8xx/E9xx with no dot
+      let fileIcd9 = false; for (const r of D.rows) { if (cellOf(r[dc]).some((x) => x.k === 'i9')) { fileIcd9 = true; break; } }
+      const per = new Map(); let used = 0, skipped = 0, badD = 0, blankD = 0, n10 = 0, n9 = 0, nBad = 0, nAmb = 0; const ambSeen = new Map(), badSeen = new Map(), i9Seen = new Map();
+      const ptOf = (m) => per.get(m) || per.set(m, { s: new Set(), rows: 0, i10: 0, i9: 0, bad: 0, badDate: 0 }).get(m);
+      const seen = (mp, k) => mp.set(k, (mp.get(k) || 0) + 1);
       for (const r of D.rows) {
-        const m = RT.mrn(r[dm]); if (!m) { blankD++; continue; } const ix = idx.get(m);
-        if (ix != null && dd >= 0) { const d = RT.date(r[dd]); if (d == null) { badD++; continue; } if (d > ix + RT.DAY - 1 || (P.look !== '' && P.look != null && RT.days(d, ix) > +P.look)) { skipped++; continue; } }
-        used++; const s = per.get(m) || per.set(m, new Set()).get(m); const code = r[dc];
-        for (const c of CH) if (RT.codeHit(code, c.pre)) s.add('c_' + c.k);
-        for (const c of EL) if (RT.codeHit(code, c.pre)) s.add('e_' + c.k);
+        const m = RT.mrn(r[dm]); if (!m) { blankD++; continue; } const ix = idx.get(m); ptOf(m);
+        if (pts && P.pidx && ix == null && idx.has(m)) noIdxCodes++; // C2, open question Q1: still scored from all codes, as before, and flagged
+        if (ix != null && dd >= 0) { const d = RT.date(r[dd]); if (d == null) { badD++; ptOf(m).badDate++; continue; } if (d > ix + RT.DAY - 1 || (P.look !== '' && P.look != null && RT.days(d, ix) > +P.look)) { skipped++; continue; } }
+        used++; const pt = ptOf(m); pt.rows++;
+        for (const x of cellOf(r[dc])) {
+          let k = x.k; if (k === 'amb') { nAmb++; seen(ambSeen, x.c); k = fileIcd9 ? 'i9' : 'i10'; }
+          if (k === 'i10') { n10++; pt.i10++; for (const h of hitsOf(x.c)) pt.s.add(h); }
+          else if (k === 'i9') { n9++; pt.i9++; seen(i9Seen, x.c); }
+          else { nBad++; pt.bad++; seen(badSeen, x.c); }
+        }
       }
       const ids = pts || [...per.keys()]; const cols = ['MRN'], rows = [];
       const doC = P.which !== 'elix', doE = P.which !== 'charlson';
       if (doC) cols.push(...CH.map((c) => `CCI: ${c.n}`), 'Charlson index', 'Charlson index (Quan 2011 weights)');
       if (doE) cols.push(...EL.map((c) => `Elix: ${c.n}`), 'Elixhauser count', 'Elixhauser van Walraven score');
-      const scores = [];
+      cols.push('ICD-10 codes scored', 'ICD-9 codes (not scored)', 'Unreadable codes (not scored)', 'Codes with an unreadable date (not used)', 'Coverage');
+      const scores = [], cScores = []; let nComplete = 0;
       for (const m of ids) {
-        const s = per.get(m) || new Set(); const row = [m];
+        const pt = per.get(m) || { s: new Set(), rows: 0, i10: 0, i9: 0, bad: 0, badDate: 0 }; const s = pt.s; const row = [m]; let cci = null;
         if (doC) {
           const has = (k) => s.has('c_' + k);
           const flags = CH.map((c) => { if (c.k === 'mld' && has('msld')) return 0; if (c.k === 'diab' && has('diabwc')) return 0; if (c.k === 'canc' && has('metacanc')) return 0; return has(c.k) ? 1 : 0; });
-          row.push(...flags, CH.reduce((t, c, i) => t + flags[i] * c.w1, 0), CH.reduce((t, c, i) => t + flags[i] * c.w2, 0)); scores.push(row[row.length - 2]);
+          row.push(...flags, CH.reduce((t, c, i) => t + flags[i] * c.w1, 0), CH.reduce((t, c, i) => t + flags[i] * c.w2, 0)); scores.push(row[row.length - 2]); cci = row[row.length - 2];
         }
         if (doE) {
           const has = (k) => s.has('e_' + k);
           const flags = EL.map((c) => { if (c.k === 'diabunc' && has('diabc')) return 0; if (c.k === 'solidtum' && has('metacanc')) return 0; if (c.k === 'hypunc' && has('hypc')) return 0; return has(c.k) ? 1 : 0; });
           row.push(...flags, flags.reduce((a, b) => a + b, 0), EL.reduce((t, c, i) => t + flags[i] * c.w, 0));
         }
-        rows.push(row);
+        const why = [pt.i9 ? 'ICD-9 codes not scored' : '', pt.bad ? 'unreadable codes not scored' : '', pt.badDate ? 'codes with an unreadable date not used' : ''].filter(Boolean);
+        const cov = why.length ? `Incomplete: ${why.join('; ')}` : !pt.rows ? (per.has(m) ? 'No codes in the window' : 'No diagnosis codes') : 'Complete';
+        if (cov === 'Complete') { nComplete++; if (cci != null) cScores.push(cci); }
+        row.push(pt.i10, pt.i9, pt.bad, pt.badDate, cov); rows.push(row);
       }
       const dist = new Map(); scores.forEach((x) => { const k = x >= 5 ? '5 or more' : String(x); dist.set(k, (dist.get(k) || 0) + 1); });
-      return { table: { cols, rows }, report: [RT.tiles([[rows.length, 'patients'], [used, 'codes used'], [skipped, 'codes outside the window'], [badD, 'codes with an unreadable date (not used)'], [scores.length ? St.median(scores) : '', 'median Charlson index']]), doC ? RT.bars('Patients by Charlson index', [...dist].sort((a, b) => (a[0] > b[0] ? 1 : -1))) : RT.note(''),
+      const top = (mp) => RT.listCounts([...mp].sort((a, b) => b[1] - a[1]).map(([k, n]) => [k, n]), 6).replace(/ rows\)/g, ')');
+      return { table: { cols, rows }, report: [RT.tiles([[rows.length, 'patients'], [nComplete, 'patients with complete coverage'], [n10, 'ICD-10 codes scored'], [n9, 'ICD-9 codes not scored'], [nBad, 'unreadable codes not scored'], [skipped, 'codes outside the window'], [badD, 'codes with an unreadable date (not used)'], [cScores.length ? St.median(cScores) : '', 'median Charlson index (complete coverage only)']]), doC ? RT.bars('Patients by Charlson index', [...dist].sort((a, b) => (a[0] > b[0] ? 1 : -1))) : RT.note(''),
         RT.note(`Columns used: patient ID "${P.mrn}", code "${P.code}"${P.date ? `, date "${P.date}"` : ''}${I.other && P.pidx ? `, index date "${P.pidx}"` : ''}. A cell with several codes is read code by code.${blankD ? ` ${blankD} diagnosis row${blankD > 1 ? 's have' : ' has'} no patient ID and ${blankD > 1 ? 'were' : 'was'} not used.` : ''}`),
-        RT.note('ICD-10 only, using the Quan 2005 coding algorithms. Mild liver disease, uncomplicated diabetes and non-metastatic cancer are not counted when the more severe form is present. Check the code lists against your reference before publication.')] };
+        RT.note('Coverage: "Complete" means every code used for the patient was an ICD-10 code. A patient marked incomplete or with no codes may have conditions that are not scored, so their scores of 0 are not evidence of no disease.'),
+        ...(noIdx ? [RT.note(`${noIdx} patient${noIdx > 1 ? 's have' : ' has'} no readable index date, so ${noIdx > 1 ? 'they were' : 'it was'} scored from all ${noIdxCodes} of ${noIdx > 1 ? 'their' : 'its'} codes, with no window (open choice: leave out or score from all codes, not yet decided).`)] : []),
+        ...(n9 ? [RT.note(`${n9} code${n9 > 1 ? 's look' : ' looks'} like ICD-9 (for example ${top(i9Seen)}). Only ICD-10 lists are built in, so they are not scored and those patients are marked incomplete.`)] : []),
+        ...(nBad ? [RT.note(`${nBad} code${nBad > 1 ? 's are' : ' is'} not readable as ICD-10 or ICD-9 (for example ${top(badSeen)}). They are not scored and those patients are marked incomplete.`)] : []),
+        ...(nAmb ? [RT.note(`${nAmb} code${nAmb > 1 ? 's' : ''} written like ${top(ambSeen)} could be ICD-10 or ICD-9. ${fileIcd9 ? 'This file has ICD-9 codes, so they were taken as ICD-9 and not scored.' : 'This file has no code that can only be ICD-9, so they were read as ICD-10. Check them if the file may hold ICD-9 codes.'}`)] : []),
+        ...(dupPts ? [RT.note(`${dupPts} patient row${dupPts > 1 ? 's repeat' : ' repeats'} an ID already in the patients table, so ${dupPts > 1 ? 'those patients appear' : 'that patient appears'} more than once in the output.`)] : []),
+        ...(I.other && P.pidx ? [RT.note('Codes dated on the index day are counted (open choice: many studies use codes before the index day only; not yet decided).')] : []),
+        RT.note('ICD-10 only, using the Quan 2005 coding algorithms. Codes are sorted by their shape, which is not a full code check: a code with an ICD-10 shape that is not a real code (for example I21XYZ) can still match. Mild liver disease, uncomplicated diabetes and non-metastatic cancer are not counted when the more severe form is present. Check the code lists against your reference before publication.')] };
     },
   });
   RT.tool({
     id: 'riskscores', group: 'clinical', name: 'Stroke and bleeding risk scores', icon: 'heart',
-    desc: 'CHA₂DS₂-VASc and HAS-BLED from yes/no and age columns you already have.',
+    desc: 'CHA₂DS₂-VASc and HAS-BLED from yes/no and age columns you already have. Missing or unreadable items are never counted as "no": the score is given only when every item is known, with the observed points, the highest possible score and the missing count alongside.',
     inputs: [{ key: 'main', label: 'Patients' }],
-    params: [{ key: 'age', label: 'Age', type: 'col', guess: /^age/i }, { key: 'sex', label: 'Sex', type: 'col', guess: /^sex|gender/i }, { key: 'chf', label: 'Heart failure', type: 'col', guess: /chf|heart.?fail/i }, { key: 'htn', label: 'Hypertension', type: 'col', guess: /htn|hypertens/i },
+    params: [{ key: 'age', label: 'Age', type: 'col', guess: /^age/i }, { key: 'sex', label: 'Sex (required)', type: 'col', guess: /^sex|gender/i, need: true }, { key: 'female', label: 'Sex values that mean female (required, comma-separated)', type: 'text', def: '', help: 'For example F, Female. TAL no longer guesses which values mean female.' }, { key: 'male', label: 'Sex values that mean male (optional, comma-separated)', type: 'text', def: '', help: 'If you type these, any other value counts as missing. If you leave this empty, values that are not female count as not female and are listed.' }, { key: 'chf', label: 'Heart failure', type: 'col', guess: /chf|heart.?fail/i }, { key: 'htn', label: 'Hypertension', type: 'col', guess: /htn|hypertens/i },
       { key: 'dm', label: 'Diabetes', type: 'col', guess: /diab|dm$/i }, { key: 'stroke', label: 'Prior stroke, TIA or thromboembolism', type: 'col', guess: /stroke|\btia\b|thrombo|embol/i, not: /dementia|risk|score|outcome|follow/i }, { key: 'vasc', label: 'Vascular disease (MI, PAD, aortic plaque)', type: 'col', guess: [/^vascular|vascular dis|peripheral art|\bpad\b|\bcad\b|\bmi\b|myocard|aortic plaque/i, /vasc/i], not: /cerebro|risk|score|outcome|follow/i },
       { key: 'renal', label: 'HAS-BLED: abnormal renal function', type: 'col', guess: /renal|ckd|dialysis/i }, { key: 'liver', label: 'HAS-BLED: abnormal liver function', type: 'col', guess: /liver|cirrho/i }, { key: 'bleed', label: 'HAS-BLED: prior major bleeding', type: 'col', guess: /bleed/i, not: /follow|outcome|after|within|post|incident|new|\bat\b|\d+\s*(y|yr|year|mo|month|d|day)/i },
       { key: 'inr', label: 'HAS-BLED: labile INR', type: 'col', guess: /labile/i }, { key: 'drugs', label: 'HAS-BLED: antiplatelet or NSAID use', type: 'col', guess: /antiplatelet|nsaid|aspirin/i }, { key: 'alc', label: 'HAS-BLED: alcohol (8+ drinks a week)', type: 'col', guess: /alcohol|etoh/i }],
+    /* Second-pass fixes (tool-audits/30 H3, H4, M6, M7, L1; Selim's decisions of Dec 16 2026):
+       - every item is 1, 0, missing (blank or a missing word) or invalid (any other value); missing and invalid are never 0;
+       - the sex column and the values that mean female are required (no guessing);
+       - per score: the observed points from known items, the highest possible score (observed plus the most each unknown item
+         could add, from the published item weights), the count of missing or invalid items, and a status;
+       - the score itself (columns "CHA2DS2-VASc" and "HAS-BLED") is filled only when every item is known. Neither instrument
+         publishes a rule for scoring with missing items, so a partial sum is marked unavailable, never shown as the score;
+       - no risk category is assigned (TAL had none; categories need validated cut-offs chosen by the researcher). */
     run(I, P) {
-      const t = RT.copy(I.main), g = (r, k) => (P[k] ? r[RT.ci(t, P[k])] : null); const A = [], B = []; const miss = new Set();
+      const t = RT.copy(I.main);
+      if (!P.sex || RT.ci(t, P.sex) < 0) throw new Error('Choose the Sex column. CHA₂DS₂-VASc gives a point for female sex, and TAL does not guess it.');
+      const list = (x) => RT.str(x).split(',').map((v) => v.trim().toLowerCase()).filter(Boolean);
+      const femList = list(P.female), maleList = list(P.male);
+      if (!femList.length) throw new Error('Type the values in the Sex column that mean female (for example F, Female). TAL no longer guesses them.');
+      const both = femList.filter((v) => maleList.includes(v)); if (both.length) throw new Error(`"${both.join('", "')}" is typed as both female and male. Fix one of the two lists.`);
+      const g = (r, k) => (P[k] ? r[RT.ci(t, P[k])] : null);
+      const label = (k) => this.params.find((p) => p.key === k).label.replace(/^HAS-BLED: /, '').replace(/ \(required.*\)$/, '');
+      const MISSW = /^(unknown|unk|not known|not recorded|not documented|missing|n\/?a|na|none recorded|declined|refused|not stated|\.|-|\?|\*)$/i;
+      // item value: 1, 0, 'miss' or 'bad'
+      const item = (v) => { if (RT.blank(v)) return 'miss'; if (typeof v === 'string' && MISSW.test(v.trim())) return 'miss'; const e = RT.ev01(v); return e == null ? 'bad' : e; };
+      // age: a number from 0 to 120; "80 years", "80 y", "80yo" read as 80; "90+", ">89", ">=90" read as at least 90
+      const ageOf = (v) => {
+        if (RT.blank(v)) return { st: 'miss' }; if (typeof v === 'string' && MISSW.test(v.trim())) return { st: 'miss' };
+        let n = RT.num(v); let m;
+        if (n == null && typeof v === 'string') { const s = v.trim().toLowerCase(); if ((m = s.match(/^(\d{1,3}(?:\.\d+)?)\s*(y|yr|yrs|yo|years?|years? old)\.?$/))) n = +m[1]; else if ((m = s.match(/^(\d{2,3})\s*\+$|^>\s*=?\s*(\d{2,3})$|^≥\s*(\d{2,3})$/))) { const k = +(m[1] || m[2] || m[3]); n = /^>\s*(?!=)/.test(s) ? k + 1 : k; } }
+        if (n == null) return { st: 'bad' }; if (n < 0 || n > 120) return { st: 'bad' }; return { st: 'ok', n };
+      };
+      const sexOf = (v) => { if (RT.blank(v)) return 'miss'; const x = RT.str(v).trim().toLowerCase(); if (femList.includes(x)) return 1; if (maleList.length) return maleList.includes(x) ? 0 : MISSW.test(x) ? 'miss' : 'bad'; return MISSW.test(x) ? 'miss' : 0; };
+      const ITEMS = ['chf', 'htn', 'dm', 'stroke', 'vasc', 'renal', 'liver', 'bleed', 'inr', 'drugs', 'alc'];
+      const notChosen = [...(P.age ? [] : ['age']), ...ITEMS.filter((k) => !P[k])];
+      const cnt = { age: { miss: 0, bad: 0 }, sex: { miss: 0, bad: 0 } }; ITEMS.forEach((k) => { cnt[k] = { miss: 0, bad: 0 }; });
+      const badAge = new Map(), badSex = new Map(), notFem = new Map(), badItem = new Map();
+      const out = { A: [], Ao: [], Ah: [], Am: [], As: [], B: [], Bo: [], Bh: [], Bm: [], Bs: [] };
+      const STAT_OK = 'Complete', STAT_NO = 'Unavailable: missing or invalid items (the observed points are a partial sum, not a validated score)';
       for (const r of t.rows) {
-        const age = RT.num(g(r, 'age')), fem = /^f|^w|^2$/i.test(RT.str(g(r, 'sex')).trim()); const y = (k) => { if (!P[k]) { miss.add(k); return 0; } return yes(g(r, k)) ? 1 : 0; };
-        A.push((age >= 75 ? 2 : age >= 65 ? 1 : 0) + (fem ? 1 : 0) + y('chf') + y('htn') + y('dm') + 2 * y('stroke') + y('vasc'));
-        B.push(y('htn') + y('renal') + y('liver') + y('stroke') + y('bleed') + y('inr') + (age > 65 ? 1 : 0) + y('drugs') + y('alc'));
+        // each cell is read once per row and counted once (L1)
+        const age = P.age ? ageOf(g(r, 'age')) : { st: 'miss' };
+        if (P.age && age.st !== 'ok') { cnt.age[age.st]++; if (age.st === 'bad') { const k = RT.str(g(r, 'age')).trim(); badAge.set(k, (badAge.get(k) || 0) + 1); } }
+        const sv = g(r, 'sex'), sx = sexOf(sv);
+        if (sx === 'miss' || sx === 'bad') { cnt.sex[sx]++; if (sx === 'bad') { const k = RT.str(sv).trim(); badSex.set(k, (badSex.get(k) || 0) + 1); } }
+        else if (sx === 0 && !maleList.length) { const k = RT.str(sv).trim(); notFem.set(k, (notFem.get(k) || 0) + 1); }
+        const it = {};
+        for (const k of ITEMS) { if (!P[k]) { it[k] = 'miss'; continue; } const v = g(r, k); it[k] = item(v); if (it[k] === 'miss' || it[k] === 'bad') { cnt[k][it[k]]++; if (it[k] === 'bad') { const key = `${label(k)}: "${RT.str(v).trim()}"`; badItem.set(key, (badItem.get(key) || 0) + 1); } } }
+        // [points if known, highest it could add if unknown]
+        const known = (x) => x === 0 || x === 1;
+        const score = (parts) => { let obs = 0, hi = 0, m = 0; for (const [ok, pts, max] of parts) { if (ok) { obs += pts; hi += pts; } else { hi += max; m++; } } return { obs, hi, m }; };
+        const aOK = age.st === 'ok';
+        const cha = score([[aOK, aOK ? (age.n >= 75 ? 2 : age.n >= 65 ? 1 : 0) : 0, 2], [known(sx), sx === 1 ? 1 : 0, 1], [known(it.chf), it.chf, 1], [known(it.htn), it.htn, 1], [known(it.dm), it.dm, 1], [known(it.stroke), 2 * it.stroke, 2], [known(it.vasc), it.vasc, 1]]);
+        const hb = score([[known(it.htn), it.htn, 1], [known(it.renal), it.renal, 1], [known(it.liver), it.liver, 1], [known(it.stroke), it.stroke, 1], [known(it.bleed), it.bleed, 1], [known(it.inr), it.inr, 1], [aOK, aOK && age.n > 65 ? 1 : 0, 1], [known(it.drugs), it.drugs, 1], [known(it.alc), it.alc, 1]]);
+        out.A.push(cha.m ? '' : cha.obs); out.Ao.push(cha.obs); out.Ah.push(cha.hi); out.Am.push(cha.m); out.As.push(cha.m ? STAT_NO : STAT_OK);
+        out.B.push(hb.m ? '' : hb.obs); out.Bo.push(hb.obs); out.Bh.push(hb.hi); out.Bm.push(hb.m); out.Bs.push(hb.m ? STAT_NO : STAT_OK);
       }
-      RT.addCol(t, 'CHA2DS2-VASc', A); RT.addCol(t, 'HAS-BLED', B);
-      const usedCols = this.params.filter((p) => P[p.key]).map((p) => `${p.label.replace(/^HAS-BLED: /, '')} = "${P[p.key]}"`); // shared fix C: show which column fed each item
-      return { table: t, report: [RT.tiles([[RT.round(St.median(A), 1), 'median CHA₂DS₂-VASc'], [RT.round(St.median(B), 1), 'median HAS-BLED']]), RT.note(`Columns used: ${usedCols.join('; ')}. TAL fills these from column names; check each is a baseline history column, not a lab value or a follow-up outcome.`), RT.note(miss.size ? `No column chosen for: ${[...miss].join(', ')}. Those items counted as 0, so scores may be too low.` : 'HAS-BLED "H" here is any hypertension; the score defines it as uncontrolled (systolic over 160).')] };
+      RT.addCol(t, 'CHA2DS2-VASc', out.A); RT.addCol(t, 'CHA2DS2-VASc observed points', out.Ao); RT.addCol(t, 'CHA2DS2-VASc highest possible', out.Ah); RT.addCol(t, 'CHA2DS2-VASc unknown items', out.Am); RT.addCol(t, 'CHA2DS2-VASc status', out.As);
+      RT.addCol(t, 'HAS-BLED', out.B); RT.addCol(t, 'HAS-BLED observed points', out.Bo); RT.addCol(t, 'HAS-BLED highest possible', out.Bh); RT.addCol(t, 'HAS-BLED unknown items', out.Bm); RT.addCol(t, 'HAS-BLED status', out.Bs);
+      const usedCols = this.params.filter((p) => P[p.key] && p.type === 'col').map((p) => `${label(p.key)} = "${P[p.key]}"`); // shared fix C
+      const nts = [RT.note(`Columns used: ${usedCols.join('; ')}. Female values: ${femList.join(', ')}${maleList.length ? `; male values: ${maleList.join(', ')}` : ''}. TAL fills the columns from their names; check each is a baseline history column, not a lab value or a follow-up outcome.`)];
+      nts.push(RT.note('A score is given only when every item is known. When any item is blank, a missing word (unknown, NA, not recorded) or not 1/0 or yes/no, the score is left blank and marked unavailable; "observed points" to "highest possible" is the range the score could be in. Neither score publishes a rule for missing items, so a partial sum is not a validated score. No risk category is assigned.'));
+      const chaOff = notChosen.filter((k) => ['age', 'chf', 'htn', 'dm', 'stroke', 'vasc'].includes(k)).length > 0, hbOff = notChosen.filter((k) => !['chf', 'dm', 'vasc'].includes(k)).length > 0;
+      if (notChosen.length) nts.push(RT.note(`No column chosen for: ${notChosen.map((k) => (k === 'age' ? 'Age' : label(k))).join(', ')}. Those items are unknown for every patient, not counted as "no", so ${[chaOff ? 'no CHA₂DS₂-VASc' : '', hbOff ? 'no HAS-BLED' : ''].filter(Boolean).join(' and ')} score can be complete.`));
+      const per = [['age', 'Age'], ['sex', 'Sex'], ...ITEMS.filter((k) => P[k]).map((k) => [k, label(k)])].filter(([k]) => cnt[k].miss || cnt[k].bad).map(([k, n]) => `${n} ${cnt[k].miss ? `${cnt[k].miss} missing` : ''}${cnt[k].miss && cnt[k].bad ? ', ' : ''}${cnt[k].bad ? `${cnt[k].bad} invalid` : ''}`);
+      if (per.length) nts.push(RT.note(`Unknown items, by column (each cell counted once): ${per.join('; ')}.`));
+      if (badAge.size) nts.push(RT.note(`Ages that are not a number from 0 to 120 were treated as invalid: ${RT.listCounts([...badAge])}. "80 years" and "90+" are read (90+ as at least 90).`));
+      if (badSex.size) nts.push(RT.note(`Sex values that are in neither list were treated as invalid: ${RT.listCounts([...badSex])}.`));
+      if (notFem.size) nts.push(RT.note(`Counted as not female (no sex point): ${RT.listCounts([...notFem].sort((x, y) => y[1] - x[1]), 8)}. Type male values too if any other value should count as missing.`));
+      if (badItem.size) nts.push(RT.note(`Values that are not 1/0 or yes/no were treated as invalid, not as "no": ${RT.listCounts([...badItem].sort((x, y) => y[1] - x[1]), 8)}. A number like an eGFR or an INR value is not read as yes.`));
+      const seen = new Set(t.rows.map((r) => RT.str(g(r, 'sex')).trim().toLowerCase())); const unseen = femList.filter((v) => !seen.has(v));
+      if (unseen.length === femList.length && t.rows.length) nts.push(RT.note(`None of the female values (${femList.join(', ')}) appear in "${P.sex}". Check the list.`));
+      nts.push(RT.note('HAS-BLED "H" here is any hypertension; the score defines it as uncontrolled (systolic over 160).'));
+      const cA = out.A.filter((x) => x !== ''), cB = out.B.filter((x) => x !== '');
+      return { table: t, report: [RT.tiles([[cA.length, 'complete CHA₂DS₂-VASc'], [out.A.length - cA.length, 'CHA₂DS₂-VASc unavailable (missing data)'], [cB.length, 'complete HAS-BLED'], [out.B.length - cB.length, 'HAS-BLED unavailable (missing data)'], [cA.length ? RT.round(St.median(cA), 1) : '', 'median CHA₂DS₂-VASc (complete only)'], [cB.length ? RT.round(St.median(cB), 1) : '', 'median HAS-BLED (complete only)']]), ...nts] };
     },
   });
   RT.tool({
@@ -134,21 +258,28 @@
       { key: 'min', label: 'My own scale: lowest item value', type: 'num', def: 0 }, { key: 'max', label: 'My own scale: highest item value', type: 'num', def: 4 },
       { key: 'rev', label: 'Reverse-scored items (numbers, e.g. 2, 5)', type: 'text', def: '' }, { key: 'name', label: 'Total column name', type: 'text', def: '' }],
     run(I, P) {
-      const t = RT.copy(I.main), S0 = REF.SCALES[P.scale]; const cols = P.items || [];
+      const t = RT.copy(I.main), S0 = REF.SCALES[P.scale]; let cols = P.items || []; const nts = [];
+      // K2: when every ticked column has an item number at the end of its name, items follow those numbers, not the order ticked
+      const tok = (c) => { const m = RT.str(c).match(/(\d+)\s*([a-c])?\s*$/i); return m ? [+m[1], (m[2] || '').toLowerCase()] : null; };
+      if (cols.length > 1 && cols.every(tok)) { const keys = cols.map((c) => tok(c).join('')); if (new Set(keys).size === cols.length) { const sorted = [...cols].sort((x, y) => { const a = tok(x), b = tok(y); return a[0] - b[0] || (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0); }); if (sorted.some((c, i) => c !== cols[i])) { nts.push(`The columns were ticked in another order; items were put in the order of the numbers in their names (${sorted.join(', ')}).`); cols = sorted; } } }
       if (!cols.length) throw new Error('Tick the item columns, in order.');
       if (!S0 && (RT.num(P.min) == null || RT.num(P.max) == null)) throw new Error('My own scale: fill in the lowest and highest item values.'); // shared fix J
       const spec = S0 ? S0.items : cols.map((c) => [c, +P.min, +P.max]);
       if (S0 && cols.length !== spec.length) throw new Error(`${S0.name} has ${spec.length} items; you ticked ${cols.length} columns.`);
-      const rev = new Set(String(P.rev || '').split(/[,\s]+/).map((x) => +x - 1).filter((x) => x >= 0));
+      const rev = new Set(); for (const p of String(P.rev || '').split(/[,\s]+/).filter(Boolean)) { const m = p.match(/^(\d+)\s*[-–]\s*(\d+)$/); if (m) { for (let i = +m[1]; i <= +m[2]; i++) rev.add(i - 1); } else if (/^\d+$/.test(p)) rev.add(+p - 1); else throw new Error(`Reverse-scored items: TAL could not read "${p}". Type item numbers like 2, 5 or a range like 1-3.`); } // K4
+      const step = S0 ? (P.scale === 'barthel' ? 5 : 1) : 0; // K1: built-in items take whole numbers (Barthel in steps of 5)
+      const noProrate = S0 && (P.scale === 'nihss' || P.scale === 'moca'); let notProrated = 0, noEdu = 0; // K3
       const js = cols.map((c) => RT.ci(t, c)), je = RT.ci(t, P.edu); const tot = [], band = [], n = [], flag = []; let outR = 0;
       for (const r of t.rows) {
-        const vals = js.map((j, k) => { const v = RT.num(r[j]); if (v == null) return null; const [, lo, hi] = spec[k]; if (v < lo || v > hi) { outR++; return 'bad'; } return rev.has(k) ? lo + hi - v : v; });
-        const bad = vals.includes('bad'), have = vals.filter((v) => typeof v === 'number'); const missN = vals.length - have.length;
+        const vals = js.map((j, k) => { const v = RT.num(r[j]); if (v == null) return null; const [, lo, hi] = spec[k]; if (v < lo || v > hi || (step && (v - lo) % step !== 0)) { outR++; return 'bad'; } return rev.has(k) ? lo + hi - v : v; });
+        const bad = vals.includes('bad'), have = vals.filter((v) => typeof v === 'number'); const missN = vals.filter((v) => v == null).length; // K6: an out-of-range item is not also counted as missing
         let total = '';
-        if (!bad && missN <= (+P.maxMiss || 0) && have.length) { total = missN ? Math.round((St.sum(have) / have.length) * vals.length) : St.sum(have); if (S0 && S0.edu && je >= 0) { const ed = RT.num(r[je]); if (ed != null && ed <= 12 && total < 30) total += 1; } }
+        let eduMiss = false;
+        if (!bad && missN <= (+P.maxMiss || 0) && have.length && !(missN && noProrate)) { total = missN ? Math.round((St.sum(have) / have.length) * vals.length) : St.sum(have); if (S0 && S0.edu && je >= 0) { const ed = RT.num(r[je]); if (ed != null && ed <= 12 && total < 30) total += 1; if (ed == null) { eduMiss = true; noEdu++; } } }
+        else if (!bad && missN && noProrate && missN <= (+P.maxMiss || 0)) notProrated++;
         tot.push(total); n.push(have.length);
         const b = S0 && total !== '' ? (S0.bands.find(([lo, hi]) => total >= lo && total <= hi) || [])[2] || '' : ''; band.push(b);
-        const f = []; if (bad) f.push('item outside its range'); if (missN > (+P.maxMiss || 0)) f.push(`${missN} items missing`);
+        const f = []; if (bad) f.push(step ? 'item outside its range or not an allowed value' : 'item outside its range'); if (missN > (+P.maxMiss || 0)) f.push(`${missN} item${missN > 1 ? 's' : ''} missing`); if (missN && noProrate && missN <= (+P.maxMiss || 0)) f.push(`${missN} item${missN > 1 ? 's' : ''} missing: ${S0.name} is not prorated, total left blank`); if (eduMiss) f.push('education missing: no point added');
         if (S0 && S0.flag && typeof vals[S0.flag.item] === 'number' && vals[S0.flag.item] >= S0.flag.min) f.push(S0.flag.text);
         flag.push(f.join('; '));
       }
@@ -156,7 +287,10 @@
       RT.addCol(t, nm, tot); if (S0) RT.addCol(t, `${S0.name} category`, band); RT.addCol(t, `${S0 ? S0.name : 'Scale'} items answered`, n); RT.addCol(t, `${S0 ? S0.name : 'Scale'} flags`, flag);
       const bc = new Map(); band.forEach((b) => b && bc.set(b, (bc.get(b) || 0) + 1));
       const scored = tot.filter((x) => x !== '');
-      return { table: t, report: [RT.tiles([[scored.length, 'scored'], [t.rows.length - scored.length, 'not scored'], [outR, 'item values out of range'], [scored.length ? RT.round(St.median(scored), 1) : '', 'median total']]), S0 ? RT.bars('Patients per category', S0.bands.map((b) => [b[2], bc.get(b[2]) || 0])) : RT.note(''), RT.note(S0 && S0.note ? S0.note : '')] };
+      return { table: t, report: [RT.tiles([[scored.length, 'scored'], [t.rows.length - scored.length, 'not scored'], [outR, step ? 'item values out of range or not allowed' : 'item values out of range'], [scored.length ? RT.round(St.median(scored), 1) : '', 'median total']]), S0 ? RT.bars('Patients per category', S0.bands.map((b) => [b[2], bc.get(b[2]) || 0])) : RT.note(''), RT.note(S0 && S0.note ? S0.note : ''),
+        RT.note(`Items used, in order: ${cols.map((c, k) => `${spec[k][0]} = "${c}"`).join('; ')}.`), ...nts.map((x) => RT.note(x)),
+        ...(notProrated ? [RT.note(`${notProrated} row${notProrated > 1 ? 's have' : ' has'} missing items. ${S0.name} totals are not prorated, so these totals were left blank (open choice${P.scale === 'nihss' ? ': total of the tested items, or blank' : ''}, not yet decided).`)] : []),
+        ...(noEdu ? [RT.note(`${noEdu} row${noEdu > 1 ? 's have' : ' has'} no education value, so no education point was added.`)] : [])] };
     },
   });
   // ---- report text miner ----
@@ -169,16 +303,17 @@
   const FINDINGS = {
     cmb: { name: 'Microbleeds', terms: ['microbleeds?', 'micro-bleeds?', 'microhemorrhages?', 'microhaemorrhages?', 'cmbs?', 'cerebral microbleeds?', 'punctate (?:foci|areas?) of (?:susceptibility|blooming|hemosiderin)'], count: true },
     css: { name: 'Cortical superficial siderosis', terms: ['superficial siderosis', 'cortical siderosis', 'css', 'hemosiderin staining (?:along|of) the (?:sulci|cortex|convexity)'] },
-    ich: { name: 'Intracerebral hemorrhage', terms: ['intracerebral hemorrhage', 'intracerebral haemorrhage', 'intraparenchymal hemorrhage', 'parenchymal hemorrhage', 'ich', 'hematoma', 'lobar hemorrhage'] },
+    ich: { name: 'Intracerebral hemorrhage', terms: ['intracerebral hemorrhage', 'intracerebral haemorrhage', 'intraparenchymal hemorrhage', 'parenchymal hemorrhage', 'ich', '(?:intracerebral|intraparenchymal|parenchymal|lobar|basal ganglia|thalamic|cerebellar|pontine|putaminal) hematoma', 'lobar hemorrhage'] }, // X4: a scalp or subdural hematoma is not ICH
     sah: { name: 'Subarachnoid hemorrhage', terms: ['subarachnoid hemorrhage', 'subarachnoid haemorrhage', 'sah', 'convexity sah', 'csah'] },
     infarct: { name: 'Infarct', terms: ['infarcts?', 'infarction', 'ischemic stroke', 'restricted diffusion', 'diffusion restriction'] },
     acute: { name: 'Acute infarct', terms: ['acute infarcts?', 'acute ischemi[ac]', 'acute stroke', 'restricted diffusion', 'diffusion restriction'] },
     lacune: { name: 'Lacunes', terms: ['lacunes?', 'lacunar infarcts?', 'lacunar'] },
     wmh: { name: 'White matter hyperintensity', terms: ['white matter hyperintensit(?:y|ies)', 'wmh', 'leukoaraiosis', 'white matter disease', 'small vessel ischemic (?:disease|changes)', 'periventricular hyperintensit(?:y|ies)', 'microangiopathic changes'] },
-    fazekas: { name: 'Fazekas grade', terms: ['fazekas'], grade: /fazekas(?:\s+(?:grade|score|scale|scale grade))?\s*(?:of|=|:)?\s*(\d)/i },
+    fazekas: { name: 'Fazekas grade', terms: ['fazekas'], grade: /fazekas(?:\s+(?:grade|score|scale|scale grade))?\s*(?:of|=|:)?\s*(\d|iii|ii|i)\b(?:\s*(?:-|–|to|or)\s*(\d|iii|ii|i)\b)?/i },
     aneurysm: { name: 'Aneurysm', terms: ['aneurysms?'], size: true },
     atrophy: { name: 'Atrophy', terms: ['atrophy', 'volume loss', 'atrophic'] },
-    shift: { name: 'Midline shift', terms: ['midline shift', 'mass effect'], size: true },
+    shift: { name: 'Midline shift', terms: ['midline shift'], size: true }, // X5: mass effect is its own finding
+    mass: { name: 'Mass effect', terms: ['mass effect'] },
     edema: { name: 'Edema', terms: ['edema', 'oedema', 'vasogenic'] },
     enh: { name: 'Enhancement', terms: ['enhancement', 'enhancing'] },
   };
@@ -193,7 +328,7 @@
   const COLON_NEG_RE = /^\s*[:=\-–]\s*(?:none|no|nil|absent|negative|not seen|not identified|0)\b(?![.,]\d)/i, COLON_NUM_RE = /^\s*[:=]\s*(\d+)\b(?![.,]\d)/;
   const WORDNUM = { one: 1, single: 1, a: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
   RT.mineText = (text, finding) => {
-    const sents = RT.str(text).replace(/\r/g, '').split(/(?<=[.;!?])\s+|\n+/); let status = '', count = null, grade = null, size = null, snip = '';
+    const sents = RT.str(text).replace(/\r/g, '').split(/(?<=[.;!?])\s+|\n+/); let status = '', count = null, grade = null, size = null, snip = ''; const flags = new Set();
     const termRe = new RegExp(`\\b(${finding.terms.join('|')})\\b`, 'gi'); const rank = { present: 3, uncertain: 2, absent: 1, '': 0 };
     for (const s of sents) {
       termRe.lastIndex = 0; let m;
@@ -206,14 +341,26 @@
         if (rank[st] > rank[status]) { status = st; snip = s.trim().slice(0, 160); }
         if (st === 'present') {
           if (finding.count && COLON_NUM_RE.test(post)) count = Math.max(typeof count === 'number' ? count : 0, +post.match(COLON_NUM_RE)[1]);
-          else if (finding.count) { const c = (pre.split(/\s+/).slice(-4).join(' ').match(/(\d+|one|single|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|several|few|multiple|numerous|innumerable|scattered|countless)\s*(?:\w+\s+){0,3}$/i)); if (c) { const w = c[1].toLowerCase(); const v = /^\d+$/.test(w) ? +w : WORDNUM[w] ?? w; if (typeof v === 'number') count = Math.max(count || 0, v); else if (count == null) count = w; } }
-          if (finding.size) { const z = s.slice(m.index).match(/(\d+(?:\.\d+)?)\s*(mm|cm)\b/i) || pre.match(/(\d+(?:\.\d+)?)\s*(mm|cm)\b(?!.*\d\s*(mm|cm))/i); if (z) { const v = +z[1] * (z[2].toLowerCase() === 'cm' ? 10 : 1); size = Math.max(size || 0, v); } }
+          else if (finding.count && /^\s*\(\s*(?:n\s*=\s*)?\d+\s*\)/i.test(post)) { const v = +post.match(/\d+/)[0]; if (typeof count === 'number' && count !== v) flags.add('more than one count'); count = Math.max(typeof count === 'number' ? count : 0, v); } // X6: "microbleeds (n=5)"
+          else if (finding.count) { const ws = pre.trim().split(/\s+/).filter(Boolean), from = Math.max(0, ws.length - 4); const NUMW = /^(\d+|one|single|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|several|few|multiple|numerous|innumerable|scattered|countless)$/i;
+            for (let i = from; i < ws.length; i++) { const w = ws[i].toLowerCase().replace(/[,:]$/, ''); if (!NUMW.test(w)) continue; const before = (ws[i - 1] || '').toLowerCase(); const v = /^\d+$/.test(w) ? +w : WORDNUM[w] ?? w;
+              if (typeof v === 'number' && (/^(series|image|images|img|im|se|slice|sequence|since|in|from|year|on|#|no\.?)$/.test(before) || (v >= 1900 && v <= 2100))) { flags.add('number near the term not read as a count'); continue; } // X6: "Series 7 image 22", "since 2019"
+              if (typeof v === 'number') { if (typeof count === 'number' && count !== v) flags.add('more than one count'); count = Math.max(count || 0, v); } else if (count == null) count = w; break; } }
+          if (finding.size) { // X7: the largest side of "4 x 3 mm"; the value after "now" or "currently" when an earlier size is also given
+            const DIM = /(\d+(?:\.\d+)?)((?:\s*[x×]\s*\d+(?:\.\d+)?)*)\s*(mm|cm)\b/gi; const after = s.slice(m.index); const all = [...after.matchAll(DIM)];
+            const val = (z) => Math.max(+z[1], ...(z[2] ? z[2].split(/[x×]/i).map((x) => +x).filter((x) => isFinite(x) && x > 0) : [])) * (z[3].toLowerCase() === 'cm' ? 10 : 1);
+            const nowM = after.match(/\b(now|currently|today|presently)\b/i); let z = null;
+            if (nowM && all.length > 1) { z = all.find((x) => x.index > nowM.index) || all[0]; flags.add('earlier size also given; latest used'); } else z = all[0] || pre.match(/(\d+(?:\.\d+)?)((?:\s*[x×]\s*\d+(?:\.\d+)?)*)\s*(mm|cm)\b(?!.*\d\s*(mm|cm))/i);
+            if (z) { const v = val(z); size = Math.max(size || 0, v); } }
         }
       }
-      if (finding.grade) { const g = s.match(finding.grade); if (g) { grade = Math.max(grade ?? 0, +g[1]); if (rank.present > rank[status]) { status = 'present'; snip = s.trim().slice(0, 160); } } }
+      if (finding.grade) { const ROM = { i: 1, ii: 2, iii: 3 }; const gv = (x) => (/^\d$/.test(x) ? +x : ROM[x.toLowerCase()]); const g = s.match(finding.grade);
+        if (g) { if (g[2]) flags.add(`range ${g[1]}-${g[2]}: no single grade`); else grade = Math.max(grade ?? 0, gv(g[1])); if (rank.present > rank[status]) { status = 'present'; snip = s.trim().slice(0, 160); } } // X8: Roman numerals; a range is flagged, not cut to its lower end
+        else if (/fazekas/i.test(s)) { const pv = s.match(/periventricular[^.;\d]{0,20}(\d)/i), dp = s.match(/deep(?: white matter)?[^.;\d]{0,20}(\d)/i); if (pv || dp) { flags.add(`regional grades: periventricular ${pv ? pv[1] : '?'}, deep ${dp ? dp[1] : '?'}`); if (rank.present > rank[status]) { status = 'present'; snip = s.trim().slice(0, 160); } } } } // X8: regional grades kept as written
     }
     if (finding.grade && grade === 0) status = 'absent';
-    return { status, count, grade, size, snip };
+    if (status === 'present' && /\b(history of|prior|previous|known)\b/i.test(snip)) flags.add('history or prior wording: counted as Present (open choice)'); // X9, question Q1
+    return { status, count, grade, size, snip, flags: [...flags] };
   };
   RT.tool({
     id: 'textmine', group: 'clinical', name: 'Report text miner', icon: 'search',
@@ -236,14 +383,33 @@
         if (f.grade) RT.addCol(t, `${f.name} (number)`, res.map((x) => x.grade ?? ''));
         if (f.size) RT.addCol(t, `${f.name} size (mm)`, res.map((x) => x.size ?? ''));
         if (P.snip) RT.addCol(t, `${f.name} source sentence`, res.map((x) => x.snip));
+        if (res.some((x) => x.flags && x.flags.length)) RT.addCol(t, `${f.name} check`, res.map((x) => (x.flags || []).join('; ')));
         summary.push([f.name, ...['present', 'uncertain', 'absent', ''].map((s) => res.filter((x) => x.status === s).length)]);
       }
       return { table: t, extras: [{ name: 'Findings summary', table: RT.table(['Finding', 'Present', 'Uncertain', 'Absent', 'Not mentioned'], summary) }],
-        report: [{ type: 'stack', title: 'Reports by result', rows: summary, keys: ['Present', 'Uncertain', 'Absent', 'Not mentioned'] }, RT.note('Rule-based reading, not a trained model. Check a random sample by hand (the chart review sampler is on the list) and report its agreement before using the columns in a paper.')] };
+        report: [{ type: 'stack', title: 'Reports by result', rows: summary, keys: ['Present', 'Uncertain', 'Absent', 'Not mentioned'] }, RT.note('Open choices, not yet decided: "history of" or "prior" findings count as Present (marked in the check column); "likely" and "probable" count as Uncertain; when a sentence gives more than one microbleed count, the largest is kept (marked).'), RT.note('Rule-based reading, not a trained model. Check a random sample by hand (the chart review sampler is on the list) and report its agreement before using the columns in a paper.')] };
     },
   });
 
   /* ================= Analysis ================= */
+  // Tool 18 S7: exact two-sided p-values for small samples with no ties (otherwise null, and the normal approximation stays)
+  function exactMW(x, y) {
+    const n1 = x.length, n2 = y.length, all = [...x, ...y]; if (n1 + n2 > 20 || !n1 || !n2 || new Set(all).size !== all.length) return null;
+    let U = 0; for (const a of x) for (const b of y) if (a > b) U++;
+    const f = Array.from({ length: n1 + 1 }, () => Array.from({ length: n2 + 1 }, () => null)); // f[i][j] = counts of U for i, j
+    const cnt = (i, j) => { if (f[i][j]) return f[i][j]; let out; if (!i || !j) out = [1]; else { const A = cnt(i - 1, j), B = cnt(i, j - 1); out = new Array(i * j + 1).fill(0); A.forEach((v, k) => { out[k + j] += v; }); B.forEach((v, k) => { out[k] += v; }); } return (f[i][j] = out); };
+    const d = cnt(n1, n2), tot = d.reduce((a, b) => a + b, 0); let lo = 0, hi = 0; d.forEach((v, k) => { if (k <= U) lo += v; if (k >= U) hi += v; });
+    return Math.min(1, (2 * Math.min(lo, hi)) / tot);
+  }
+  RT.exactMW = exactMW;
+  function exactWilcoxon(x, y) {
+    const d = x.map((v, i) => v - y[i]); if (d.some((v) => v === 0)) return null; const n = d.length, ab = d.map(Math.abs); if (n > 20 || !n || new Set(ab).size !== n) return null;
+    const order = [...ab].sort((a, b) => a - b); const W = d.reduce((s, v) => s + (v > 0 ? order.indexOf(Math.abs(v)) + 1 : 0), 0);
+    let dist = [1]; for (let k = 1; k <= n; k++) { const nd = new Array(dist.length + k).fill(0); dist.forEach((v, i) => { nd[i] += v; nd[i + k] += v; }); dist = nd; }
+    const tot = 2 ** n; let lo = 0, hi = 0; dist.forEach((v, k) => { if (k <= W) lo += v; if (k >= W) hi += v; });
+    return Math.min(1, (2 * Math.min(lo, hi)) / tot);
+  }
+  RT.exactWilcoxon = exactWilcoxon;
   const describeNum = (a) => `${RT.fmt(St.mean(a))} ± ${RT.fmt(St.sd(a))}; median ${RT.fmt(St.median(a))} [${RT.fmt(St.quantile(a, 0.25))}–${RT.fmt(St.quantile(a, 0.75))}]`;
   RT.tool({
     id: 'testchoose', group: 'analysis', name: 'Test chooser', icon: 'compass',
@@ -264,7 +430,12 @@
         return kind === 'num' && normal ? ['One-way ANOVA', 'Kruskal-Wallis if skewed; follow with pairwise tests corrected for multiple comparisons'] : ['Kruskal-Wallis test', 'then pairwise Mann-Whitney with a multiple-comparison correction'];
       };
       if (!t || !P.out) {
-        const [main, alt] = advise(P.otype === 'auto' ? 'num' : P.otype, P.ng === '3' ? 3 : 2, P.goal === 'paired', P.normal === 'yes');
+        if (P.otype === 'auto') { // S6: without data TAL can't work out the outcome type, so it gives the advice for each type
+          const kinds = [['num', 'Numbers'], ['ord', 'Ordered categories or scores'], ['cat', 'Categories (yes/no, type)']]; const ar = kinds.map(([k, l]) => [l, ...advise(k, P.ng === '3' ? 3 : 2, P.goal === 'paired', P.normal === 'yes')]);
+          rep.push(RT.note('Without a table TAL can\'t tell what kind of outcome you have, so here is the test for each kind. Choose the outcome type above for one answer.'));
+          return { table: RT.table(['If the outcome is', 'Recommended test', 'Alternative'], ar), report: rep };
+        }
+        const [main, alt] = advise(P.otype, P.ng === '3' ? 3 : 2, P.goal === 'paired', P.normal === 'yes');
         rep.push({ type: 'pick', main, alt, why: 'Based on your answers above. Load a table and pick the columns to run it on your data.' });
         return { table: RT.table(['Recommended test', 'Alternative'], [[main, alt]]), report: rep };
       }
@@ -276,18 +447,32 @@
       const only01 = ov.filter((v) => !RT.blank(v)).every((v) => RT.num(v) === 0 || RT.num(v) === 1);
       const kind = P.otype !== 'auto' ? P.otype : numShare > 0.95 ? (only01 && P.goal !== 'relate' && P.goal !== 'paired' ? 'cat' : distinctN <= 7 ? 'ord' : 'num') : 'cat';
       const tnotes = []; if (P.otype === 'auto' && kind === 'cat' && only01 && numShare > 0.95) tnotes.push('The outcome holds only 0 and 1, so it is treated as yes/no categories.');
-      let res, main, alt, why = '';
-      if (P.goal === 'relate' || P.goal === 'paired') {
+      let res, main, alt, why = '', exactUsed = false;
+      const ck = (v) => RT.str(v).trim().replace(/\s+/g, ' ').toLowerCase(); const shown = new Map(), merged = new Map(); // S2: "Yes" and "yes " are one category
+      const cat = (v) => { const k = ck(v), sv = RT.str(v).trim().replace(/\s+/g, ' '); if (!shown.has(k)) shown.set(k, sv); else if (shown.get(k) !== sv) (merged.get(k) || merged.set(k, new Set([shown.get(k)])).get(k)).add(sv); return shown.get(k); };
+      const mergedNote = (what) => { if (merged.size) tnotes.push(`${what}: values that differ only in case (capital letters) or spaces were treated as one: ${[...merged.values()].slice(0, 6).map((x) => [...x].map((y) => `"${y}"`).join(' / ')).join('; ')}.`); merged.clear(); };
+      if (P.goal === 'paired' && kind === 'cat') { // S3: the paired yes/no test is McNemar, as the card says
+        const pr = t.rows.map((r) => [r[jo], r[jg]]).filter(([a, b]) => !RT.blank(a) && !RT.blank(b)).map(([a, b]) => [cat(a), cat(b)]);
+        const cs = [...new Set(pr.flat())]; mergedNote('Paired values'); if (cs.length !== 2) throw new Error(`McNemar's test needs exactly two categories in the two columns; they hold ${cs.length} (${cs.slice(0, 6).map((x) => `"${x}"`).join(', ')}).`);
+        const [c0, c1] = cs.sort(); const n = (x, y) => pr.filter(([a, b]) => a === x && b === y).length; const b01 = n(c0, c1), b10 = n(c1, c0), nd = b01 + b10;
+        let p, stat = null, how;
+        if (nd < 25) { let tail = 0; const k = Math.min(b01, b10); for (let i = 0; i <= k; i++) tail += Math.exp(St.lgamma(nd + 1) - St.lgamma(i + 1) - St.lgamma(nd - i + 1) - nd * Math.LN2); p = nd ? Math.min(1, 2 * tail) : 1; how = 'exact (binomial), because fewer than 25 pairs changed'; }
+        else { stat = (b01 - b10) ** 2 / nd; p = St.pchisqU(stat, 1); how = 'chi-square without continuity correction'; }
+        res = { stat, p, df: stat != null ? 1 : null, name: `McNemar test (${how})`, statName: stat != null ? 'χ²' : '' }; main = 'McNemar test'; alt = 'for 2 categories measured twice in the same patients'; why = `${pr.length} pairs; ${b01} changed from "${c0}" to "${c1}" and ${b10} from "${c1}" to "${c0}".`;
+        rows.push([`${c0} → ${c0}`, n(c0, c0), ''], [`${c0} → ${c1}`, b01, ''], [`${c1} → ${c0}`, b10, ''], [`${c1} → ${c1}`, n(c1, c1), '']);
+      } else if (P.goal === 'relate' || P.goal === 'paired') {
         const pairs = t.rows.map((r) => [RT.num(r[jo]), RT.num(r[jg])]).filter(([a, b]) => a != null && b != null); const x = pairs.map((p) => p[0]), y = pairs.map((p) => p[1]);
         if (pairs.length < 4) throw new Error('Fewer than 4 rows have both values.');
         if (P.goal === 'relate') { const normal = kind === 'num' && Math.abs(St.skew(x)) < 1 && Math.abs(St.skew(y)) < 1; [main, alt] = advise(kind, 2, false, normal); res = normal ? St.pearson(x, y) : St.spearman(x, y); why = normal ? 'Both variables look roughly symmetric.' : 'At least one variable is skewed or ordinal.'; }
-        else { const d = x.map((v, i) => y[i] - v); const normal = kind === 'num' && Math.abs(St.skew(d)) < 1 && d.length >= 10; [main, alt] = advise(kind, 2, true, normal); res = normal ? St.pairedT(y, x) : St.wilcoxon(y, x); why = `${pairs.length} pairs; the differences ${normal ? 'look roughly symmetric' : 'are skewed, the sample is small, or the outcome is ordinal'}.`; rows.push(['Before (outcome column)', pairs.length, describeNum(x)], ['After (second column)', pairs.length, describeNum(y)]); }
+        else { const d = x.map((v, i) => y[i] - v); const normal = kind === 'num' && Math.abs(St.skew(d)) < 1 && d.length >= 10; [main, alt] = advise(kind, 2, true, normal); res = normal ? St.pairedT(y, x) : St.wilcoxon(y, x); if (!normal) { const ex = exactWilcoxon(y, x); if (ex != null) { res = { ...res, p: ex, name: 'Wilcoxon signed-rank test (exact p-value)' }; exactUsed = true; } } why = `${pairs.length} pairs; the differences ${normal ? 'look roughly symmetric' : 'are skewed, the sample is small, or the outcome is ordinal'}.`; rows.push(['Before (outcome column)', pairs.length, describeNum(x)], ['After (second column)', pairs.length, describeNum(y)]); }
       } else {
-        const groups = RT.groupBy(t.rows.map((r, i) => [RT.str(gv[i]).trim(), ov[i]]).filter(([g, v]) => g && !RT.blank(v)), (x) => x[0]);
+        const blankG = t.rows.filter((r, i) => RT.blank(gv[i]) && !RT.blank(ov[i])).length; if (blankG) tnotes.push(`${blankG} row${blankG > 1 ? 's have' : ' has'} no group and ${blankG > 1 ? 'were' : 'was'} left out.`); // S4
+        const groups = RT.groupBy(t.rows.map((r, i) => [RT.blank(gv[i]) ? '' : cat(gv[i]), ov[i]]).filter(([g, v]) => g && !RT.blank(v)), (x) => x[0]); mergedNote('Group column');
+        { const unk = [...groups.keys()].filter((g) => /^(unknown|unk|n\/?a|missing|not recorded|not known|\?)$/i.test(g)); if (unk.length) tnotes.push(`${unk.map((g) => `"${g}"`).join(', ')} in the group column ${unk.length > 1 ? 'are' : 'is'} compared as ${unk.length > 1 ? 'groups' : 'a group'} of ${unk.length > 1 ? 'their' : 'its'} own (open choice: leave out as missing, not yet decided).`); } // S5, question Q1
         const names = [...groups.keys()]; { const vg = RT.variantNote('Group column', RT.variants(names)); if (vg) tnotes.push(vg); } if (names.length < 2) throw new Error('The group column needs at least two groups.'); if (names.length > 12) throw new Error('The group column has more than 12 values; is it the right column?');
         if (kind === 'cat') {
-          const cats = [...new Set([...groups.values()].flat().map((x) => RT.str(x[1]).trim()))]; { const vo = RT.variantNote('Outcome', RT.variants(cats)); if (vo) tnotes.push(vo); }
-          const tab = names.map((g) => cats.map((c) => groups.get(g).filter((x) => RT.str(x[1]).trim() === c).length));
+          const cats = [...new Set([...groups.values()].flat().map((x) => cat(x[1])))]; mergedNote('Outcome'); { const vo = RT.variantNote('Outcome', RT.variants(cats)); if (vo) tnotes.push(vo); }
+          const tab = names.map((g) => cats.map((c) => groups.get(g).filter((x) => cat(x[1]) === c).length));
           const cs = St.chisq(tab);
           if (names.length === 2 && cats.length === 2 && cs.minE < 5) { res = St.fisher2(tab[0][0], tab[0][1], tab[1][0], tab[1][1]); main = "Fisher's exact test"; alt = 'chi-square is unreliable here'; why = `An expected count is ${RT.fmt(cs.minE, 1)}, under 5.`; }
           else { res = cs; main = 'Chi-square test'; alt = cs.smallShare > 0.2 ? "Fisher's exact test (more than 20% of expected counts are under 5)" : "Fisher's exact test for small samples"; why = `${names.length} groups × ${cats.length} categories; smallest expected count ${RT.fmt(cs.minE, 1)}.`; }
@@ -298,6 +483,7 @@
           const normal = kind === 'num' && G.every((a) => a.length >= 3 && Math.abs(St.skew(a)) < 1) && G.every((a) => a.length >= 15);
           [main, alt] = advise(kind, names.length, false, normal);
           res = names.length === 2 ? (normal ? St.ttest(G[0], G[1]) : St.mannWhitney(G[0], G[1])) : normal ? St.anova(G) : St.kruskal(G);
+          if (names.length === 2 && !normal) { const ex = exactMW(G[0], G[1]); if (ex != null) { res = { ...res, p: ex, name: 'Mann-Whitney U test (exact p-value)' }; exactUsed = true; } } // S7
           why = normal ? 'Each group has 15 or more values and looks roughly symmetric.' : kind === 'ord' ? 'The outcome has few distinct values, so it is treated as ordinal.' : 'At least one group is skewed or has fewer than 15 values.';
           names.forEach((g, i) => rows.push([g, G[i].length, describeNum(G[i])]));
         }
@@ -305,22 +491,27 @@
       rep.push({ type: 'pick', main, alt, why });
       rep.push(RT.tiles([[res.statName ? `${res.statName} = ${RT.fmt(res.stat)}` : '—', res.df != null ? `df ${typeof res.df === 'number' ? RT.fmt(res.df, 1) : res.df}` : 'test statistic'], [St.fmtP(res.p), 'p-value'], [res.lo != null ? `${RT.fmt(res.diff ?? res.stat)} (${RT.fmt(res.lo)} to ${RT.fmt(res.hi)})` : '', res.lo != null ? (res.diff != null ? 'difference, 95% CI' : 'estimate, 95% CI') : '']]));
       tnotes.forEach((x) => rep.push(RT.note(x)));
-      rep.push(RT.note(`Ran the ${res.name}. The test assumes independent rows (one per patient) unless it is a paired test. Normal-approximation p-values are used for rank tests.`));
+      rep.push(RT.note(`Ran the ${res.name}. The test assumes independent rows (one per patient) unless it is a paired test. ${exactUsed ? 'The p-value is exact (small sample with no ties).' : res.name && /Mann-Whitney|Wilcoxon|Kruskal/.test(res.name) ? 'Normal-approximation p-values are used for rank tests (exact p-values are used only for 20 or fewer values with no ties).' : ''}`.trim()));
       return { table: RT.table(['Group', 'n', 'Summary'], rows), report: rep };
     },
   });
+  RT.rng = (seed0) => { let seed = seed0 >>> 0; return () => { seed = (seed + 0x6d2b79f5) >>> 0; let z = seed; z = Math.imul(z ^ (z >>> 15), z | 1); z ^= z + Math.imul(z ^ (z >>> 7), z | 61); return ((z ^ (z >>> 14)) >>> 0) / 4294967296; }; }; // Tool 19 M3: mulberry32, well mixed even for small seeds
+  const lvKey = (v) => RT.str(v).trim().replace(/\s+/g, ' ').toLowerCase();
   const designMatrix = (t, covs, rowsIdx) => {
-    const spec = []; for (const c of covs) {
+    const spec = [], merged = []; for (const c of covs) {
       const j = RT.ci(t, c); if (j < 0) throw new Error(`Column "${c}" is not in the table. Choose it again.`); const vals = rowsIdx.map((i) => t.rows[i][j]); const numOk = vals.filter((v) => !RT.blank(v)).every((v) => RT.num(v) != null);
       const tx = RT.textInNumbers(vals); if (tx) throw new Error(`"${c}" is mostly numbers but has text: ${RT.listCounts(tx)}. TAL won't turn a number column into categories. Fix or clear those values, or leave the column out.`); // shared fix F
-      const lv = [...new Set(vals.filter((v) => !RT.blank(v)).map((v) => RT.str(v).trim()))].sort();
+      const disp = new Map(), mg = new Map(); // Tool 19 M2: categories that differ only in capital letters or spaces are one category
+      for (const v of vals) { if (RT.blank(v)) continue; const k = lvKey(v), sv = RT.str(v).trim(); if (!disp.has(k)) disp.set(k, sv); else if (disp.get(k) !== sv) (mg.get(k) || mg.set(k, new Set([disp.get(k)])).get(k)).add(sv); }
+      if (!numOk && mg.size) merged.push([c, [...mg.values()].map((x) => [...x])]);
+      const lv = [...disp.keys()].sort();
       if (numOk && lv.length > 2) spec.push({ name: c, j, kind: 'num' });
       else if (numOk && lv.length === 2 && lv.every((x) => x === '0' || x === '1')) spec.push({ name: c, j, kind: 'num' });
-      else for (const l of lv.slice(1)) spec.push({ name: `${c} = ${l}`, j, kind: 'lvl', l, ref: lv[0] });
+      else for (const l of lv.slice(1)) spec.push({ name: `${c} = ${disp.get(l)}`, j, kind: 'lvl', l, ref: lv[0] });
     }
     const X = [], keep = [];
-    for (const i of rowsIdx) { const r = t.rows[i]; const row = spec.map((s) => (s.kind === 'num' ? RT.num(r[s.j]) : RT.blank(r[s.j]) ? null : RT.str(r[s.j]).trim() === s.l ? 1 : 0)); if (row.every((v) => v != null)) { X.push(row); keep.push(i); } }
-    return { X, keep, spec };
+    for (const i of rowsIdx) { const r = t.rows[i]; const row = spec.map((s) => (s.kind === 'num' ? RT.num(r[s.j]) : RT.blank(r[s.j]) ? null : lvKey(r[s.j]) === s.l ? 1 : 0)); if (row.every((v) => v != null)) { X.push(row); keep.push(i); } }
+    return { X, keep, spec, merged };
   };
   const treat01 = (v) => { const tr = RT.truthy(v); if (tr != null) return tr ? 1 : 0; const n = RT.num(v); return n == null ? null : n > 0 ? 1 : 0; };
   RT.tool({
@@ -334,21 +525,30 @@
       const t = I.main, jt = RT.ci(t, P.trt); if (!P.covs || !P.covs.length) throw new Error('Pick at least one covariate.');
       const idx = t.rows.map((_, i) => i).filter((i) => treat01(t.rows[i][jt]) != null); const noTrt = t.rows.length - idx.length; // shared fix D
       let calIn = 0.2; if (P.cal !== '' && P.cal != null) { calIn = +P.cal; if (!(calIn > 0)) throw new Error('The caliper must be a number above 0 (blank means 0.2).'); } // shared fix J
-      const { X, keep, spec } = designMatrix(t, P.covs, idx); const y = keep.map((i) => treat01(t.rows[i][jt]));
+      const { X, keep, spec, merged } = designMatrix(t, P.covs, idx); const y = keep.map((i) => treat01(t.rows[i][jt]));
       if (y.filter((v) => v === 1).length < 2 || y.filter((v) => v === 0).length < 2) throw new Error('Need at least two treated and two untreated patients with complete covariates.');
       const fit = St.logistic(X, y); const ps = fit.pred; const lg = ps.map((p) => Math.log(Math.max(p, 1e-9) / Math.max(1 - p, 1e-9)));
       const cal = calIn * St.sd(lg); const je = RT.ci(t, P.exact);
-      let seed = +P.seed || 1; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-      const T = keep.map((_, k) => k).filter((k) => y[k] === 1).sort(() => rnd() - 0.5), C = keep.map((_, k) => k).filter((k) => y[k] === 0);
+      const seed0 = RT.blank(P.seed) ? 2026 : Math.floor(Math.abs(+P.seed)); if (!isFinite(seed0)) throw new Error('The random seed must be a whole number.');
+      const rnd = RT.rng(seed0);
+      const T = keep.map((_, k) => k).filter((k) => y[k] === 1), C = keep.map((_, k) => k).filter((k) => y[k] === 0);
+      for (let i = T.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [T[i], T[j]] = [T[j], T[i]]; } // M3: Fisher-Yates shuffle, the same order in every browser
+      const exBlank = (k) => je >= 0 && RT.blank(t.rows[keep[k]][je]); const tBlankEx = je >= 0 ? T.filter(exBlank).length : 0, cBlankEx = je >= 0 ? C.filter(exBlank).length : 0; // M6
       const used = new Set(), pairs = []; const R = +P.ratio || 1;
       for (let round = 0; round < R; round++) for (const a of T) {
-        let best = -1, bd = Infinity;
-        for (const c of C) { if (used.has(c)) continue; if (je >= 0 && RT.lc(t.rows[keep[c]][je]) !== RT.lc(t.rows[keep[a]][je])) continue; const d = Math.abs(lg[a] - lg[c]); if (d < bd) { bd = d; best = c; } }
+        let best = -1, bd = Infinity; if (exBlank(a)) continue;
+        for (const c of C) { if (used.has(c) || exBlank(c)) continue; if (je >= 0 && lvKey(t.rows[keep[c]][je]) !== lvKey(t.rows[keep[a]][je])) continue; const d = Math.abs(lg[a] - lg[c]); if (d < bd) { bd = d; best = c; } }
         if (best >= 0 && bd <= cal) { used.add(best); pairs.push([a, best]); }
       }
       const matchedT = new Set(pairs.map((p) => p[0])); const out = { cols: [...t.cols, 'Propensity score', 'Match ID', 'Matched role'], rows: [] };
       [...matchedT].forEach((a, m) => { out.rows.push([...t.rows[keep[a]], RT.round(ps[a], 4), m + 1, 'Treated']); for (const p of pairs.filter((q) => q[0] === a)) out.rows.push([...t.rows[keep[p[1]]], RT.round(ps[p[1]], 4), m + 1, 'Control']); });
-      const bal = spec.map((s, k) => { const col = (set) => set.map((i) => X[i][k]); const tb = T, cb = C, ta = [...matchedT], ca = pairs.map((p) => p[1]); const sm = (a, b) => (s.kind === 'lvl' || spec[k].kind === 'num' && new Set(col(a).concat(col(b))).size <= 2 ? St.smdBin(St.mean(col(a)), St.mean(col(b))) : St.smdCont(col(a), col(b))); return [s.name, RT.round(sm(tb, cb), 3), ta.length && ca.length ? RT.round(sm(ta, ca), 3) : '']; });
+      // R1: with 1:2 to 1:4, each control counts 1/k, where k is the number of controls its treated patient got
+      const kOf = new Map(); pairs.forEach(([a]) => kOf.set(a, (kOf.get(a) || 0) + 1)); const wC = pairs.map(([a]) => 1 / kOf.get(a));
+      const wm = (v, w) => { const sw = St.sum(w); return St.sum(v.map((x, i) => x * w[i])) / sw; }, wv = (v, w) => { const m = wm(v, w), sw = St.sum(w), sw2 = St.sum(w.map((x) => x * x)); return (St.sum(v.map((x, i) => w[i] * (x - m) ** 2)) / sw) * (sw * sw / (sw * sw - sw2 || 1)); };
+      const bal = spec.map((s, k) => { const col = (set) => set.map((i) => X[i][k]); const ta = [...matchedT], ca = pairs.map((p) => p[1]); const binary = s.kind === 'lvl' || new Set(col(T).concat(col(C))).size <= 2;
+        const before = binary ? St.smdBin(St.mean(col(T)), St.mean(col(C))) : St.smdCont(col(T), col(C));
+        let after = ''; if (ta.length && ca.length) { const xt = col(ta), xc = col(ca), w1 = xt.map(() => 1); const mt = wm(xt, w1), mc = wm(xc, wC); if (binary) after = St.smdBin(mt, mc); else { const sd = Math.sqrt((wv(xt, w1) + wv(xc, wC)) / 2); after = sd ? (mt - mc) / sd : 0; } after = RT.round(after, 3); }
+        return [s.name, RT.round(before, 3), after]; });
       const hist = (set) => { const b = new Array(20).fill(0); set.forEach((k) => b[Math.min(19, Math.floor(ps[k] * 20))]++); return b; };
       return { table: out, extras: [{ name: 'Balance', table: RT.table(['Covariate', 'SMD before', 'SMD after'], bal) }, { name: 'Model', table: RT.table(['Term', 'Coefficient', 'SE', 'p'], ['Intercept', ...spec.map((s) => s.name)].map((n, k) => [n, RT.round(fit.coef[k], 4), RT.round(fit.se[k], 4), St.fmtP(fit.p[k])])) }],
         report: [RT.tiles([[T.length, 'treated'], [C.length, 'untreated'], [matchedT.size, 'treated matched'], [pairs.length, 'controls matched'], [idx.length - keep.length, 'left out (missing covariates)'], [noTrt, 'left out (treatment not readable)']]),
@@ -356,6 +556,11 @@
           { type: 'hist2', title: 'Propensity scores: treated above, untreated below', a: hist(T), b: hist(C) },
           ...P.covs.map((c) => { const j = RT.ci(t, c); const nb = t.rows.map((r) => r[j]).filter((v) => !RT.blank(v)); return nb.some((v) => RT.num(v) == null) ? RT.variantNote(`"${c}"`, RT.variants(nb)) : ''; }).filter(Boolean).map((x) => RT.note(x)),
           ...(noTrt ? [RT.note(`${noTrt} row${noTrt > 1 ? 's have' : ' has'} a treatment value that is not 1/0 or Yes/No and ${noTrt > 1 ? 'were' : 'was'} left out.`)] : []),
+          ...merged.map(([c, g]) => RT.note(`"${c}": values that differ only in case (capital letters) or spaces were treated as one: ${g.slice(0, 6).map((x) => x.map((y) => `"${y}"`).join(' / ')).join('; ')}.`)),
+          ...(tBlankEx || cBlankEx ? [RT.note(`Exact matching: ${tBlankEx} treated and ${cBlankEx} untreated patient${tBlankEx + cBlankEx > 1 ? 's have' : ' has'} no value in "${P.exact}" and ${tBlankEx + cBlankEx > 1 ? 'were' : 'was'} not matched (a blank is not a value to match on).`)] : []),
+          ...(!fit.converged && !fit.separation ? [RT.note('Warning: the propensity model did not converge, so the scores may be unreliable. Try fewer covariates.')] : []), // R2
+          ...(R > 1 ? [RT.note('Balance after matching counts each control as 1/k when its treated patient got k controls.')] : []),
+          RT.note(`Random seed ${seed0}: the same seed gives the same matched set.`),
           RT.note(`${fit.separation ? 'Warning: some covariates almost perfectly predict treatment; scores near 0 or 1 cannot match well. ' : ''}Caliper ${RT.fmt(cal, 3)} on the logit scale. Matching without replacement, greedy nearest neighbour in random order. Analyse the matched set with methods that account for matching.`)] };
     },
   });
@@ -364,13 +569,19 @@
     const ex = (v) => (cut !== '' && cut != null ? (RT.num(v) == null ? null : RT.num(v) >= +cut ? 1 : 0) : treat01(v));
     const ov = (v) => (ocut !== '' && ocut != null ? (RT.num(v) == null ? null : RT.num(v) >= +ocut ? 1 : 0) : P.otype === 'bin' ? treat01(v) : RT.num(v));
     const covs = over.covs || P.covs || []; const gone = covs.filter((c) => RT.ci(t, c) < 0); if (gone.length) return { n: '', err: `column ${gone.map((c) => `"${c}"`).join(', ')} is not in the table, so this analysis was not run` }; // shared fix D: never dropped silently
-    const idx = rowsIdx.filter((i) => ex(t.rows[i][je]) != null && ov(t.rows[i][jo]) != null);
-    const { X, keep } = designMatrix(t, covs, idx); const xs = keep.map((i) => ex(t.rows[i][je])), ys = keep.map((i) => ov(t.rows[i][jo]));
+    if (jo < 0) return { n: '', err: `outcome column "${over.out || P.out}" is not in the table` };
+    // Tool 20 V1: "Yes/No" read of a score (any number above 0 = yes) is never silent; numbers other than 0 and 1 need a cut-off
+    const odd = (j, useCut) => { if (useCut) return []; const s = new Set(); for (const i of rowsIdx) { const v = t.rows[i][j]; if (RT.blank(v)) continue; const n = RT.num(v); if (n != null && n !== 0 && n !== 1) s.add(n); } return [...s].sort((a, b) => a - b); };
+    const oOdd = P.otype === 'bin' ? odd(jo, ocut !== '' && ocut != null) : [], eOdd = odd(je, cut !== '' && cut != null);
+    if (oOdd.length) return { n: '', err: `the outcome "${over.out || P.out}" is read as Yes/No but holds other numbers (${oOdd.slice(0, 6).join(', ')}${oOdd.length > 6 ? ', …' : ''}), so this analysis was not run. Set "Outcome = Yes when the number is at least", or choose "A number"` };
+    if (eOdd.length) return { n: '', err: `the exposure "${P.exp}" is read as Yes/No but holds other numbers (${eOdd.slice(0, 6).join(', ')}${eOdd.length > 6 ? ', …' : ''}), so this analysis was not run. Set "Exposure is Yes when the number is at least"` };
+    let noE = 0, noO = 0; const idx = rowsIdx.filter((i) => { if (ex(t.rows[i][je]) == null) { noE++; return false; } if (ov(t.rows[i][jo]) == null) { noO++; return false; } return true; });
+    const { X, keep } = designMatrix(t, covs, idx); const drop = { noE, noO, noC: idx.length - keep.length }; /* fix 5: why rows were left out */ const xs = keep.map((i) => ex(t.rows[i][je])), ys = keep.map((i) => ov(t.rows[i][jo]));
     const bin = P.otype === 'bin' || (ocut !== '' && ocut != null);
-    if (keep.length < 10 || new Set(xs).size < 2) return { n: keep.length, err: 'too few patients or only one exposure group' };
+    if (keep.length < 10 || new Set(xs).size < 2) return { n: keep.length, drop, err: 'too few patients or only one exposure group' };
     const Xf = X.map((r, k) => [xs[k], ...r]);
-    if (bin) { const ev = ys.filter((v) => v === 1).length; const f = St.logistic(Xf, ys); const b = f.coef[1], se = f.se[1]; return { n: keep.length, ev, est: Math.exp(b), lo: Math.exp(b - 1.96 * se), hi: Math.exp(b + 1.96 * se), p: f.p[1], kind: 'OR', warn: f.separation ? 'separation' : '' }; }
-    const f = St.ols(Xf, ys); if (!f) return { n: keep.length, err: 'model could not be fitted' }; const b = f.coef[1], se = f.se[1]; return { n: keep.length, est: b, lo: b - f.tq * se, hi: b + f.tq * se, p: f.p[1], kind: 'Difference' };
+    if (bin) { const ev = ys.filter((v) => v === 1).length; const f = St.logistic(Xf, ys); const b = f.coef[1], se = f.se[1]; return { n: keep.length, drop, ev, est: Math.exp(b), lo: Math.exp(b - 1.96 * se), hi: Math.exp(b + 1.96 * se), p: f.p[1], kind: 'OR', warn: f.separation ? 'separation: some groups have no events or all events, so this odds ratio is not reliable' : (!f.converged ? 'the model did not converge' : '') }; }
+    const f = St.ols(Xf, ys); if (!f) return { n: keep.length, drop, err: 'model could not be fitted' }; const b = f.coef[1], se = f.se[1]; return { n: keep.length, drop, est: b, lo: b - f.tq * se, hi: b + f.tq * se, p: f.p[1], kind: 'Difference' };
   };
   RT.tool({
     id: 'sens', group: 'analysis', name: 'Sensitivity runner', icon: 'sliders',
@@ -384,34 +595,70 @@
     run(I, P, ctx) {
       const t = I.main, all = t.rows.map((_, i) => i); const res = [];
       const main = estimate(t, P, all); res.push(['Main analysis', main]);
-      for (const v of P.vars || []) {
+      for (let v of P.vars || []) {
         const label = v.label || `${v.kind} ${v.col || ''} ${v.value || ''}`.trim();
         try {
           if (v.kind === 'step') {
             if (!ctx.rerun) { res.push([label, { err: 'only works inside a pipeline' }]); continue; }
+            // Tool 20 V3: a wrong step number or setting key never reruns unchanged under a new name
+            const sn = +v.step, here = ctx.index ?? 0;
+            if (!Number.isInteger(sn) || sn < 1 || sn > here) { res.push([label, { err: `step ${RT.str(v.step) || '(blank)'} is not an earlier step; use a number from 1 to ${here}` }]); continue; }
+            const st = (ctx.steps || [])[sn - 1], stTool = st && RT.byId[st.tool];
+            const keys = stTool ? stTool.params.map((p) => p.key) : [];
+            if (!keys.includes(RT.str(v.setting).trim())) { res.push([label, { err: `step ${sn} (${stTool ? stTool.name : '?'}) has no setting "${RT.str(v.setting)}"; its settings are ${keys.join(', ') || 'none'}` }]); continue; }
+            if (st.off) { res.push([label, { err: `step ${sn} is turned off, so changing its setting changes nothing` }]); continue; }
+            v = { ...v, setting: RT.str(v.setting).trim() };
             const tt = ctx.rerun((+v.step || 1) - 1, v.setting, isFinite(+v.value) && v.value !== '' ? +v.value : v.value); res.push([label, estimate(tt, P, tt.rows.map((_, i) => i))]); continue;
           }
           const j = RT.ci(t, v.col); let rows = all, over = {};
-          if (v.kind === 'excl') rows = all.filter((i) => RT.lc(t.rows[i][j]) !== RT.lc(v.value));
-          if (v.kind === 'exclge') rows = all.filter((i) => !(RT.num(t.rows[i][j]) >= +v.value));
+          const needCol = ['excl', 'exclge', 'addcov'].includes(v.kind) || (v.kind === 'ocut' && v.col);
+          if (needCol && j < 0) { res.push([label, { err: `column "${RT.str(v.col)}" is not in the table, so this analysis was not run` }]); continue; }
+          // Tool 20 V4: an exclusion or cut-off needs a value
+          if (['excl', 'exclge', 'ocut', 'ecut'].includes(v.kind) && RT.blank(v.value)) { res.push([label, { err: 'no value was given, so this analysis was not run' }]); continue; }
+          if (['exclge', 'ocut', 'ecut'].includes(v.kind) && RT.num(v.value) == null) { res.push([label, { err: `"${v.value}" is not a number, so this analysis was not run` }]); continue; }
+          let removed = 0;
+          // Tool 20 V5: numbers compare as numbers ("1.0" = 1), text compares ignoring case and spaces
+          const vn = RT.num(v.value), same = (x) => (vn != null && RT.num(x) != null ? RT.num(x) === vn : RT.lc(RT.str(x).trim()) === RT.lc(RT.str(v.value).trim()));
+          if (v.kind === 'excl') rows = all.filter((i) => !same(t.rows[i][j]));
+          if (v.kind === 'exclge') rows = all.filter((i) => !(RT.num(t.rows[i][j]) >= vn));
+          removed = all.length - rows.length;
           if (v.kind === 'ocut') over = { ocut: v.value, out: v.col || P.out };
           if (v.kind === 'ecut') over = { ecut: v.value };
           if (v.kind === 'nocov') over = { covs: [] };
           if (v.kind === 'addcov') over = { covs: [...(P.covs || []), v.col] };
-          res.push([label, estimate(t, P, rows, over)]);
+          const r1 = estimate(t, P, rows, over); if (removed) r1.excl = removed; res.push([label, r1]);
         } catch (e) { res.push([label, { err: e.message }]); }
       }
       const kind = main.kind || 'Estimate';
-      const rows = res.map(([l, r]) => [l, r.n ?? '', r.ev ?? '', r.err ? '' : RT.round(r.est, 3), r.err ? '' : RT.round(r.lo, 3), r.err ? '' : RT.round(r.hi, 3), r.err ? '' : St.fmtP(r.p), r.err || r.warn || '']);
-      return { table: RT.table(['Analysis', 'n', 'Events', kind, '95% CI low', '95% CI high', 'p', 'Note'], rows),
-        report: [{ type: 'forest', title: `${kind === 'OR' ? 'Odds ratio' : 'Difference'} with 95% CI across analyses`, rows: res.filter(([, r]) => !r.err).map(([l, r]) => [l, r.est, r.lo, r.hi]), log: kind === 'OR' },
+      const why = (r) => { const d = r.drop || {}; const a = []; if (r.excl) a.push(`${r.excl} by the exclusion`); if (d.noE) a.push(`${d.noE} exposure not readable`); if (d.noO) a.push(`${d.noO} outcome not readable`); if (d.noC) a.push(`${d.noC} a covariate missing`); return a.join('; '); };
+      const rows = res.map(([l, r]) => [l, r.n ?? '', r.ev ?? '', r.err ? '' : RT.round(r.est, 3), r.err ? '' : RT.round(r.lo, 3), r.err ? '' : RT.round(r.hi, 3), r.err ? '' : St.fmtP(r.p), r.err || r.warn || '', why(r)]);
+      const fin = (r) => !r.err && [r.est, r.lo, r.hi].every((x) => Number.isFinite(x)) && (kind !== 'OR' || (r.lo > 0 && r.est > 0));
+      const unplot = res.filter(([, r]) => !r.err && !fin(r)).map(([l]) => l);
+      const failed = res.filter(([, r]) => r.err).length;
+      return { table: RT.table(['Analysis', 'n', 'Events', kind, '95% CI low', '95% CI high', 'p', 'Note', 'Rows left out'], rows),
+        report: [...(failed ? [RT.tiles([[failed, `analys${failed > 1 ? 'es' : 'is'} not run`]])] : []), { type: 'forest', title: `${kind === 'OR' ? 'Odds ratio' : 'Difference'} with 95% CI across analyses`, rows: res.filter(([, r]) => fin(r)).map(([l, r]) => [l, r.est, r.lo, r.hi]), log: kind === 'OR' },
+          ...(failed ? [RT.note(`Not run: ${res.filter(([, r]) => r.err).map(([l, r]) => `${l} (${r.err})`).join('; ')}.`)] : []),
+          ...(unplot.length ? [RT.note(`Left off the plot because the estimate or interval is 0 or infinite: ${unplot.join(', ')}. See the table.`)] : []),
           RT.note(`${main.err ? 'Main analysis: ' + main.err + '. ' : ''}A result is stable when the estimates stay on the same side of ${kind === 'OR' ? '1' : '0'} with similar size. Pipeline settings use the step number and the setting's key, shown under each setting in the step.`)] };
     },
   });
 
   /* ================= Setup and export ================= */
   const safeName = (s, taken, max = 26) => { let n = RT.str(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, ''); if (!/^[a-z]/.test(n)) n = 'v_' + n; n = n.slice(0, max).replace(/_+$/, '') || 'var'; let k = n, i = 2; while (taken.has(k)) k = `${n.slice(0, max - 3)}_${i++}`; taken.add(k); return k; };
-  const IDENT = /mrn|name|dob|birth|address|street|zip|postal|phone|email|ssn|social|accession|medical.?record/i;
+  // Tool 21 R7: "name" only when it names a person (not "Drug name"); places smaller than a state added
+  const IDENT = /mrn|^name$|(patient|first|last|full|given|family|middle|maiden|sur|mother'?s?|father'?s?|contact|provider|physician|doctor)[\s_.-]*name|^(f|l)name$|surname|dob|birth|address|street|zip|postal|phone|fax|email|e-mail|ssn|social|accession|medical.?record|\bcity\b|county|\btown\b|village|licen[cs]e|vehicle|\bip\b|url|device.?serial|insurance.?(id|no|number)|account.?(no|number)/i;
+  // Tool 21 R1/R2: read choice lists as written. "0=No|1=Yes", "0, No | 1, Yes" and "0: No; 1: Yes" keep their codes.
+  const parseChoices = (txt) => {
+    const s0 = RT.str(txt).trim(); if (!s0) return { list: [] };
+    let parts; if (s0.includes('|')) parts = s0.split('|'); else if (s0.includes(';')) parts = s0.split(';'); else if (/^\s*-?\d+\s*[=:]/.test(s0) && s0.split(',').every((p) => /^\s*-?\d+\s*[=:]/.test(p))) parts = s0.split(','); else if (/^\s*-?\d+\s*,/.test(s0)) parts = [s0]; else parts = s0.split(',');
+    const list = parts.map((p) => p.trim()).filter(Boolean).map((p) => { const m = p.match(/^(-?\d+(?:\.\d+)?)\s*[=:,]\s*(.+)$/) || p.match(/^([A-Za-z][A-Za-z0-9_]{0,9})\s*[=:]\s*(.+)$/); return m ? { code: m[1], label: m[2].trim() } : { code: null, label: p }; });
+    const coded = list.filter((x) => x.code != null).length;
+    if (coded && coded < list.length) return { list, err: `some choices have a code and some do not (${list.filter((x) => x.code == null).map((x) => `"${x.label}"`).slice(0, 4).join(', ')})` };
+    if (!coded) list.forEach((x, k) => { x.code = String(k + 1); });
+    const seen = new Map(); for (const x of list) { if (seen.has(x.code)) return { list, err: `code ${x.code} is used twice ("${seen.get(x.code)}" and "${x.label}")` }; seen.set(x.code, x.label); }
+    return { list, numbered: !coded };
+  };
+  RT.redcapChoices = parseChoices;
   // shared fix K (Dec 2026): ID columns (by name) are text, so leading zeros and long numbers survive exports
   const IDCOL = /^(mrn|id)$|\bmrn\b|medical.?record|record.?(id|no|number)|patient.?(id|no|number)|subject.?id|study.?id|\bcsn\b|accession|encounter.?(id|no|number)|(^|[\s_])id$/i;
   RT.isIdCol = (name) => IDCOL.test(RT.str(name).trim());
@@ -425,7 +672,7 @@
     const nums = vals.map(RT.num);
     if (nums.every((x) => x != null)) { if (d.size <= 2 && [...d].every((x) => x === '0' || x === '1')) return { type: 'yesno' }; return { type: 'number', int: nums.every((x) => Number.isInteger(x)), min: Math.min(...nums), max: Math.max(...nums) }; }
     if ([...d].every((x) => RT.truthy(x) != null) && d.size <= 4) return { type: 'yesno' };
-    if (d.size <= maxcat && d.size < vals.length / 2) return { type: 'cat', levels: [...d].sort() };
+    if (d.size <= maxcat && d.size < vals.length / 2) return { type: 'cat', levels: [...d].sort(), firstSeen: [...d] }; // firstSeen: order of first appearance (Tool 21 R6)
     return { type: 'text' };
   };
   RT.inferType = inferType;
@@ -436,15 +683,27 @@
     inputs: [{ key: 'main', label: 'Data table, or a variable list' }],
     params: [{ key: 'mode', label: 'The table is', type: 'select', def: 'data', options: [['data', 'Data (columns become fields)'], ['list', 'A variable list (one row per variable)']] },
       { key: 'form', label: 'Form (instrument) name', type: 'text', def: 'baseline' },
+      { key: 'order', label: 'Data: choice codes follow', type: 'select', def: 'first', options: [['first', 'The order values first appear'], ['alpha', 'Alphabetical order']] },
+      { key: 'limits', label: 'Data: number limits (min and max)', type: 'select', def: 'none', options: [['none', 'Leave blank'], ['data', 'Lowest and highest value in this table']] },
+      { key: 'dateid', label: 'Mark full dates as identifiers', type: 'select', def: 'yes', options: [['yes', 'Yes (a REDCap de-identified export leaves them out)'], ['no', 'No']] },
       { key: 'lname', label: 'Variable list: name column', type: 'col', guess: /name|variable/i }, { key: 'llabel', label: 'Variable list: label column', type: 'col', guess: /label|desc/i }, { key: 'ltype', label: 'Variable list: type column', type: 'col', guess: /type/i }, { key: 'lchoice', label: 'Variable list: choices column', type: 'col', guess: /choice|option|value|level/i }],
     run(I, P) {
       const t = I.main, taken = new Set(['record_id']), form = safeName(P.form || 'baseline', new Set(), 50); const rows = [[ 'record_id', form, '', 'text', 'Record ID', '', '', '', '', '', '', '', '', '', '', '', '', '']];
+      const clash = [], ynNotes = [], whyId = [];
       const add = (name, label, type, info) => {
-        const fn = safeName(name, taken); const r = new Array(18).fill(''); r[0] = fn; r[1] = form; r[4] = label || name; r[10] = IDENT.test(name) ? 'y' : '';
+        const fn = safeName(name, taken); const r = new Array(18).fill(''); r[0] = fn; r[1] = form; r[4] = label || name;
+        const idName = IDENT.test(name), idDate = type === 'date' && P.dateid !== 'no'; r[10] = idName || idDate ? 'y' : ''; if (r[10]) whyId.push(`${fn} (${idName ? 'name' : 'full date'})`);
         if (type === 'yesno') r[3] = 'yesno';
-        else if (type === 'cat') { r[3] = 'radio'; r[5] = info.levels.map((l, k) => `${k + 1}, ${l.replace(/[|,]/g, ' ')}`).join(' | '); }
+        else if (type === 'cat' || type === 'checkbox' || type === 'dropdown') {
+          r[3] = type === 'cat' ? 'radio' : type;
+          if (info.choices) r[5] = info.choices.map((x) => `${x.code}, ${x.label.replace(/\|/g, '/')}`).join(' | ');
+          else { // Tool 21 R8: commas are allowed in a REDCap choice label (REDCap splits on the first comma); a bar becomes "/"
+            const lv = P.order === 'alpha' ? info.levels : info.firstSeen || info.levels; const shown = lv.map((l) => l.replace(/\|/g, '/'));
+            const dup = shown.filter((x, k) => shown.findIndex((y) => RT.lc(y.replace(/[\s,]+/g, ' ').trim()) === RT.lc(x.replace(/[\s,]+/g, ' ').trim())) !== k); if (dup.length) clash.push(`${fn}: ${dup.map((x) => `"${x}"`).join(', ')}`);
+            r[5] = shown.map((l, k) => `${k + 1}, ${l}`).join(' | '); }
+        }
         else if (type === 'date') { r[3] = 'text'; r[7] = info && info.time ? 'datetime_ymd' : 'date_ymd'; }
-        else if (type === 'number') { r[3] = 'text'; r[7] = info && info.int ? 'integer' : 'number'; if (info && info.min != null) { r[8] = info.min; r[9] = info.max; } }
+        else if (type === 'number') { r[3] = 'text'; r[7] = info && info.int ? 'integer' : 'number'; if (P.limits === 'data' && info && info.min != null) { r[8] = info.min; r[9] = info.max; } } // Tool 21 R4: blank unless asked
         else if (type === 'notes') r[3] = 'notes';
         else r[3] = 'text';
         rows.push(r); return fn;
@@ -452,41 +711,72 @@
       const map = [];
       if (P.mode === 'list') {
         const jn = RT.ci(t, P.lname), jl = RT.ci(t, P.llabel), jt = RT.ci(t, P.ltype), jc = RT.ci(t, P.lchoice); if (jn < 0) throw new Error('Choose the name column of the variable list.');
-        for (const r of t.rows) { if (RT.blank(r[jn])) continue; const ty = RT.lc(r[jt]); const ch = RT.str(r[jc]); let type = /date/.test(ty) ? 'date' : /int|num|cont|float|dec/.test(ty) ? 'number' : /yes|bool|bin/.test(ty) ? 'yesno' : /note|long|free/.test(ty) ? 'notes' : ch ? 'cat' : 'text'; const info = type === 'cat' ? { levels: ch.split(/[|;,]/).map((x) => x.replace(/^\s*\d+\s*[=,:]\s*/, '').trim()).filter(Boolean) } : { int: /int/.test(ty) }; map.push([RT.str(r[jn]), add(RT.str(r[jn]), RT.str(r[jl]) || RT.str(r[jn]), type, info), type]); }
-      } else t.cols.forEach((c, j) => { const inf = inferType(t, j); map.push([c, add(c, c, inf.type, inf), inf.id ? 'text (ID)' : inf.type]); });
+        const bad = [], renum = [];
+        for (const r of t.rows) { if (RT.blank(r[jn])) continue; const ty = jt < 0 ? '' : RT.lc(r[jt]); const ch = jc < 0 ? '' : RT.str(r[jc]);
+          // Tool 21 R3: tick-all-that-apply types become checkbox; dropdown stays dropdown
+          let type = /check|tick|all that apply|select all|multi(ple)?[\s_-]*(answer|select|response)/.test(ty) ? 'checkbox' : /drop/.test(ty) ? 'dropdown' : /date/.test(ty) ? 'date' : /int|num|cont|float|dec/.test(ty) ? 'number' : /yes|bool|bin/.test(ty) ? 'yesno' : /note|long|free/.test(ty) ? 'notes' : ch ? 'cat' : 'text';
+          let info = { int: /int/.test(ty) };
+          if (['cat', 'checkbox', 'dropdown'].includes(type)) { const pc = parseChoices(ch); if (pc.err || !pc.list.length) { bad.push(`${RT.str(r[jn])}: ${pc.err || 'no choices given'}`); continue; } if (pc.numbered) renum.push(RT.str(r[jn])); info = { choices: pc.list }; }
+          map.push([RT.str(r[jn]), add(RT.str(r[jn]), RT.str(r[jl]) || RT.str(r[jn]), type, info), type]); }
+        if (bad.length) throw new Error(`These choice lists could not be read, so no dictionary was made: ${bad.slice(0, 8).join('; ')}${bad.length > 8 ? ` and ${bad.length - 8} more` : ''}. Write each choice as code=label (or REDCap's "code, label") separated by |.`);
+        if (renum.length) ynNotes.push(`Choices with no codes were numbered from 1 in the order written: ${renum.slice(0, 10).join(', ')}${renum.length > 10 ? ' and more' : ''}.`);
+      } else t.cols.forEach((c, j) => { let inf = inferType(t, j); if (inf.type === 'number' && /zip|postal|phone|fax|ssn|social.?sec/i.test(c)) inf = { type: 'text', id: true }; /* ZIP and phone numbers keep leading zeros */ map.push([c, add(c, c, inf.type, inf), inf.id ? 'text (ID)' : inf.type]);
+        // Tool 21 R9: REDCap yesno stores 1/0
+        if (inf.type === 'yesno') { const vs = [...new Set(t.rows.map((r) => RT.str(r[j]).trim()).filter((v) => v !== ''))]; if (vs.some((v) => v !== '0' && v !== '1')) ynNotes.push(`"${c}" became a REDCap yes/no field, which stores 1 for yes and 0 for no; this table holds ${vs.slice(0, 6).map((v) => `"${v}"`).join(', ')}, so recode it before you import data.`); }
+        if (inf.type === 'date' && inf.bad) ynNotes.push(`"${c}": ${inf.bad} entr${inf.bad > 1 ? 'ies are' : 'y is'} not a readable date (${inf.badVals.slice(0, 4).map((v) => `"${v}"`).join(', ')}).`); });
       const vnotes = P.mode === 'list' ? [] : t.cols.map((c, j) => { const inf = inferType(t, j); return inf.type === 'cat' ? RT.variantNote(`"${c}"`, RT.variants(t.rows.map((r) => r[j]))) : ''; }).filter(Boolean); // shared fix G
       const csv = RT.toCsv({ cols: REDCAP_HEAD, rows }).replace(/^﻿/, '');
       return { table: RT.table(REDCAP_HEAD, rows), extras: [{ name: 'Name changes', table: RT.table(['Original', 'REDCap field', 'Type'], map) }],
         report: [RT.tiles([[rows.length, 'fields (with record_id)'], [rows.filter((r) => r[10] === 'y').length, 'marked as identifiers'], [rows.filter((r) => r[3] === 'radio').length, 'multiple choice']]), { type: 'files', files: [{ name: `${form}_data_dictionary.csv`, data: csv, mime: 'text/csv', label: 'Save the REDCap dictionary (.csv)' }] },
-          ...vnotes.map((x) => RT.note(x)), RT.note('Field names are lowercase with underscores, at most 26 characters. ID columns are text fields, so leading zeros are kept. Check choices and validation in REDCap\'s Data Dictionary page before you upload into a project in production.')] };
+          ...vnotes.map((x) => RT.note(x)), ...ynNotes.map((x) => RT.note(x)),
+          ...(clash.length ? [RT.note(`Choices that read the same apart from commas, spaces or case: ${clash.join('; ')}. Merge them first (Category harmonizer) or rename one.`)] : []),
+          ...(P.mode !== 'list' && rows.some((r) => r[3] === 'radio') ? [RT.note(P.order === 'alpha' ? 'Choice codes follow alphabetical order. For an ordered scale, check that the codes run in the right order.' : 'Choice codes follow the order values first appear in the table. For an ordered scale (for example Low, Medium, High), check that the codes run in the right order.')] : []),
+          RT.note(whyId.length ? `Marked as identifiers (untick any that are not before upload): ${whyId.join(', ')}. The check goes by column names and date fields, so look for other identifiers too.` : 'No column was marked as an identifier. The check goes by column names and date fields, so look for identifiers it may have missed.'),
+          RT.note('Field names are lowercase with underscores, at most 26 characters. ID columns are text fields, so leading zeros are kept. Check choices and validation in REDCap\'s Data Dictionary page before you upload into a project in production.')] };
     },
   });
   RT.tool({
     id: 'statsexport', group: 'setup', name: 'Stats-ready export', icon: 'export',
     desc: 'Makes analysis-safe variable names, codes categories as numbers, and writes the data with SPSS, Stata and R scripts that apply variable and value labels.',
     inputs: [{ key: 'main', label: 'Final analysis table' }],
-    params: [{ key: 'maxcat', label: 'Text columns with at most this many values become coded categories', type: 'num', def: 12 }, { key: 'base', label: 'File name', type: 'text', def: 'analysis' }],
+    params: [{ key: 'maxcat', label: 'Text columns with at most this many values become coded categories', type: 'num', def: 12 }, { key: 'base', label: 'File name', type: 'text', def: 'analysis' },
+      { key: 'order', label: 'Category codes follow', type: 'select', def: 'first', options: [['first', 'The order values first appear'], ['alpha', 'Alphabetical order']] },
+      { key: 'zol', label: 'Columns holding only 0 and 1', type: 'select', def: 'none', options: [['none', 'No value labels (0 and 1 can mean anything)'], ['yesno', 'Label 1 = Yes, 0 = No']] },
+      { key: 'miss', label: 'Write these category values as missing (separate with ;)', type: 'text', def: '' }],
     run(I, P) {
       // shared fixes J (blank = 12; 0 = no coded categories; more than 12 now works), K (ID columns as text), E (date-times keep their time),
       // D (unreadable dates counted and listed), F ("90+" in a number column is reported), G (spelling variants reported)
       const mc = P.maxcat === '' || P.maxcat == null ? 12 : +P.maxcat; if (!(mc >= 0) || !Number.isInteger(mc)) throw new Error('"At most this many values" must be a whole number (0 means no coded categories).');
-      const t = I.main, taken = new Set(), base = safeName(P.base || 'analysis', new Set(), 40); const vars = t.cols.map((c, j) => { const inf = inferType(t, j, { maxcat: Math.max(mc, 1) }); let levels = null; if (inf.type === 'cat' && mc > 0 && inf.levels.length <= mc) levels = inf.levels; if (inf.type === 'yesno') levels = null; return { orig: c, name: safeName(c, taken, 32), j, inf, levels }; });
+      // Tool 22 E3: missing values only where the researcher lists them (Q2); matched ignoring case and spaces
+      const missSet = new Set(RT.str(P.miss).split(';').map((x) => RT.lc(x.trim())).filter(Boolean)); const missN = {};
+      const t = I.main, taken = new Set(), base = safeName(P.base || 'analysis', new Set(), 40); const vars = t.cols.map((c, j) => { const inf = inferType(t, j, { maxcat: Math.max(mc, 1) }); let levels = null; if (inf.type === 'cat' && mc > 0 && inf.levels.length <= mc) levels = (P.order === 'alpha' ? inf.levels : inf.firstSeen || inf.levels).filter((l) => !missSet.has(RT.lc(l.trim()))); if (inf.type === 'yesno') levels = null;
+        // Tool 22 E1: a column of only 0 and 1 gets Yes/No labels only when asked; yes/no words still get them
+        const zo = inf.type === 'yesno' && t.rows.every((r) => RT.blank(r[j]) || ['0', '1'].includes(RT.str(r[j]).trim()) || RT.num(r[j]) === 0 || RT.num(r[j]) === 1);
+        return { orig: c, name: safeName(c, taken, 32), j, inf, levels, yn: inf.type === 'yesno' && (!zo || P.zol === 'yesno'), zo }; });
+      // Tool 22 E2: Stata label names and new date variables get the same clash check as variable names
+      const labTaken = new Set(), varTaken = new Set(vars.map((v) => v.name)); vars.forEach((v) => { if (v.levels || v.yn) v.lab = safeName(v.name.slice(0, 28) + '_l', labTaken, 32); if (v.inf.type === 'date') v.dv = safeName(v.name.slice(0, 29) + (v.inf.time ? '_t' : '_d'), varTaken, 32); });
       const badDates = []; const notes = [];
-      const out = { cols: vars.map((v) => v.name), rows: t.rows.map((r, i) => vars.map((v) => { const x = r[v.j]; if (RT.blank(x)) return ''; if (v.levels) return v.levels.indexOf(RT.str(x).trim()) + 1; if (v.inf.type === 'yesno') { const tr = RT.truthy(x); return tr == null ? RT.num(x) : tr ? 1 : 0; } if (v.inf.type === 'date') { const d = RT.date(x); if (d == null) { if (badDates.length < 5000) badDates.push([i + 1, v.orig, RT.str(x)]); return ''; } return RT.iso(d, v.inf.time); } return x; })) };
+      const out = { cols: vars.map((v) => v.name), rows: t.rows.map((r, i) => vars.map((v) => { const x = r[v.j]; if (RT.blank(x)) return ''; if (v.levels) { const k = v.levels.indexOf(RT.str(x).trim()); if (k < 0 && missSet.has(RT.lc(RT.str(x).trim()))) { missN[v.orig] = (missN[v.orig] || 0) + 1; return ''; } return k + 1; } if (v.inf.type === 'yesno') { const tr = RT.truthy(x); return tr == null ? RT.num(x) : tr ? 1 : 0; } if (v.inf.type === 'date') { const d = RT.date(x); if (d == null) { if (badDates.length < 5000) badDates.push([i + 1, v.orig, RT.str(x)]); return ''; } return RT.iso(d, v.inf.time); } return x; })) };
       if (badDates.length) notes.push(`${badDates.length} date entr${badDates.length > 1 ? 'ies' : 'y'} could not be read and ${badDates.length > 1 ? 'were' : 'was'} written blank; see "Dates not written".`);
       for (const v of vars) {
         if (v.inf.type === 'text' && !v.inf.id) { const tx = RT.textInNumbers(t.rows.map((r) => r[v.j])); if (tx) notes.push(`"${v.orig}" is mostly numbers but has text (${RT.listCounts(tx)}), so it was written as text. Fix those values to export it as a number.`); }
         if (v.inf.type === 'cat') { const vn = RT.variantNote(`"${v.orig}"`, RT.variants(t.rows.map((r) => r[v.j]))); if (vn) notes.push(vn); }
       }
+      const zoVars = vars.filter((v) => v.zo && !v.yn); if (zoVars.length) notes.push(`Written as plain 0/1 numbers with no value labels: ${zoVars.map((v) => v.orig).join(', ')}. 0 and 1 can mean anything (for example sex), so add labels in the script, or choose "Label 1 = Yes, 0 = No".`);
+      if (Object.keys(missN).length) notes.push(`Written as missing (blank): ${Object.entries(missN).map(([c, n]) => `${n} in "${c}"`).join(', ')}.`);
+      const MISSY = /^(unknown|unk|na|n\/a|n\.a\.|not (recorded|known|available|documented|reported|applicable)|missing|declined|refused|none recorded|\?)$/i;
+      const missy = vars.filter((v) => v.levels).map((v) => [v.orig, v.levels.filter((l) => MISSY.test(l.trim()))]).filter(([, l]) => l.length);
+      if (missy.length) notes.push(`These look like missing-value answers but are coded as real categories: ${missy.map(([c, l]) => `"${c}" (${l.map((x) => `"${x}"`).join(', ')})`).join('; ')}. To write them as missing, list them in "Write these category values as missing".`);
+      if (vars.some((v) => v.levels)) notes.push(P.order === 'alpha' ? 'Category codes follow alphabetical order. For an ordered scale, check that the codes run in the right order.' : 'Category codes follow the order values first appear in the table. For an ordered scale (for example Low, Medium, High), check that the codes run in the right order.');
       const idVars = vars.filter((v) => v.inf.id);
       if (idVars.length) notes.push(`Kept as text so leading zeros stay: ${idVars.map((v) => v.orig).join(', ')}.`);
       if (vars.some((v) => v.inf.type === 'date' && v.inf.time)) notes.push('Date-and-time columns are written as yyyy-mm-dd hh:mm. SPSS reads them as text; Stata and R convert them.');
       const q = (s) => String(s).replace(/"/g, "'");
       const dateVars = vars.filter((v) => v.inf.type === 'date');
-      const sps = [`* SPSS syntax: run from the folder that holds ${base}.csv.`, `GET DATA /TYPE=TXT /FILE="${base}.csv" /DELCASE=LINE /DELIMITERS="," /QUALIFIER='"' /ARRANGEMENT=DELIMITED /FIRSTCASE=2 /VARIABLES=`, ...vars.map((v) => `  ${v.name} ${v.inf.type === 'number' || v.levels || v.inf.type === 'yesno' ? 'F8.2' : v.inf.type === 'date' ? (v.inf.time ? 'A16' : 'SDATE10') : 'A255'}`), '.', 'VARIABLE LABELS', ...vars.map((v, i) => `  ${v.name} "${q(v.orig)}"${i === vars.length - 1 ? '.' : ''}`), ...vars.filter((v) => v.levels || v.inf.type === 'yesno').map((v) => `VALUE LABELS ${v.name} ${v.levels ? v.levels.map((l, k) => `${k + 1} "${q(l)}"`).join(' ') : '1 "Yes" 0 "No"'}.`), 'EXECUTE.'].join('\n');
-      const doF = [`* Stata do-file: run from the folder that holds ${base}.csv.`, `import delimited using "${base}.csv", clear varnames(1) encoding("utf-8")${idVars.length ? ` stringcols(${idVars.map((v) => vars.indexOf(v) + 1).join(' ')})` : ''}`, ...vars.map((v) => `label variable ${v.name} "${q(v.orig).slice(0, 80)}"`), ...vars.filter((v) => v.levels || v.inf.type === 'yesno').map((v) => `label define ${v.name.slice(0, 28)}_l ${v.levels ? v.levels.map((l, k) => `${k + 1} "${q(l)}"`).join(' ') : '1 "Yes" 0 "No"'}\nlabel values ${v.name} ${v.name.slice(0, 28)}_l`), ...dateVars.map((v) => (v.inf.time ? `gen double ${v.name.slice(0, 26)}_t = clock(${v.name}, "YMDhm")\nformat ${v.name.slice(0, 26)}_t %tc` : `gen ${v.name.slice(0, 26)}_d = date(${v.name}, "YMD")\nformat ${v.name.slice(0, 26)}_d %td`))].join('\n');
-      const R = [`# R script: run from the folder that holds ${base}.csv.`, `d <- read.csv("${base}.csv", stringsAsFactors = FALSE, check.names = FALSE${idVars.length ? `, colClasses = c(${idVars.map((v) => `${v.name} = "character"`).join(', ')})` : ''})`, ...vars.filter((v) => v.levels).map((v) => `d$${v.name} <- factor(d$${v.name}, levels = ${'c(' + v.levels.map((_, k) => k + 1).join(', ') + ')'}, labels = c(${v.levels.map((l) => `"${q(l)}"`).join(', ')}))`), ...dateVars.map((v) => (v.inf.time ? `d$${v.name} <- as.POSIXct(d$${v.name}, format = "%Y-%m-%d %H:%M", tz = "UTC")` : `d$${v.name} <- as.Date(d$${v.name})`)), `labels <- c(${vars.map((v) => `${v.name} = "${q(v.orig)}"`).join(', ')})`, 'for (n in names(labels)) attr(d[[n]], "label") <- labels[[n]]', 'str(d)'].join('\n');
-      const dict = RT.table(['Variable', 'Original column', 'Type', 'Codes'], vars.map((v) => [v.name, v.orig, v.levels ? 'coded category' : v.inf.id ? 'text (ID)' : v.inf.type === 'date' && v.inf.time ? 'date and time' : v.inf.type, v.levels ? v.levels.map((l, k) => `${k + 1} = ${l}`).join('; ') : v.inf.type === 'yesno' ? '1 = Yes; 0 = No' : '']));
+      const sps = [`* SPSS syntax: run from the folder that holds ${base}.csv.`, `GET DATA /TYPE=TXT /FILE="${base}.csv" /DELCASE=LINE /DELIMITERS="," /QUALIFIER='"' /ARRANGEMENT=DELIMITED /FIRSTCASE=2 /VARIABLES=`, ...vars.map((v) => `  ${v.name} ${v.inf.type === 'number' || v.levels || v.inf.type === 'yesno' ? 'F8.2' : v.inf.type === 'date' ? (v.inf.time ? 'A16' : 'SDATE10') : 'A255'}`), '.', 'VARIABLE LABELS', ...vars.map((v, i) => `  ${v.name} "${q(v.orig)}"${i === vars.length - 1 ? '.' : ''}`), ...vars.filter((v) => v.levels || v.yn).map((v) => `VALUE LABELS ${v.name} ${v.levels ? v.levels.map((l, k) => `${k + 1} "${q(l)}"`).join(' ') : '1 "Yes" 0 "No"'}.`), 'EXECUTE.'].join('\n');
+      const doF = [`* Stata do-file: run from the folder that holds ${base}.csv.`, `import delimited using "${base}.csv", clear varnames(1) encoding("utf-8")${idVars.length ? ` stringcols(${idVars.map((v) => vars.indexOf(v) + 1).join(' ')})` : ''}`, ...vars.map((v) => `label variable ${v.name} "${q(v.orig).slice(0, 80)}"`), ...vars.filter((v) => v.levels || v.yn).map((v) => `label define ${v.lab} ${v.levels ? v.levels.map((l, k) => `${k + 1} "${q(l)}"`).join(' ') : '1 "Yes" 0 "No"'}\nlabel values ${v.name} ${v.lab}`), ...dateVars.map((v) => (v.inf.time ? `gen double ${v.dv} = clock(${v.name}, "YMDhm")\nformat ${v.dv} %tc` : `gen ${v.dv} = date(${v.name}, "YMD")\nformat ${v.dv} %td`))].join('\n');
+      const R = [`# R script: run from the folder that holds ${base}.csv.`, `d <- read.csv("${base}.csv", stringsAsFactors = FALSE, check.names = FALSE${idVars.length ? `, colClasses = c(${idVars.map((v) => `\`${v.name}\` = "character"`).join(', ')})` : ''})`, ...vars.filter((v) => v.levels).map((v) => `d$\`${v.name}\` <- factor(d$\`${v.name}\`, levels = ${'c(' + v.levels.map((_, k) => k + 1).join(', ') + ')'}, labels = c(${v.levels.map((l) => `"${q(l)}"`).join(', ')}))`), ...dateVars.map((v) => (v.inf.time ? `d$\`${v.name}\` <- as.POSIXct(d$\`${v.name}\`, format = "%Y-%m-%d %H:%M", tz = "UTC")` : `d$\`${v.name}\` <- as.Date(d$\`${v.name}\`)`)), `labels <- c(${vars.map((v) => `\`${v.name}\` = "${q(v.orig)}"`).join(', ')})`, 'for (n in names(labels)) attr(d[[n]], "label") <- labels[[n]]', 'str(d)'].join('\n');
+      const dict = RT.table(['Variable', 'Original column', 'Type', 'Codes'], vars.map((v) => [v.name, v.orig, v.levels ? 'coded category' : v.inf.id ? 'text (ID)' : v.inf.type === 'date' && v.inf.time ? 'date and time' : v.inf.type, v.levels ? v.levels.map((l, k) => `${k + 1} = ${l}`).join('; ') : v.yn ? '1 = Yes; 0 = No' : v.zo ? '0 and 1, no labels' : '']));
       return { table: out, extras: [{ name: 'Variable dictionary', table: dict }, ...(badDates.length ? [{ name: 'Dates not written', table: RT.table(['Row', 'Column', 'Value'], badDates) }] : [])],
         report: [RT.tiles([[vars.length, 'variables'], [vars.filter((v) => v.levels).length, 'coded categories'], [vars.filter((v) => v.name !== v.orig).length, 'renamed']]),
           { type: 'files', files: [{ name: `${base}.csv`, data: RT.toCsv(out), mime: 'text/csv', label: 'Data (.csv)' }, { name: `${base}.sps`, data: sps, mime: 'text/plain', label: 'SPSS syntax (.sps)' }, { name: `${base}.do`, data: doF, mime: 'text/plain', label: 'Stata do-file (.do)' }, { name: `${base}.R`, data: R, mime: 'text/plain', label: 'R script (.R)' }] },
@@ -528,7 +818,7 @@
       // month names, date-times, Excel dates), or a column named like a date with at least one readable date. Day/month order is
       // worked out per column; every readable date is shifted, the rest are listed.
       const keepJ = t.cols.map((_, j) => j).filter((j) => !drop.has(j));
-      const dinfo = new Map(); const ambig = [];
+      const dinfo = new Map();
       for (const j of keepJ) {
         if (j === jm || scrub.has(j)) continue;
         const named = /date|\bdob\b|birth|admi|discharge|death|died|dt$|_dt\b|time/i.test(t.cols[j]);
@@ -536,8 +826,8 @@
         for (const r of t.rows) { const v = r[j]; if (RT.blank(v)) continue; nb++; if (RT.dateText(v)) { ok++; if (typeof v === 'string' && txt.length < 500) txt.push(v.trim()); } }
         if (!nb || !(ok / nb >= 0.5 || (named && ok > 0))) continue;
         const det = E.detectDateOrder ? E.detectDateOrder(txt) : { order: 'unknown', amb: 0 };
-        const order = det.order === 'dmy' || det.order === 'mdy' ? det.order : RT.dateOrder;
-        if (det.order !== 'dmy' && det.order !== 'mdy' && det.amb > 0) ambig.push(t.cols[j]);
+        // second pass (H1): the column's one order comes from the shared per-column rule; an undecided column asks
+        const order = P.shift ? RT.colDateOrder(t, j) || (det.order === 'dmy' || det.order === 'mdy' ? det.order : 'mdy') : det.order === 'dmy' || det.order === 'mdy' ? det.order : 'mdy';
         dinfo.set(j, { order, shifted: 0, notShifted: 0 });
       }
       const readD = (v, order) => { if (v == null || v === '') return null; if (typeof v === 'object' && 'd' in v) return v.d; if (v instanceof Date) return RT.date(v); if (typeof v === 'number') return null; const s = String(v).trim(); if (!/\D/.test(s)) return null; return E.parseDate(s, order); };
@@ -563,12 +853,12 @@
       const notes = [];
       if (!P.shift && dinfo.size) notes.push(`Dates were not shifted: ${dinfo.size} date column${dinfo.size > 1 ? 's keep' : ' keeps'} real dates (${[...dinfo.keys()].map((j) => t.cols[j]).join(', ')}). Turn on date shifting to change this.`);
       if (P.shift && nNot) notes.push(`${nNot} cell${nNot > 1 ? 's' : ''} in date columns could not be read as dates and ${nNot > 1 ? 'were' : 'was'} left as written; see "Dates not shifted" and check them before sharing.`);
-      if (P.shift && ambig.length) notes.push(`Day and month order could not be worked out from the values in ${ambig.map((c) => `"${c}"`).join(', ')}, so TAL's date setting (${RT.dateOrder}) was used. Check one known date.`);
+      // (second pass: the old "could not be worked out, the setting was used" note is gone; an undecided column now asks, and the order used is named in the run notes)
       if (blankRows.length) notes.push(`${blankRows.length} row${blankRows.length > 1 ? 's have' : ' has'} no patient ID and ${blankRows.length > 1 ? 'were' : 'was'} left out, so different patients are never merged under one study ID (row numbers in "Rows left out").`);
       if (noShift && P.shift) notes.push(`${noShift} patient${noShift > 1 ? 's' : ''} from the earlier key had no date shift and got a new one; their dates differ from earlier exports. The new shifts are in the key.`);
       if (drop.size) notes.push(`Columns removed: ${[...drop].map((j) => t.cols[j]).join(', ')}.`);
       const maybe = keepJ.filter((j) => j !== jm && /name|address|phone|email|zip|birth|dob|insurance|account|ssn|mrn|record/i.test(t.cols[j])); if (maybe.length) notes.push(`Kept, but the name suggests an identifier: ${maybe.map((j) => t.cols[j]).join(', ')}. Remove them if they identify patients.`);
-      notes.push('The key links study IDs back to MRNs: save it separately, store it where your IRB says, and never send it with the data. Text scrubbing catches common patterns only (names after a title or "Patient", emails, phone and long numbers, dates, street addresses, ages over 89); it misses most plain names and towns. Read free text before sharing it.');
+      if (P.shift && dinfo.size) notes.push('Shifted dates are still full dates (only the day moves). HIPAA Safe Harbor removes every date part except the year, so a file with shifted dates is usually handled as a limited data set or under expert determination. Check which one your IRB expects.'); /* Tool 23 risk note */ notes.push('The key links study IDs back to MRNs: save it separately, store it where your IRB says, and never send it with the data. Text scrubbing catches common patterns only (names after a title or "Patient", emails, phone and long numbers, dates, street addresses, ages over 89); it misses most plain names and towns. Read free text before sharing it.');
       return { table: { cols, rows }, extras,
         report: [RT.tiles([[key.size, 'study IDs'], [drop.size, 'columns removed'], [P.shift ? dinfo.size : 0, 'date columns shifted'], [nNot, 'date cells not shifted'], [blankRows.length, 'rows left out (no ID)'], [scrub.size, 'text columns scrubbed']]), ...notes.map((x) => RT.note(x))],
         log: [`Study ID column replaces "${t.cols[jm]}". ${P.shift ? `Dates shifted by a random whole number of days per patient between -${mx} and ${mx} (never 0).` : 'Dates not shifted.'}`] };
@@ -581,15 +871,28 @@
     params: [{ key: 'concepts', label: 'Concepts (joined with AND); terms inside each are joined with OR', type: 'list', def: [{ name: 'cerebral amyloid angiopathy', terms: '' }, { name: 'anticoagulants', terms: '' }, { name: 'intracerebral hemorrhage', terms: '' }], fields: [{ key: 'name', label: 'Concept', type: 'text' }, { key: 'terms', label: 'Extra synonyms, comma-separated', type: 'text' }] },
       { key: 'humans', label: 'Humans only', type: 'bool', def: false }, { key: 'english', label: 'English only', type: 'bool', def: false },
       { key: 'from', label: 'From year', type: 'num' }, { key: 'to', label: 'To year', type: 'num' },
-      { key: 'design', label: 'Study design filter', type: 'select', def: 'none', options: [['none', 'None'], ['obs', 'Observational studies'], ['rct', 'Randomized trials']] }],
+      { key: 'design', label: 'Study design filter', type: 'select', def: 'none', options: [['none', 'None'], ['obs', 'Observational studies'], ['rct', 'Randomized trials']] },
+      { key: 'broad', label: 'Also search built-in two-letter abbreviations and broad words (AD, AF, frequency…)', type: 'bool', def: false }],
     run(I, P) {
-      const rows = [], pm = [], em = [], sc = [];
+      const rows = [], pm = [], em = [], sc = [], loose = [], skipped = new Set(), apos = new Set(), checkH = new Set();
+      // Tool 24 B5
+      if (P.from && P.to && +P.from > +P.to) throw new Error(`The start year (${P.from}) is after the end year (${P.to}).`);
+      // Tool 24 B6 (Q2): two-letter abbreviations and very broad words from the built-in list are left out unless asked
+      const BROAD = new Set(['association*', 'frequency', 'proportion', 'predictor*']);
+      const keepBuiltin = (x) => P.broad || !(/^[A-Z]{1,2}$/.test(x) || BROAD.has(x.toLowerCase())) || (skipped.add(x), false);
+      // Tool 24 B1 (Q1): a heading is used for an exact concept name, or when its whole words appear in the concept; never for a fragment
+      const wordsIn = (key, nm) => key.length >= 4 && new RegExp(`(^|[^a-z0-9])${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^a-z0-9])`).test(nm);
+      const RISKY = new Set(['Hemosiderosis', 'Tryptamines', 'Cerebral Cortex']);
       const tq = (s) => { s = s.trim(); return /\s/.test(s) && !/^".*"$/.test(s) ? `"${s}"` : s; };
       for (const c of P.concepts || []) {
-        const name = RT.str(c.name).trim(); if (!name) continue; const k = Object.keys(REF.MESH).find((x) => x === name.toLowerCase()) || Object.keys(REF.MESH).find((x) => name.toLowerCase().includes(x) || x.includes(name.toLowerCase()));
-        const ref = k ? REF.MESH[k] : null; const syn = [...new Set([name, ...(ref ? ref[2].split(',') : []), ...RT.str(c.terms).split(',')].map((x) => x.trim()).filter(Boolean))];
+        const name = RT.str(c.name).trim(); if (!name) continue; const nl = name.toLowerCase(); const exact = Object.keys(REF.MESH).find((x) => x === nl);
+        const k = exact || Object.keys(REF.MESH).filter((x) => wordsIn(x, nl)).sort((a, b) => b.length - a.length)[0]; if (k && !exact) loose.push(`"${name}" got the heading for "${k}"`);
+        const ref = k ? REF.MESH[k] : null; if (ref && RISKY.has(ref[0])) checkH.add(`${ref[0]} (for "${name}")`);
+        const syn = [...new Set([name, ...(ref ? ref[2].split(',').map((x) => x.trim()).filter(keepBuiltin) : []), ...RT.str(c.terms).split(',')].map((x) => x.trim()).filter(Boolean))];
         const p = [ref && ref[0] ? `"${ref[0]}"[Mesh]` : '', ...syn.map((s) => `${tq(s)}[tiab]`)].filter(Boolean);
-        const e = [ref ? `'${ref[1]}'/exp` : '', ...syn.map((s) => `${tq(s).replace(/"/g, "'")}:ti,ab,kw`)].filter(Boolean);
+        // Tool 24 B3: Embase phrases are in single quotes, so an apostrophe inside one is removed ("Alzheimer's disease" -> 'Alzheimer disease')
+        const emT = (s0) => { let x = s0; if (/'/.test(x)) { apos.add(s0); x = x.replace(/'s\b/g, '').replace(/'/g, ''); } return tq(x).replace(/"/g, "'"); };
+        const e = [ref ? `'${ref[1]}'/exp` : '', ...syn.map((s) => `${emT(s)}:ti,ab,kw`)].filter(Boolean);
         const s = syn.map((x) => tq(x));
         pm.push(`(${p.join(' OR ')})`); em.push(`(${e.join(' OR ')})`); sc.push(`TITLE-ABS-KEY(${s.join(' OR ')})`);
         rows.push([name, ref && ref[0] ? ref[0] : '(no heading in the built-in list)', ref ? ref[1] : '', syn.join('; ')]);
@@ -602,7 +905,13 @@
       if (P.english) { PM += '\nAND english[la]'; EM += '\nAND [english]/lim'; SC += '\nAND LANGUAGE(english)'; }
       if (P.from || P.to) { PM += `\nAND ("${P.from || 1800}"[dp] : "${P.to || 3000}"[dp])`; EM += `\nAND [${P.from || 1800}-${P.to || new Date().getFullYear()}]/py`; SC += `${P.from ? `\nAND PUBYEAR > ${+P.from - 1}` : ''}${P.to ? `\nAND PUBYEAR < ${+P.to + 1}` : ''}`; }
       return { table: RT.table(['Concept', 'MeSH heading', 'Emtree heading', 'Text words'], rows),
-        report: [RT.copyBlock('PubMed', PM), RT.copyBlock('Embase (embase.com)', EM), RT.copyBlock('Scopus', SC), RT.note('The built-in heading list covers about 40 common neurology and research terms. Check every heading in the MeSH and Emtree browsers, and have a librarian review the strategy for a systematic review (PRESS checklist).')] };
+        report: [RT.copyBlock('PubMed', PM), RT.copyBlock('Embase (embase.com)', EM), RT.copyBlock('Scopus', SC),
+          ...(loose.length ? [RT.note(`Not an exact match to the built-in list, so check these headings: ${loose.join('; ')}.`)] : []),
+          ...(checkH.size ? [RT.note(`Headings that may be broader or narrower than the concept, worth checking in the MeSH browser: ${[...checkH].join(', ')}.`)] : []),
+          ...(skipped.size ? [RT.note(`Left out of the text words (short or very broad, they make the search much larger): ${[...skipped].join(', ')}. Turn on "Also search … abbreviations and broad words" or type them as extra synonyms to include them.`)] : []),
+          ...(apos.size ? [RT.note(`Embase: the apostrophe was taken out of ${[...apos].map((x) => `"${x}"`).join(', ')}, because Embase phrases sit in single quotes.`)] : []),
+          ...((P.humans || D) ? [RT.note(`The Scopus string has no ${[P.humans ? 'humans-only limit' : '', D ? 'study design filter' : ''].filter(Boolean).join(' and ')}, so it is a wider search than the PubMed and Embase strings. ${D ? 'The design filters are short versions, not a validated filter such as the Cochrane highly sensitive search strategy.' : ''}`.trim())] : []),
+          RT.note('The built-in heading list covers about 40 common neurology and research terms. Check every heading in the MeSH and Emtree browsers, and have a librarian review the strategy for a systematic review (PRESS checklist).')] };
     },
   });
 
@@ -615,10 +924,20 @@
     // n/N (x%)
     const re1 = /(\d[\d,]*)\s*(?:\/|of)\s*(\d[\d,]*)\s*\(\s*(\d+(?:\.\d+)?)\s*%\s*\)/g; let m;
     while ((m = re1.exec(T))) { const a = +m[1].replace(/,/g, ''), b = +m[2].replace(/,/g, ''), pc = +m[3]; if (!b) continue; const dec = (m[3].split('.')[1] || '').length; const true_ = (a / b) * 100; if (Math.abs(true_ - pc) > 0.5 * 10 ** -dec + 1e-9) out.push(['Percentage', 'Problem', `${a}/${b} is ${RT.fmt(true_, Math.max(1, dec))}%, not ${pc}%`, ctx(m.index, m[0].length)]); if (a > b) out.push(['Percentage', 'Problem', `${a} is larger than ${b}`, ctx(m.index, m[0].length)]); }
-    // n (x%) with a denominator stated as N = ...
-    const re2 = /\b(\d+(?:\.\d+)?)\s*%/g; while ((m = re2.exec(T))) if (+m[1] > 100) out.push(['Percentage', 'Problem', `${m[1]}% is over 100`, ctx(m.index, m[0].length)]);
+    // Tool 25 N5: x% (n/N)
+    const re1b = /(\d+(?:\.\d+)?)\s*%\s*\(\s*(\d[\d,]*)\s*(?:\/|of)\s*(\d[\d,]*)\s*\)/g;
+    while ((m = re1b.exec(T))) { const pc = +m[1], a = +m[2].replace(/,/g, ''), b = +m[3].replace(/,/g, ''); if (!b) continue; const dec = (m[1].split('.')[1] || '').length; const true_ = (a / b) * 100; if (Math.abs(true_ - pc) > 0.5 * 10 ** -dec + 1e-9) out.push(['Percentage', 'Problem', `${a}/${b} is ${RT.fmt(true_, Math.max(1, dec))}%, not ${pc}%`, ctx(m.index, m[0].length)]); if (a > b) out.push(['Percentage', 'Problem', `${a} is larger than ${b}`, ctx(m.index, m[0].length)]); }
+    // Tool 25 N1: n (x%) checked against the totals stated as N = ...; a Check, since a subgroup may use another total
+    const ns0 = [...new Set([...T.matchAll(/\b[nN]\s*=\s*(\d[\d,]*)/g)].map((x) => +x[1].replace(/,/g, '')).filter((x) => x > 0))];
+    if (ns0.length) { const re1c = /(\d[\d,]*)\s*\(\s*(\d+(?:\.\d+)?)\s*%\s*\)/g;
+      while ((m = re1c.exec(T))) { const before = T.slice(Math.max(0, m.index - 6), m.index); if (/(\/|\bof)\s*$/.test(before) || /\d[.,]?$/.test(before)) continue; if (/[nN]\s*=\s*$/.test(before) && ns0.includes(+m[1].replace(/,/g, ''))) continue;
+        const a = +m[1].replace(/,/g, ''), pc = +m[2]; const dec = (m[2].split('.')[1] || '').length; const fits = (b) => Math.abs((a / b) * 100 - pc) <= 0.5 * 10 ** -dec + 1e-9;
+        if (!ns0.some(fits)) { const big = Math.max(...ns0); out.push(['Percentage', 'Check', `${a} is ${RT.fmt((a / big) * 100, Math.max(1, dec))}% of N = ${big}, not ${pc}%${ns0.length > 1 ? ` (no stated N gives ${pc}%: ${ns0.join(', ')})` : ''}; fine if this row uses another total`, ctx(m.index, m[0].length)]); } } }
+    // percentages over 100 (Tool 25 N4: not when the words around say it is a change or increase)
+    const re2 = /\b(\d+(?:\.\d+)?)\s*%/g; while ((m = re2.exec(T))) if (+m[1] > 100) { const near = T.slice(Math.max(0, m.index - 40), m.index + m[0].length + 25); if (/increas|\brise|\brose|risen|higher|chang|\bmore\b|greater|\bgrow|\bgrew|\bgain|\bup\b|relative|fold|excess|above|over (the )?(baseline|control|previous)/i.test(near)) continue; out.push(['Percentage', 'Problem', `${m[1]}% is over 100`, ctx(m.index, m[0].length)]); }
     // ratio estimates with CI and p
-    const re3 = new RegExp(`\\b(a?OR|a?HR|a?RR|IRR|sHR|odds ratio|hazard ratio|risk ratio|rate ratio)\\b[^0-9]{0,20}?${numRe}[^0-9]{1,40}?${numRe}\\s*(?:-|–|to|,)\\s*${numRe}((?:[^.;]|\\.(?=\\d)){0,60})`, 'gi');
+    // Tool 25 N3: OR, HR and RR in capitals only, so the word "or" is not read as an odds ratio
+    const re3 = new RegExp(`\\b(a?OR|a?HR|a?RR|IRR|sHR|[Oo]dds [Rr]atio|[Hh]azard [Rr]atio|[Rr]isk [Rr]atio|[Rr]ate [Rr]atio)s?\\b[^0-9]{0,20}?${numRe}[^0-9]{1,40}?${numRe}\\s*(?:-|–|to|,)\\s*${numRe}((?:[^.;]|\\.(?=\\d)){0,60})`, 'g');
     while ((m = re3.exec(TC))) {
       const est = +m[2], lo = +m[3], hi = +m[4]; const tail = m[5] || ''; const where = TC.slice(Math.max(0, m.index - 40), m.index + m[0].length + 20).replace(/\s+/g, ' ').trim();
       if (!(lo <= est && est <= hi)) { out.push(['Confidence interval', 'Problem', `estimate ${est} is outside its CI ${lo} to ${hi}`, where]); continue; }
@@ -628,8 +947,12 @@
       const se = (Math.log(hi) - Math.log(lo)) / (2 * 1.96), z = Math.abs(Math.log(est) / se), pc = 2 * (1 - St.pnorm(z));
       const pm = tail.match(/\bp\s*([<=>≤≥])\s*(0?\.\d+|\d(?:\.\d+)?(?:e-?\d+)?)/i);
       const excl1 = lo > 1 || hi < 1;
-      if (pm) { const op = pm[1], pv = +pm[2]; if (excl1 && (op === '=' && pv > 0.05 || op === '>' && pv >= 0.05)) out.push(['p-value', 'Problem', `the CI excludes 1 but p ${op} ${pm[2]} (from the CI, p ≈ ${St.fmtP(pc)})`, where]); else if (!excl1 && ((op === '<' || op === '≤') && pv <= 0.05 || op === '=' && pv < 0.05)) out.push(['p-value', 'Problem', `the CI includes 1 but p ${op} ${pm[2]} (from the CI, p ≈ ${St.fmtP(pc)})`, where]); else if (op === '=' && pv > 0 && (pc / pv > 3 || pv / pc > 3) && Math.abs(pc - pv) > 0.02) out.push(['p-value', 'Check', `p = ${pm[2]} differs from the p of about ${St.fmtP(pc)} implied by the CI`, where]); }
+      if (pm) { const op = pm[1], pv = +pm[2]; if (excl1 && (op === '<' || op === '≤') && pv > 0 && pc > 3 * pv && pc - pv > 0.002) out.push(['p-value', 'Check', `p ${op} ${pm[2]} but the CI implies p of about ${St.fmtP(pc)}`, where]); /* Tool 25 N2 */ else if (excl1 && (op === '=' && pv > 0.05 || op === '>' && pv >= 0.05)) out.push(['p-value', 'Problem', `the CI excludes 1 but p ${op} ${pm[2]} (from the CI, p ≈ ${St.fmtP(pc)})`, where]); else if (!excl1 && ((op === '<' || op === '≤') && pv <= 0.05 || op === '=' && pv < 0.05)) out.push(['p-value', 'Problem', `the CI includes 1 but p ${op} ${pm[2]} (from the CI, p ≈ ${St.fmtP(pc)})`, where]); else if (op === '=' && pv > 0 && (pc / pv > 3 || pv / pc > 3) && Math.abs(pc - pv) > 0.02) out.push(['p-value', 'Check', `p = ${pm[2]} differs from the p of about ${St.fmtP(pc)} implied by the CI`, where]); }
     }
+    // Tool 25 N6: differences and coefficients: the estimate must lie inside its CI (no log-scale test)
+    const sn = '(-?\\d+(?:\\.\\d+)?)';
+    const re3b = new RegExp(`\\b(MD|SMD|WMD|[Mm]ean [Dd]ifference|[Dd]ifference|[Bb]eta|β|[Cc]oefficient|[Rr]egression coefficient)\\b[^0-9-]{0,20}?${sn}[^0-9-]{1,40}?${sn}(?:\\s+to\\s+|\\s*[,;]\\s*|\\s*–\\s*|\\s+-\\s+)${sn}`, 'g');
+    while ((m = re3b.exec(TC))) { const est = +m[2], lo = +m[3], hi = +m[4]; const where = TC.slice(Math.max(0, m.index - 40), m.index + m[0].length + 20).replace(/\s+/g, ' ').trim(); if (lo > hi) out.push(['Confidence interval', 'Problem', `the CI runs the wrong way (${lo} to ${hi})`, where]); else if (!(lo <= est && est <= hi)) out.push(['Confidence interval', 'Problem', `estimate ${est} is outside its CI ${lo} to ${hi}`, where]); }
     // p-value formats
     const re4 = /\bp\s*([<=>≤≥])\s*(\d*\.?\d+)/gi;
     while ((m = re4.exec(T))) { const v = +m[2]; if (m[1] === '=' && v === 0) out.push(['p-value', 'Style', 'p = 0 or 0.000: write p < 0.001', ctx(m.index, m[0].length)]); if (v > 1) out.push(['p-value', 'Problem', `p cannot be ${m[2]}`, ctx(m.index, m[0].length)]); if (m[1] === '<' && v === 0) out.push(['p-value', 'Style', 'p < 0.000 is not possible: write p < 0.001', ctx(m.index, m[0].length)]); }
@@ -650,39 +973,56 @@
     run(I, P) {
       if (!RT.str(P.text).trim()) throw new Error('Paste some text first.');
       const { out } = RT.checkNumbers(P.text); const by = RT.groupBy(out, (x) => x[1]);
-      return { table: RT.table(['Kind', 'Level', 'What', 'Where'], out), report: [RT.tiles([[(by.get('Problem') || []).length, 'problems'], [(by.get('Check') || []).length, 'worth checking'], [(by.get('Style') || []).length, 'style']]), RT.note('Rule-based checks on the text. "Check" items can be fine (for example rounding or a different subgroup); read each one in context.')] };
+      return { table: RT.table(['Kind', 'Level', 'What', 'Where'], out), report: [RT.tiles([[(by.get('Problem') || []).length, 'problems'], [(by.get('Check') || []).length, 'worth checking'], [(by.get('Style') || []).length, 'style']]), RT.note('Rule-based checks on the text. "Check" items can be fine (for example rounding or a different subgroup); read each one in context. Ratios (OR, HR, RR) are also checked for centring and p-value on the log scale; differences and coefficients only for lying inside their CI.')] };
     },
   });
-  RT.checkRefs = (body, refs) => {
+  RT.checkRefs = (body, refs, opt = {}) => {
     const out = []; const B = RT.str(body), R = RT.str(refs);
     // acronyms
     const defRe = /([A-Za-z][A-Za-z'-]*(?:\s+[A-Za-z][A-Za-z'-]*){0,7})\s*\(\s*([A-Za-z]*[A-Z][A-Za-z0-9-]*[A-Z0-9][A-Za-z0-9-]*s?)\s*\)/g; const defs = new Map(); let m;
     while ((m = defRe.exec(B))) { const ab = m[2].replace(/s$/, ''); const caps = ab.replace(/[^A-Z]/g, ''); const words = m[1].split(/\s+/); const initials = words.map((w) => w[0].toUpperCase()).join(''); if (caps.length >= 2 && initials.includes(caps[0])) { if (!defs.has(ab)) defs.set(ab, m.index); else out.push(['Acronym', 'Check', `${ab} is defined more than once`, B.slice(Math.max(0, m.index - 30), m.index + m[0].length + 10).replace(/\s+/g, ' ')]); } }
+    // Tool 26 F4: "ICH (intracerebral hemorrhage)" also defines ICH
+    const revRe = /\b([A-Za-z]*[A-Z][A-Za-z0-9-]*[A-Z0-9][A-Za-z0-9-]*)s?\s*\(\s*([a-z][a-z'-]*(?:\s+[a-z][a-z'-]*){1,7})\s*\)/g; const revAt = new Set();
+    while ((m = revRe.exec(B))) { const ab = m[1].replace(/s$/, ''); const caps = ab.replace(/[^A-Z]/g, ''); const initials = m[2].split(/\s+/).map((w) => w[0].toUpperCase()).join(''); if (caps.length >= 2 && initials.includes(caps[0]) && initials.includes(caps[caps.length - 1])) { revAt.add(m.index); if (!defs.has(ab)) defs.set(ab, m.index); else if (defs.get(ab) !== m.index) out.push(['Acronym', 'Check', `${ab} is defined more than once`, B.slice(Math.max(0, m.index - 30), m.index + m[0].length + 10).replace(/\s+/g, ' ')]); } }
     const useRe = /\b([A-Za-z]*[A-Z][A-Za-z0-9]*[A-Z][A-Za-z0-9-]*)s?\b/g; const uses = new Map();
-    while ((m = useRe.exec(B))) { const w = m[1].replace(/s$/, ''); if (/^[IVXLC]+$/.test(w) || w.length < 2) continue; if (B[m.index - 1] === '(' && defs.get(w) != null && B.slice(m.index - 1, m.index + w.length + 2).includes(')')) continue; (uses.get(w) || uses.set(w, []).get(w)).push(m.index); }
+    while ((m = useRe.exec(B))) { const w = m[1].replace(/s$/, ''); if (/^[IVXLC]+$/.test(w) || w.length < 2) continue; if (revAt.has(m.index)) continue;
+      if (/^[A-Z][a-z]{1,2}[A-Z][a-z]{2,}$/.test(w)) continue; /* Tool 26 F5: surnames such as McDonald, DeLong */ if (B[m.index - 1] === '(' && defs.get(w) != null && B.slice(m.index - 1, m.index + w.length + 2).includes(')')) continue; (uses.get(w) || uses.set(w, []).get(w)).push(m.index); }
     for (const [w, pos] of uses) {
-      const d = defs.get(w); const known = REF.KNOWN_ACRONYMS.includes(w);
+      const d = defs.get(w); const known = REF.KNOWN_ACRONYMS.includes(w) || REF.KNOWN_ACRONYMS.includes(w.replace(/-\d+$/, '')); /* COVID-19 counts as COVID */
       if (d == null) { if (!known) out.push(['Acronym', 'Problem', `${w} is used ${pos.length} time${pos.length > 1 ? 's' : ''} but never defined`, B.slice(Math.max(0, pos[0] - 30), pos[0] + 30).replace(/\s+/g, ' ')]); else out.push(['Acronym', 'Style', `${w} is not defined (common abbreviation; check the journal's list)`, '']); }
       else if (pos[0] < d) out.push(['Acronym', 'Problem', `${w} is used before it is defined`, B.slice(Math.max(0, pos[0] - 30), pos[0] + 30).replace(/\s+/g, ' ')]);
     }
     for (const [w] of defs) { const n = (uses.get(w) || []).length; if (n === 0) out.push(['Acronym', 'Style', `${w} is defined but never used again: spell it out instead`, '']); }
     // references
     const lines = R.split(/\r?\n/).map((x) => x.trim()).filter(Boolean); const list = [];
-    for (const l of lines) { const mm = l.match(/^\[?(\d{1,4})[\].)]?\s+(.*)$/); if (mm) list.push({ n: +mm[1], text: mm[2] }); else if (list.length) list[list.length - 1].text += ' ' + l; else list.push({ n: null, text: l }); }
+    // Tool 26 F1: a line is a new reference only when its number follows the one before (gaps up to 10 allowed, so missing numbers are still found);
+    // otherwise (for example a wrapped line starting "2021.") it joins the reference above
+    let prevN = null; const anyNum = lines.some((l) => /^\[?\d{1,4}[\].)]?\s+/.test(l));
+    for (const l of lines) { const mm = l.match(/^\[?(\d{1,4})[\].)]?\s+(.*)$/); const n = mm ? +mm[1] : null; const isNew = mm && (prevN == null ? !list.length || n <= 10 : n > prevN && n - prevN <= 10 || n === prevN);
+      if (isNew) { list.push({ n, text: mm[2] }); prevN = n; } else if (list.length && (anyNum || /^(\d|doi|https?:|[a-z(])/i.test(l) && !/^\p{Lu}/u.test(l) || /^(doi|https?:)/i.test(l))) list[list.length - 1].text += ' ' + l; else list.push({ n: null, text: l }); } // author-year lists: one reference per line unless the line continues the one above
     const numbered = list.filter((x) => x.n != null).length > list.length / 2;
     if (list.length) {
       if (numbered) {
-        const cites = []; const cre = /\[(\d+(?:\s*[-–,]\s*\d+)*)\]|(?<![\w.])\((\d+(?:\s*[-–,]\s*\d+)*)\)/g;
-        while ((m = cre.exec(B))) { const s = m[1] || m[2]; for (const part of s.split(',')) { const r = part.split(/[-–]/).map((x) => +x.trim()); if (r.length === 2 && r[1] >= r[0] && r[1] - r[0] < 50) for (let k = r[0]; k <= r[1]; k++) cites.push(k); else if (!isNaN(r[0])) cites.push(r[0]); } }
-        const N = Math.max(...list.map((x) => x.n || 0)); const citedSet = new Set(cites);
+        const N = Math.max(...list.map((x) => x.n || 0)); const cites = [];
+        // Tool 26 F2: numbers in round brackets count as citations only when the text has no square-bracket citations, and only within the list
+        // Tool 26 F3: superscript numbers pasted as text ("risk.1,2") when that style is chosen
+        const sq = /\[\d+(?:\s*[-–,]\s*\d+)*\]/.test(B);
+        const cre = opt.cite === 'super' ? /(?<=[a-z)\].,;:])(\d{1,3}(?:[,–-]\d{1,3})*)(?=\s|$|[.,;:)])/g : sq ? /\[(\d+(?:\s*[-–,]\s*\d+)*)\]/g : /(?<![\w.])\((\d+(?:\s*[-–,]\s*\d+)*)\)/g;
+        let parenSkipped = 0;
+        while ((m = cre.exec(B))) { const s = m[1]; const got = []; for (const part of s.split(',')) { const r = part.split(/[-–]/).map((x) => +x.trim()); if (r.length === 2 && r[1] >= r[0] && r[1] <= Math.max(N, r[0])) for (let k = r[0]; k <= r[1]; k++) got.push(k); /* Tool 26 F6: ranges of any length within the list */ else if (r.length === 2) got.push(r[0], r[1]); else if (!isNaN(r[0])) got.push(r[0]); }
+          if (!sq && opt.cite !== 'super' && got.some((k) => k > N || k < 1)) { parenSkipped++; continue; } cites.push(...got); }
+        if (parenSkipped) out.push(['Reference', 'Check', `${parenSkipped} number${parenSkipped > 1 ? 's' : ''} in round brackets ${parenSkipped > 1 ? 'are' : 'is'} beyond the list, so ${parenSkipped > 1 ? 'they were' : 'it was'} read as counts, not citations`, '']);
+        const citedSet = new Set(cites);
         for (const c of citedSet) if (c > N || c < 1) out.push(['Reference', 'Problem', `[${c}] is cited but the list has ${N} references`, '']);
         for (const x of list) if (x.n && !citedSet.has(x.n)) out.push(['Reference', 'Problem', `reference ${x.n} is in the list but never cited`, x.text.slice(0, 90)]);
         const order = []; for (const c of cites) if (!order.includes(c)) order.push(c); const bad = order.findIndex((c, i) => c !== i + 1);
         if (bad >= 0 && order.length) out.push(['Reference', 'Check', `citations are not in order of first appearance: reference ${order[bad]} appears where ${bad + 1} was expected (Vancouver style needs first-appearance order)`, '']);
         for (let k = 1; k <= N; k++) if (!list.some((x) => x.n === k)) out.push(['Reference', 'Problem', `number ${k} is missing from the list`, '']);
       } else {
-        const cites = [...B.matchAll(/([A-Z][A-Za-z'-]+)(?:\s+et al\.?|\s+(?:and|&)\s+[A-Z][A-Za-z'-]+)?,?\s*\(?((?:19|20)\d{2})[a-z]?\)?/g)].map((x) => [x[1].toLowerCase(), x[2]]);
-        const keyOf = (txt) => { const a = (txt.match(/^([A-Z][A-Za-z'-]+)/) || [])[1]; const y = (txt.match(/\b((?:19|20)\d{2})\b/) || [])[1]; return a && y ? `${a.toLowerCase()} ${y}` : null; };
+        // Tool 26 F7: "In 2019" is not a citation; names with accents (Müller) are read
+        const NOTNAME = new Set(['in', 'since', 'from', 'by', 'until', 'after', 'before', 'during', 'between', 'of', 'the', 'through', 'to', 'and', 'or', 'as', 'at', 'on', 'for', 'year', 'years', 'early', 'late', 'mid', 'january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december', 'spring', 'summer', 'autumn', 'fall', 'winter', 'version', 'guideline', 'guidelines']);
+        const cites = [...B.matchAll(/(\p{Lu}[\p{L}'-]+)(?:\s+et al\.?|\s+(?:and|&)\s+\p{Lu}[\p{L}'-]+)?,?\s*\(?((?:19|20)\d{2})[a-z]?\)?/gu)].filter((x) => !NOTNAME.has(x[1].toLowerCase())).map((x) => [x[1].toLowerCase(), x[2]]);
+        const keyOf = (txt) => { const a = (txt.match(/^(\p{Lu}[\p{L}'-]+)/u) || [])[1]; const y = (txt.match(/\b((?:19|20)\d{2})\b/) || [])[1]; return a && y ? `${a.toLowerCase()} ${y}` : null; };
         const keys = list.map((x) => keyOf(x.text)); const cset = new Set(cites.map((c) => c.join(' ')));
         list.forEach((x, i) => { if (keys[i] && !cset.has(keys[i])) out.push(['Reference', 'Problem', `not cited in the text: ${keys[i]}`, x.text.slice(0, 90)]); });
         for (const c of cset) if (!keys.includes(c) && cites.length) out.push(['Reference', 'Check', `cited in the text but not found in the list: ${c}`, '']);
@@ -700,12 +1040,26 @@
     id: 'refcheck', group: 'writing', name: 'Acronym and reference checker', icon: 'quote',
     desc: 'Checks that each acronym is defined once at first use, and that every reference is cited, numbered in order, not duplicated and has a well-formed DOI.',
     inputs: [], pipe: false,
-    params: [{ key: 'body', label: 'Manuscript text (without the reference list)', type: 'textarea', def: '', rows: 10 }, { key: 'refs', label: 'Reference list', type: 'textarea', def: '', rows: 8, help: 'Numbered (1. Smith J...) or author-year lists both work.' }],
+    params: [{ key: 'body', label: 'Manuscript text (without the reference list)', type: 'textarea', def: '', rows: 10 }, { key: 'refs', label: 'Reference list', type: 'textarea', def: '', rows: 8, help: 'Numbered (1. Smith J...) or author-year lists both work.' },
+      { key: 'cite', label: 'Numbered citations are written as', type: 'select', def: 'brackets', options: [['brackets', 'Numbers in brackets: [1] or (1)'], ['super', 'Superscript numbers pasted as text (risk.1,2)']] }],
     run(I, P) {
       if (!RT.str(P.body).trim()) throw new Error('Paste the manuscript text first.');
-      const { out, nRefs, nAcr } = RT.checkRefs(P.body, P.refs); const by = RT.groupBy(out, (x) => x[1]);
+      const { out, nRefs, nAcr } = RT.checkRefs(P.body, P.refs, { cite: P.cite }); const by = RT.groupBy(out, (x) => x[1]);
       return { table: RT.table(['Kind', 'Level', 'What', 'Where'], out), report: [RT.tiles([[nAcr, 'acronyms defined'], [nRefs, 'references in the list'], [(by.get('Problem') || []).length, 'problems'], [(by.get('Check') || []).length + (by.get('Style') || []).length, 'to check']]), RT.note('This page works offline, so it cannot look DOIs up or check retraction databases. Run the final list through your reference manager\'s retraction alerts (Zotero and EndNote have them) or Retraction Watch.')] };
     },
+  });
+  // Tool 27 (Figure data check): the figure engine's reader (sgs adapter) is held for Selim's decision, so TAL flags where its own
+  // readers disagree with the engine instead of changing how the engine reads the table. Levels are shown in natural order (G6).
+  RT.natSort = (a) => [...a].sort((x, y) => String(x).localeCompare(String(y), undefined, { numeric: true, sensitivity: 'base' }));
+  RT.figFlags = (t, ref) => (ref.columns || []).map((c) => {
+    const j = t.cols.indexOf(c.name); if (j < 0) return '';
+    const vals = t.rows.map((r) => r[j]), filled = vals.filter((v) => !RT.blank(v)); const f = [];
+    if (RT.isIdCol(c.name) && c.role !== 'id') { const rep = new Set(filled.map((v) => RT.str(v).trim())).size < filled.length; f.push(`the name says ID${rep ? ' (values repeat: long format)' : ''}, but the figure engine reads it as ${c.role}`); } // G1, G2
+    if (c.role !== 'date' && RT.isDateCol(t, j)) f.push(`TAL reads these as dates${filled.some((v) => RT.hasTime(v)) ? ' with times' : ''}, but the figure engine reads them as ${c.role}${c.levels ? ` (${c.levels.length} levels)` : ''}`); // G3
+    const mw = filled.filter((v) => /^(\.|na|n\/a)$/i.test(RT.str(v).trim()) && !/^(NA)$/.test(RT.str(v).trim())); if (mw.length) f.push(`${mw.length} entr${mw.length > 1 ? 'ies' : 'y'} written ${[...new Set(mw.map((v) => `"${RT.str(v).trim()}"`))].join(', ')} ${mw.length > 1 ? 'are' : 'is'} counted as values, not missing`); // G4
+    const unk = (c.levels || []).filter((l) => /^(unknown|unk|not recorded|not known|missing|declined)$/i.test(String(l).trim())); if (unk.length) f.push(`level${unk.length > 1 ? 's' : ''} ${unk.map((l) => `"${l}"`).join(', ')} ${unk.length > 1 ? 'are' : 'is'} kept as a category`);
+    if (c.role === 'categorical') { const tx = RT.textInNumbers(vals, 0.5); if (tx && tx.length <= 5) f.push(`mostly numbers, but text (${RT.listCounts(tx)}) made every number a level`); } // G5
+    return f.join('; ');
   });
   if (typeof module !== 'undefined' && module.exports) module.exports = RT;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -5,7 +5,7 @@
   const colName = (i) => { let s = ''; i++; while (i > 0) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
   const seed0 = (() => { try { return crypto.getRandomValues(new Uint32Array(1))[0]; } catch (e) { return Date.now() >>> 0; } })();
   const prng = (a) => () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-  const S = { mode: 'match', labWin: {}, lab: null, aBook: null, dBook: null, labCfg: {}, rules: {}, res: null, ran: false, runStamp: '', key: null, recipe: null, ptIdx: 0 };
+  const S = { mode: 'match', labWin: {}, lab: null, aBook: null, dBook: null, labCfg: {}, rules: {}, res: null, ran: false, runStamp: '', key: null, recipe: null, ptIdx: 0, dateAns: {} };
   const LAB_KEYS = [['mrn', 'MRN', 1], ['lab', 'Lab name'], ['value', 'Result value', 1], ['unit', 'Unit'], ['range', 'Normal range'], ['date', 'Result date', 1]];
   const D_KEYS = [['mrn', 'MRN', 1], ['dob', 'Birth date'], ['age', 'Age (if no birth date)'], ['sex', 'Sex', 1]];
   const TEXT = { lab: { anchor: 'Anchor date', word: 'anchor date' } };
@@ -82,7 +82,7 @@
     if (m.date < 0) { $('dateMsg').textContent = ''; return; }
     const vals = labRows().slice(S.lab.header + 1).map((r) => r && r[m.date]);
     const d = E.detectDateOrder(vals);
-    const msg = { dmy: 'Text dates in this file look day-first (some start with a number over 12).', mdy: 'Text dates in this file look month-first (US).', mixed: 'Careful: some text dates look day-first and others month-first. Check the file.', unknown: `${d.amb} text dates could be read either way; they are read as ${dateOrder() === 'dmy' ? 'day-first' : 'month-first (US)'} unless you choose otherwise.`, none: '' }[d.order];
+    const msg = { dmy: 'Text dates in this file look day-first (some start with a number over 12).', mdy: 'Text dates in this file look month-first (US).', mixed: 'Careful: some text dates look day-first and others month-first. Check the file.', unknown: d.strict ? (dateOrder() === 'auto' ? `${d.strict} text dates (like ${d.example}) could be read either way. When you run, TAL asks once whether this column is day first or month first.` : `${d.strict} text dates (like ${d.example}) could be read either way; they are read ${dateOrder() === 'dmy' ? 'day first' : 'month first (US)'}, as you chose.`) : '', none: '' }[d.order];
     $('dateMsg').textContent = msg;
     if (dateOrder() === 'auto' && (d.order === 'dmy' || d.order === 'mdy')) $('dateOrder').dataset.detected = d.order;
   }
@@ -143,37 +143,50 @@
   function unitCell(n, c) {
     const a = c.analyte ? AN(c.analyte) : null;
     const um = S.labUnits.get(n) || new Map();
+    // Labs second pass, fix B: a missing, unrecognised or not-convertible unit is left out unless resolved here with a reason
+    const fixes = c.unitFix || {};
+    const problem = (u, r, k, shown) => {
+      const f = fixes[u];
+      const what = r.how === 'missing' ? 'blank, not assumed, left out' : r.how === 'notconv' ? `${shown} has no conversion, left out` : `${shown} not recognised, left out`;
+      const opts = a ? [a.unit, ...Object.keys(a.conv)] : null;
+      const done = f && f.unit != null && String(f.reason || '').trim();
+      const ctl = opts ? `<select data-f="ufu" data-u="${esc(u)}" aria-label="Resolve unit ${esc(u || 'blank')} for ${esc(n)}"><option value="">Resolve as…</option>${opts.map((o) => `<option value="${esc(o)}"${f && f.unit === o ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select>`
+        : `<input type="text" class="w" data-f="ufu" data-u="${esc(u)}" placeholder="unit to use" value="${esc((f && f.unit) || '')}" aria-label="Resolve unit ${esc(u || 'blank')} for ${esc(n)}">`;
+      return `<span class="${done ? '' : 'bad'}">${done ? `${shown} resolved by you as ${esc(f.unit || 'no unit')}` : what}</span> ${k}<br><span class="ufix">${ctl} <input type="text" data-f="ufr" data-u="${esc(u)}" placeholder="reason (required)" value="${esc((f && f.reason) || '')}" aria-label="Reason for resolving unit ${esc(u || 'blank')} for ${esc(n)}"></span>`;
+    };
     const parts = [...um.entries()].sort((x, y) => y[1] - x[1]).map(([u, k]) => {
       const r = E.resolveUnit(u, a);
       const shown = u ? `"${esc(u)}"` : '(blank)';
-      if (!a) return `${shown} ${k}`;
+      if (!a) return r.how === 'missing' || r.how === 'unknown' ? problem(u, r, k, shown) : `${shown} ${k}`;
+      if (r.how === 'nounit') return `${shown} ${k}`;
       if (r.how === 'same') return u === r.unit ? `${esc(r.unit)} ${k}` : `${shown} read as ${esc(r.unit)} ${k}`;
       if (r.how === 'convert') return `${shown} → ${esc(a.unit)} ${k}`;
       if (r.how === 'spelling') return `${shown} read as ${esc(a.unit)} ${k}`;
       if (r.how === 'spelling+convert') return `${shown} read as ${esc(r.unit)} → ${esc(a.unit)} ${k}`;
-      if (r.how === 'missing') return `<span class="bad">blank, assumed ${esc(a.unit)}</span> ${k}`;
-      return `<span class="bad">${shown} not usable, left out</span> ${k}`;
+      return problem(u, r, k, shown);
     });
-    return parts.slice(0, 4).join('<br>') + (parts.length > 4 ? `<br>+${parts.length - 4} more` : '');
+    // every problem unit stays visible so it can be resolved; only plain units collapse after four
+    const prob = parts.filter((x) => /class="ufix"/.test(x)), ok = parts.filter((x) => !/class="ufix"/.test(x));
+    return [...prob, ...ok.slice(0, 4)].join('<br>') + (ok.length > 4 ? `<br>+${ok.length - 4} more` : '');
   }
   function renderLabList() {
     const names = S.labNames, cfg = S.labCfg;
     const anyKnown = S.lab.map.lab >= 0 && names.some((n) => E.detectAnalyte(n));
     const aOpts = (sel) => `<option value="">Not recognised</option>` + E.ANALYTES.map((a) => `<option value="${a.id}"${a.id === sel ? ' selected' : ''}>${esc(a.name)} (${esc(a.unit)})</option>`).join('');
     const plaus = $('plaus').checked;
-    $('labList').innerHTML = `<thead><tr><th>Use</th><th>Name in the export</th><th>Rows</th><th>Recognised as</th><th>Units found</th><th>Keep values from … to</th><th>Name in your output</th></tr></thead><tbody>` +
+    $('labList').innerHTML = `<thead><tr><th>Use</th><th>Name in the export</th><th>Rows</th><th>Recognised as</th><th>Units found</th><th>Plausibility limits (catch impossible values)</th><th>Name in your output</th></tr></thead><tbody>` +
       names.map((n, i) => {
         const c = cfg[n]; const sp = E.specimenOf(n); const a = c.analyte ? AN(c.analyte) : null;
         const lim = a ? S.rules[a.id] || {} : {};
         const dLo = a && plaus ? lim.min ?? a.min : '', dHi = a && plaus ? lim.max ?? a.max : '';
         const u = a ? a.unit : '';
-        const src = a ? (plaus ? (a.src.startsWith('Clinical judgement') ? 'Default: judgement, wide limit to catch errors' : 'Default: ' + a.src) : 'Default ranges are off') : 'No default for this lab; type a range to use one';
+        const src = a ? (plaus ? (/^judgement/i.test(a.src) ? 'Built-in limit: judgement, wide limit to catch errors' : 'Built-in limit, source: ' + a.src) : 'Built-in limits are off') : 'No built-in limit for this lab; type one to use it';
         const own = c.min != null || c.max != null;
         return `<tr data-i="${i}"><td><input type="checkbox" data-f="include" aria-label="Use ${esc(n)}"${c.include ? ' checked' : ''}></td>` +
           `<td class="wrap-c">${esc(n || '(blank)')}${sp ? `<span class="pill ${sp === 'other fluid' ? 'fluid' : esc(sp)}">${esc(sp)}</span>` : !c.analyte && anyKnown ? '<span class="pill fluid">not recognised</span>' : ''}</td>` +
           `<td>${S.labCounts.get(n)}</td><td><select data-f="analyte" aria-label="Lab type for ${esc(n)}">${aOpts(c.analyte)}</select></td>` +
           `<td><div class="units">${unitCell(n, c)}</div></td>` +
-          `<td class="rng"><span class="row" style="gap:6px;flex-wrap:nowrap"><input class="w" type="number" step="any" data-f="min" placeholder="${esc(fmtN(dLo)) || 'lowest'}" value="${esc(fmtN(c.min))}" aria-label="Lowest value to keep for ${esc(n)}"><span>to</span><input class="w" type="number" step="any" data-f="max" placeholder="${esc(fmtN(dHi)) || 'highest'}" value="${esc(fmtN(c.max))}" aria-label="Highest value to keep for ${esc(n)}"><span class="mute small">${esc(u)}</span></span><span class="src">${own ? 'Your range' + (a && plaus ? ` (default ${fmtN(dLo)} to ${fmtN(dHi)})` : '') : esc(src)}</span></td>` +
+          `<td class="rng"><span class="row" style="gap:6px;flex-wrap:nowrap"><input class="w" type="number" step="any" data-f="min" placeholder="${esc(fmtN(dLo)) || 'lowest'}" value="${esc(fmtN(c.min))}" aria-label="Lowest value to keep for ${esc(n)}"><span>to</span><input class="w" type="number" step="any" data-f="max" placeholder="${esc(fmtN(dHi)) || 'highest'}" value="${esc(fmtN(c.max))}" aria-label="Highest value to keep for ${esc(n)}"><span class="mute small">${esc(u)}</span></span><span class="src">${own ? 'Your limit' + (a && plaus ? ` (built-in ${fmtN(dLo)} to ${fmtN(dHi)})` : '') : esc(src)}</span></td>` +
           `<td><input type="text" data-f="out" aria-label="Output name for ${esc(n)}" value="${esc(outName(c, n))}"></td></tr>`;
       }).join('') + '</tbody>';
     setChip(2, names.some((n) => cfg[n].include) ? 'done' : 'warn');
@@ -184,7 +197,16 @@
     const tr = e.target.closest('tr[data-i]'); if (!tr) return;
     const n = S.labNames[+tr.dataset.i]; const c = S.labCfg[n]; const f = e.target.dataset.f;
     if (f === 'include') { c.include = e.target.checked; setChip(2, Object.values(S.labCfg).some((x) => x.include) ? 'done' : 'warn'); renderLabWin(); }
-    if (f === 'analyte') { const oldName = c.analyte ? AN(c.analyte).name : n; const inp = tr.querySelector('[data-f=out]'); c.analyte = e.target.value; if (!c.out || inp.value === oldName) c.out = ''; c.min = null; c.max = null; renderLabList(); return; }
+    if (f === 'ufu' || f === 'ufr') {
+      const u = e.target.dataset.u ?? '';
+      c.unitFix = { ...(c.unitFix || {}) };
+      const cur = { ...(c.unitFix[u] || {}) };
+      if (f === 'ufu') cur.unit = e.target.value.trim(); else cur.reason = e.target.value.trim();
+      if (!cur.unit && !cur.reason) delete c.unitFix[u]; else c.unitFix[u] = cur;
+      if (f === 'ufu' || cur.unit) renderLabList(); else changed();
+      return;
+    }
+    if (f === 'analyte') { const oldName = c.analyte ? AN(c.analyte).name : n; S.mapHistory = [...(S.mapHistory || []), { name: n, from: c.analyte ? AN(c.analyte).name : 'not recognised', to: e.target.value ? AN(e.target.value).name : 'not recognised', at: new Date().toISOString() }]; const inp = tr.querySelector('[data-f=out]'); c.analyte = e.target.value; if (!c.out || inp.value === oldName) c.out = ''; c.min = null; c.max = null; renderLabList(); return; }
     if (f === 'out') { c.out = e.target.value.trim(); renderLabWin(); }
     if (f === 'min' || f === 'max') { const v = e.target.value.trim(); c[f] = v === '' || isNaN(+v) ? null : +v; renderLabList(); return; }
     changed();
@@ -439,9 +461,11 @@
     if (lm.mrn < 0 || lm.value < 0 || lm.date < 0) return { err: 'In step 1, pick the MRN, result value and result date columns.', step: 1 };
     if (!Object.values(S.labCfg).some((c) => c.include)) return { err: 'In step 2, tick at least one lab.', step: 2 };
     const cfg = {
-      labRows: labRows(), labHeader: S.lab.header, labRowOffset: labOffset(), labMap: S.lab.map, labs: S.labCfg, singleLabName: $('singleName').value.trim() || 'Lab', dateOrder: dateOrder(),
+      labRows: labRows(), labHeader: S.lab.header, labRowOffset: labOffset(), labMap: S.lab.map, labs: S.labCfg, singleLabName: $('singleName').value.trim() || 'Lab', dateOrder: dateOrder(), dateOrders: { ...S.dateAns },
       anchorMode: amode, before: Math.max(0, +$('before').value || 0), after: Math.max(0, +$('after').value || 0), labWin: labWindows(), pick: $('pick').value, prefer: $('prefer').value,
       calendar: $('calendar').checked, dup: { exact: $('dedupe').checked, perDay: $('perDay').checked, keep: $('dayKeep').value }, conflict: $('conflict').value, multi: $('multi').value, plausibility: $('plaus').checked, censored: $('censored').value, rules: S.rules,
+      censAgg: $('censAgg').value, restore: S.restore || [], mapHistory: S.mapHistory || [],
+      kbase: $('kbase').value, kLook: $('kLook').value.trim() === '' ? null : Math.max(0, +$('kLook').value || 0),
       extra: { on: $('extra').checked, days: Math.max(1, +$('fuDays').value || 7) },
       deid: { on: $('deid').checked, prefix: $('prefix').value.trim(), digits: Math.min(8, Math.max(2, +$('digits').value || 4)), shift: $('shift').checked, shiftMax: Math.max(1, +$('shiftMax').value || 30), key: S.key ? S.key.rows : null },
       random: prng(seed0),
@@ -464,6 +488,17 @@
     }
     return cfg;
   }
+  // Second pass (Dec 2026, "stop, ask, save answer"): a date column that could be read either way stops the run; these
+  // buttons ask once per column, and the answer is kept in S.dateAns (saved in the setup file) and named in the log.
+  function dateAskHtml(e) {
+    return `<span class="err">${esc(e.message)}</span>${e.dateAsk.map((a) => `<div style="margin:6px 0">Dates in <b>${esc(a.name)}</b>, like <b>${esc(a.example)}</b>${a.mixed ? ' (some dates in this column fit each order, so some stay unreadable either way)' : ''}: <button class="btn alt" type="button" data-dkey="${esc(a.key)}" data-dord="dmy">Day first${a.dmy ? ` (${esc(a.dmy)})` : ''}</button> <button class="btn alt" type="button" data-dkey="${esc(a.key)}" data-dord="mdy">Month first${a.mdy ? ` (${esc(a.mdy)})` : ''}</button></div>`).join('')}`;
+  }
+  document.addEventListener('click', (ev) => {
+    const b = ev.target.closest && ev.target.closest('[data-dkey]'); if (!b) return;
+    S.dateAns = { ...S.dateAns, [b.dataset.dkey]: b.dataset.dord === 'dmy' ? 'dmy' : 'mdy' };
+    if (b.closest('#tMsg')) { $('tMsg').textContent = 'Answer kept. Press the button again.'; return; }
+    doRun(false);
+  });
   function doRun(auto) {
     const cfg = config();
     if (cfg.err) { $('runMsg').innerHTML = `<span class="err">${esc(cfg.err)}</span>`; if (!auto) { goStep(cfg.step > 3 ? 4 : cfg.step); $('recipeMsg').hidden = false; $('recipeMsg').innerHTML = `<span class="err">${esc(cfg.err)}</span>`; if (cfg.step >= 4) $('moreBox').open = true; } return; }
@@ -479,7 +514,8 @@
         $('runMsg').innerHTML = `<span class="ok">Done in ${Math.max(1, Math.round(performance.now() - t0))} ms.</span> <span class="mute">${bigData() ? 'Press Run again after you change a setting.' : 'Results update as you change settings.'}</span>`;
         if (!auto) { goStep(4); $('results').scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth' }); }
       } catch (e) {
-        $('runMsg').innerHTML = `<span class="err">Something went wrong: ${esc(e.message)}</span>`;
+        if (e.dateAsk) { $('runMsg').innerHTML = dateAskHtml(e); if (!auto) goStep(4); }
+        else $('runMsg').innerHTML = `<span class="err">Something went wrong: ${esc(e.message)}</span>`;
       }
     }, 20);
   }
@@ -508,6 +544,7 @@
     if (R.mode !== 'none') tiles.push([R.wide.length, word() + 's'], [R.nPatients, 'patients']);
     if (R.egfr) tiles.push([R.egfr.made, 'eGFR values calculated']);
     $('tiles').innerHTML = tiles.map(([n, l]) => `<div class="tile"><b>${n}</b><span>${esc(l)}</span></div>`).join('');
+    renderReview(R);
     const perLab = new Map(); for (const r of R.recs) { const c = perLab.get(r.lab) || perLab.set(r.lab, [0, 0]).get(r.lab); c[1]++; if (!r.excluded) c[0]++; }
     $('matchBars').innerHTML = R.mode === 'none' ? `<h3>Rows used per lab</h3>${R.labs.map((l) => { const c = perLab.get(l) || [0, 0]; return bar(l, c[0], c[1]); }).join('')}` :
       `<h3>Filled per lab</h3>${R.labs.map((l) => bar(l, R.stats[l].hit, R.stats[l].anchors)).join('')}`;
@@ -535,6 +572,44 @@
     renderMethods();
   }
 
+  // Labs second pass: what to check before saving, with every number opening the rows behind it
+  function renderReview(R) {
+    const box = $('revBox'); if (!box) return;
+    const S0 = R.summary || { counts: {}, labels: {} };
+    const show = E.REVIEW_KEYS.filter((k) => ['imported', 'accepted', 'review', 'excluded'].includes(k.key) || S0.counts[k.key]);
+    box.innerHTML = `<h3 style="margin-top:0">Check before saving</h3><p class="note">Every row stays in the workbook. Accepted rows are used as they are; rows that need review are used, but check the reason; excluded rows are never used in numbers. Press a number to see its rows.</p>` +
+      `<div class="revgrid">${show.map((k) => `<button type="button" class="btn alt revbtn" data-rk="${k.key}"${S.revKey === k.key ? ' aria-pressed="true"' : ''}><b>${S0.counts[k.key] ?? 0}</b> ${esc(k.label)}</button>`).join('')}</div>` +
+      ((R.idAttn || []).length ? `<p class="note"><b>Patient IDs needing attention:</b> ${R.idAttn.map((g) => `${esc(g.why)} (${g.count || g.ids.length}${R.deid ? '' : ': ' + esc(g.ids.slice(0, 6).join(', ')) + ((g.count || g.ids.length) > 6 ? ', …' : '')})`).join('; ')}</p>` : '') +
+      `<div id="revRows"></div>`;
+    if (S.revKey) renderRevRows(R, S.revKey);
+  }
+  function renderRevRows(R, key) {
+    const el = $('revRows'); if (!el) return;
+    const rows = E.reviewRows(R, key);
+    const cap = 300;
+    const idOf = (r) => (R.deid ? R.pid(r.mrn) : r.mrn);
+    el.innerHTML = `<h4>${esc((E.REVIEW_KEYS.find((k) => k.key === key) || {}).label || '')}: ${rows.length} rows${rows.length > cap ? ` (first ${cap} shown; all are in the All rows cleaned sheet, filter by Status or Reason)` : ''}</h4>` +
+      `<div class="scroll"><table class="stack"><thead><tr><th>Row</th><th>${R.deid ? 'Study ID' : 'Patient ID'}</th><th>Lab</th><th>Original value</th><th>Original unit</th><th>Clean value</th><th>Status</th><th>Reason</th><th></th></tr></thead><tbody>` +
+      rows.slice(0, cap).map((r) => {
+        const canRestore = r.excluded === 'outside plausibility limit';
+        const act = canRestore ? `<input type="text" data-rr="${esc(String(r.row))}" placeholder="reason (required)" aria-label="Reason to restore row ${esc(String(r.row))}"> <button type="button" class="btn alt" data-restore="${esc(String(r.row))}">Restore</button>` : r.restored ? `<button type="button" class="btn alt" data-unrestore="${esc(String(r.row))}">Undo restore</button>` : '';
+        return `<tr><td>${esc(String(r.row))}</td><td>${esc(idOf(r))}</td><td>${esc(r.lab)}</td><td>${esc(R.deid && r.kind === 'text' ? '[text removed]' : String(r.rawValue ?? ''))}</td><td>${esc(String(r.rawUnit ?? ''))}</td><td>${esc(r.num == null ? '' : r.qual + r.num)} ${esc(r.unit || '')}</td><td>${esc(r.status || '')}</td><td class="wrap-c">${esc(R.deid ? E.scrubText(r.reason || '') : r.reason || '')}</td><td>${act}</td></tr>`;
+      }).join('') + '</tbody></table></div>';
+  }
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-rk]');
+    if (b && S.res) { S.revKey = S.revKey === b.dataset.rk ? '' : b.dataset.rk; renderReview(S.res); return; }
+    const rb = e.target.closest('[data-restore]');
+    if (rb && S.res) {
+      const row = rb.dataset.restore; const inp = [...document.querySelectorAll('[data-rr]')].find((x) => x.dataset.rr === row); const why = inp ? inp.value.trim() : '';
+      if (!why) { if (inp) { inp.classList.add('err'); inp.focus(); } $('runMsg').innerHTML = '<span class="err">Type a reason before restoring a value.</span>'; return; }
+      const rec = S.res.recs.find((r) => String(r.row) === row);
+      S.restore = [...(S.restore || []).filter((x) => String(x.row) !== row), { row, reason: why, lab: rec ? rec.labOrig : '', value: rec ? String(rec.rawValue ?? '').trim() : '' }];
+      doRun(); return;
+    }
+    const ub = e.target.closest('[data-unrestore]');
+    if (ub && S.res) { S.restore = (S.restore || []).filter((x) => String(x.row) !== ub.dataset.unrestore); doRun(); }
+  });
   function renderMissing(R) {
     const M = R.missing;
     $('missWrap').hidden = !M;
@@ -742,13 +817,14 @@
     const hdr = labRows()[S.lab.header] || [];
     const named = (h, i) => (i >= 0 ? String(h[i] ?? '') : null);
     const r = {
-      app: 'lab-cleaner', version: 3, mode: S.mode, saved: S.runStamp || '',
-      labColumns: Object.fromEntries(LAB_KEYS.map(([k]) => [k, named(hdr, S.lab.map[k])])), dateOrder: dateOrder(),
+      app: 'lab-cleaner', version: 4, mode: S.mode, saved: S.runStamp || '',
+      labColumns: Object.fromEntries(LAB_KEYS.map(([k]) => [k, named(hdr, S.lab.map[k])])), dateOrder: dateOrder(), dateOrders: { ...S.dateAns },
       labs: Object.fromEntries((S.labNames || []).map((n) => [n, S.labCfg[n]])),
       anchor: { mode: document.querySelector('input[name=amode]:checked').value, multi: $('multi').value, fixedDate: $('fixedDate').value, fixedLabel: $('fixedLabel').value },
       window: { before: +$('before').value, after: +$('after').value, labWin: S.labWin, pick: $('pick').value, prefer: $('prefer').value, calendar: $('calendar').checked },
-      cleaning: { dedupe: $('dedupe').checked, perDay: $('perDay').checked, dayKeep: $('dayKeep').value, conflict: $('conflict').value, plausibility: $('plaus').checked, censored: $('censored').value, limits: S.rules },
-      extra: { on: $('extra').checked, days: +$('fuDays').value, egfr: $('egfr').checked },
+      cleaning: { dedupe: $('dedupe').checked, perDay: $('perDay').checked, dayKeep: $('dayKeep').value, conflict: $('conflict').value, plausibility: $('plaus').checked, censored: $('censored').value, limits: S.rules, censAgg: $('censAgg').value, restore: S.restore || [] },
+      extra: { on: $('extra').checked, days: +$('fuDays').value, egfr: $('egfr').checked, kbase: $('kbase').value, kLook: $('kLook').value },
+      mapHistory: S.mapHistory || [],
       deid: { on: $('deid').checked, prefix: $('prefix').value, digits: +$('digits').value, shift: $('shift').checked, shiftMax: +$('shiftMax').value },
       methodsAnchorWord: $('anchorWord').value,
     };
@@ -766,9 +842,13 @@
     const notes = [];
     if (r.mode === 'clean') { const el = document.querySelector('input[name=amode][value="none"]'); if (el) el.checked = true; }
     setVal('dateOrder', r.dateOrder);
+    S.dateAns = Object.fromEntries(Object.entries(r.dateOrders && typeof r.dateOrders === 'object' ? r.dateOrders : {}).filter(([, v]) => v === 'dmy' || v === 'mdy'));
     const W = r.window || {}; setVal('before', W.before); setVal('after', W.after); setVal('pick', W.pick); setVal('prefer', W.prefer); setVal('calendar', W.calendar);
     const C = r.cleaning || {}; if ((r.version || 1) >= 3) setVal('dedupe', C.dedupe); setVal('perDay', C.perDay); setVal('dayKeep', C.dayKeep); setVal('conflict', C.conflict); setVal('plaus', C.plausibility); setVal('censored', C.censored); if (C.limits) S.rules = C.limits;
-    const X = r.extra || {}; setVal('extra', X.on); setVal('fuDays', X.days); setVal('egfr', X.egfr);
+    // version 4 (Labs second pass): older setups get the safe defaults (no means over censored values, no restorations)
+    setVal('censAgg', C.censAgg || 'block'); S.restore = Array.isArray(C.restore) ? C.restore.filter((x) => x && x.row != null && String(x.reason || '').trim()) : [];
+    if (Array.isArray(r.mapHistory)) S.mapHistory = r.mapHistory.slice();
+    const X = r.extra || {}; setVal('extra', X.on); setVal('fuDays', X.days); setVal('egfr', X.egfr); setVal('kbase', X.kbase || 'recent'); setVal('kLook', X.kLook ?? '');
     const D = r.deid || {}; setVal('deid', D.on); setVal('prefix', D.prefix); setVal('digits', D.digits); setVal('shift', D.shift); setVal('shiftMax', D.shiftMax);
     setVal('anchorWord', r.methodsAnchorWord);
     const A = r.anchor || {};
@@ -781,7 +861,7 @@
       for (const [k] of LAB_KEYS) { const want = (r.labColumns || {})[k]; if (want != null) { const j = findCol(hdr, want); if (j >= 0) S.lab.map[k] = j; else if (k !== 'lab') notes.push(`column "${want}"`); } }
       renderLabMap();
       for (const [n, c] of Object.entries(r.labs || {})) {
-        S.labCfg[n] = { include: !!c.include, analyte: c.analyte || '', out: c.out || '', min: c.min ?? null, max: c.max ?? null };
+        S.labCfg[n] = { include: !!c.include, analyte: c.analyte || '', out: c.out || '', min: c.min ?? null, max: c.max ?? null, ...(c.unitFix ? { unitFix: c.unitFix } : {}) };
         // setups from version 2 kept a window per lab on the lab itself
         if (c.before != null || c.after != null) S.labWin[outName(S.labCfg[n], n)] = { before: c.before ?? null, after: c.after ?? null };
       }
@@ -973,7 +1053,7 @@
     $('oneSummary').textContent = t;
   }
   document.querySelectorAll('input[name=amode]').forEach((r) => r.addEventListener('change', syncMode));
-  ['before', 'after', 'pick', 'prefer', 'calendar', 'dedupe', 'perDay', 'dayKeep', 'conflict', 'censored', 'multi', 'fixedDate', 'fixedLabel', 'prefix', 'digits', 'shiftMax', 'fuDays', 'deid', 'shift', 'extra', 'egfr'].forEach((id) => $(id).addEventListener('change', () => { syncToggles(); changed(); }));
+  ['before', 'after', 'pick', 'prefer', 'calendar', 'dedupe', 'perDay', 'dayKeep', 'conflict', 'censored', 'multi', 'fixedDate', 'fixedLabel', 'prefix', 'digits', 'shiftMax', 'fuDays', 'deid', 'shift', 'extra', 'egfr', 'censAgg', 'kbase', 'kLook'].forEach((id) => $(id).addEventListener('change', () => { syncToggles(); changed(); }));
   ['before', 'after'].forEach((id) => $(id).addEventListener('input', () => { drawViz(); winMsg(); oneSummary(); renderLabWin(); }));
   $('runBtn').addEventListener('click', () => doRun(false));
   $('runTop').addEventListener('click', () => doRun(false));
@@ -1023,7 +1103,7 @@
     const cfg = config();
     if (cfg.err) { $('tMsg').innerHTML = `<span class="err">${esc(cfg.err)}</span>`; return null; }
     Object.assign(cfg, { before: 0, after: 0, labWin: {}, pick: 'nearest', extra: { on: false }, deid: { on: false }, egfr: false, multi: $('multi').value });
-    const R = E.run(cfg);
+    let R; try { R = E.run(cfg); } catch (e) { $('tMsg').innerHTML = e.dateAsk ? dateAskHtml(e) : `<span class="err">${esc(e.message)}</span>`; return null; }
     if (R.mode === 'none' || !R.wide.length) { $('tMsg').innerHTML = '<span class="err">No anchor dates matched the lab file. Check step 3.</span>'; return null; }
     return R;
   }

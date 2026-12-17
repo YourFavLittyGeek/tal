@@ -27,6 +27,17 @@
     }
     return p1[m];
   };
+  // Tool 9 H1 (Dec 2026): words that differ by a meaning-changing part (hyper/hypo, pre/post, ab-, non-...) are never "close spellings".
+  const OPP = [['hyper', 'hypo'], ['pre', 'post'], ['ante', 'post'], ['intra', 'extra'], ['inter', 'intra'], ['brady', 'tachy'], ['micro', 'macro'], ['over', 'under'], ['high', 'low'], ['increas', 'decreas'], ['positiv', 'negativ'], ['left', 'right'], ['uni', 'bi'], ['in', 'out'], ['up', 'down'], ['max', 'min']];
+  const NEG = ['non', 'un', 'ab', 'anti', 'dis', 'in', 'im', 'ir', 'not', 'no'];
+  H.opposite = (a, b) => {
+    a = String(a || '').toLowerCase().replace(/[\s\-_]/g, ''); b = String(b || '').toLowerCase().replace(/[\s\-_]/g, ''); if (!a || !b || a === b) return false;
+    for (const [p, q] of OPP) for (const [x, y, u, v] of [[a, b, p, q], [a, b, q, p]]) { let k = x.indexOf(u); while (k >= 0) { if (y.slice(k, k + v.length) === v) return true; k = x.indexOf(u, k + 1); } }
+    const [L, S] = a.length > b.length ? [a, b] : [b, a];
+    for (const n of NEG) { let k = L.indexOf(n); while (k >= 0) { if (L.slice(0, k) + L.slice(k + n.length) === S) return true; k = L.indexOf(n, k + 1); } }
+    return false;
+  };
+  const tdist = (a, b, cap) => (H.opposite(a, b) ? (cap == null ? 99 : cap + 1) : H.dist(a, b, cap));
   H.sim = (a, b) => { const L = Math.max(a.length, b.length); return L ? 1 - H.dist(a, b) / L : 1; };
   // how many typos a word of this length may carry and still count as the same word
   const allow = (len, level) => { if (level === 'off') return 0; const loose = level === 'loose'; if (len <= 3) return 0; if (len <= 5) return loose ? 1 : len === 5 ? 1 : 0; if (len <= 8) return loose ? 2 : 1; return 2; };
@@ -148,7 +159,7 @@
       if (w.length < 4 || isNum(w) || V.includes(w)) return w;
       let best = null, bd = 99; const a = allow(w.length, level);
       if (!a) return w;
-      for (const v of V) { if (Math.abs(v.length - w.length) > a) continue; const d = H.dist(w, v, a); if (d <= a && d < bd) { bd = d; best = v; } }
+      for (const v of V) { if (Math.abs(v.length - w.length) > a) continue; const d = tdist(w, v, a); if (d <= a && d < bd) { bd = d; best = v; } }
       if (best) { fixed.push(`${w} → ${best}`); return best; }
       return w;
     }).join(' ');
@@ -273,7 +284,7 @@
             if (Math.abs(hs.length - squash.length) > a) continue;
             if (/\d/.test(squash) || /\d/.test(hs)) { if (squash.replace(/\D/g, '') !== hs.replace(/\D/g, '')) continue; }
             if (shortDiff(g.fp, h.fp)) continue;
-            const d = H.dist(squash, hs, a);
+            const d = tdist(squash, hs, a);
             if (d <= a && d < hd) { hd = d; home = h; }
           }
         }
@@ -370,7 +381,7 @@
       if (w.re.test(nk)) { add(w.cat, 100 + w.n.length, w.n, 'word'); continue; }
       if (/\d/.test(nk) || /\d/.test(w.n)) continue;
       const a = allow(Math.min(nk.length, w.n.length), fuzzy || 'normal');
-      if (a && Math.abs(nk.length - w.n.length) <= a && H.dist(nk, w.n, a + 1) <= a) add(w.cat, 50 + w.n.length, w.n, 'typo');
+      if (a && Math.abs(nk.length - w.n.length) <= a && tdist(nk, w.n, a + 1) <= a) add(w.cat, 50 + w.n.length, w.n, 'typo');
     }
     if (!hits.size) return null;
     const ranked = [...hits].sort((x, y) => y[1].score - x[1].score);
@@ -638,6 +649,7 @@
     for (const lib of LIBS) {
       let hit = 0; for (const g of pool) { const s = groupSuggest(lib, g, fuzzy); if (s && s !== MISS) hit += g.n; }
       let score = hit / total; const K = KINDS[lib[2]]; if (K && K.col && K.col.test(String(colName || ''))) score += 0.05; // the column name only breaks ties
+      else if (lib[2] === 'ethnicity') score -= 0.06; // Tool 9 H4: a yes/no column is not read as Hispanic ethnicity unless its name says so
       if (!best || score > best.score) best = { lib, score, share: hit / total };
     }
     return best && best.share >= 0.3 ? best : null;
@@ -696,7 +708,7 @@
       if (heads.length <= 3000 && rest.size <= 5000) for (const [raw, n] of [...rest]) {
         const sq = H.fingerprint(raw).replace(/ /g, ''); if (sq.length < 4 || /\d/.test(sq)) continue;
         let best = null, bd = 99;
-        for (const [hs, key] of heads) { const a = allow(Math.min(sq.length, hs.length), fuzzy); if (!a || Math.abs(hs.length - sq.length) > a) continue; const d = H.dist(sq, hs, a); if (d <= a && d < bd) { bd = d; best = key; } }
+        for (const [hs, key] of heads) { const a = allow(Math.min(sq.length, hs.length), fuzzy); if (!a || Math.abs(hs.length - sq.length) > a) continue; const d = tdist(sq, hs, a); if (d <= a && d < bd) { bd = d; best = key; } }
         if (best) { put(raw, n, groups.get(best), 'typo'); rest.delete(raw); }
       }
     }
@@ -848,9 +860,9 @@
     const sq = fp.replace(/ /g, '');
     if (sq.length >= 4 && !/\d/.test(sq)) {
       let b = null, bd = 99, t2 = false;
-      for (const c of cats) { const hs = c.fp.replace(/ /g, ''); const a = allow(Math.min(sq.length, hs.length), 'normal'); if (!a || Math.abs(hs.length - sq.length) > a) continue; const d = H.dist(sq, hs, a); if (d <= a) { if (d < bd) { bd = d; b = c; t2 = false; } else if (d === bd && c.i !== b.i) t2 = true; } }
+      for (const c of cats) { const hs = c.fp.replace(/ /g, ''); const a = allow(Math.min(sq.length, hs.length), 'normal'); if (!a || Math.abs(hs.length - sq.length) > a) continue; const d = tdist(sq, hs, a); if (d <= a) { if (d < bd) { bd = d; b = c; t2 = false; } else if (d === bd && c.i !== b.i) t2 = true; } }
       if (b && !t2) return { to: b, how: 'typo' };
-      if (b && t2) { const names = [...new Set(cats.filter((c) => { const hs = c.fp.replace(/ /g, ''); return H.dist(sq, hs, 9) === bd; }).map((c) => c.name))]; return { ambiguous: names, why: `equally close to ${names.map((x) => `"${x}"`).join(' and ')}` }; }
+      if (b && t2) { const names = [...new Set(cats.filter((c) => { const hs = c.fp.replace(/ /g, ''); return tdist(sq, hs, 9) === bd; }).map((c) => c.name))]; return { ambiguous: names, why: `equally close to ${names.map((x) => `"${x}"`).join(' and ')}` }; }
     }
     return null;
   };
@@ -932,7 +944,8 @@
   };
   const pad2 = (x) => String(x).padStart(2, '0');
   const isoDay = (ms) => { const d = new Date(ms); return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`; };
-  const parseIso = (s) => { const m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(String(s).trim()); if (m) return Date.UTC(+m[1], +m[2] - 1, +m[3]); const u = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(String(s).trim()); return u ? Date.UTC(+u[3], +u[1] - 1, +u[2]) : null; };
+  const realDay = (y, m, d) => { const t = Date.UTC(y, m - 1, d); const x = new Date(t); return x.getUTCFullYear() === y && x.getUTCMonth() === m - 1 && x.getUTCDate() === d ? t : null; }; // Tool 9 H5: 2024-02-30 is not a date
+  const parseIso = (s) => { const m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(String(s).trim()); if (m) return realDay(+m[1], +m[2], +m[3]); const u = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(String(s).trim()); return u ? realDay(+u[3], +u[1], +u[2]) : null; };
   H.PERIODS = [['year', 'Year'], ['quarter', 'Year and quarter'], ['month', 'Year and month'], ['cuts', 'Before and after dates you choose']];
 
   const countCells = (cells) => { const counts = new Map(); let empty = 0, space = 0; for (const c of cells) { const k = c == null ? '' : H.clean(c); if (!k) { if (isSpace(c)) space++; else empty++; continue; } counts.set(k, (counts.get(k) || 0) + 1); } return { counts, empty, space }; };
@@ -980,7 +993,7 @@
       idx = (v) => { let i = 0; while (i < cuts.length && v >= cuts[i]) i++; return `bin${i}`; };
       extra = { cuts, binPreset: preset, binsAuto: auto, ints, collapsed, range: sp.length ? [sp[0][0], sp[sp.length - 1][0]] : null, nNum: sp.reduce((a, x) => a + x[1], 0) };
     } else {
-      let period = (rec && rec.period) || 'year'; const dcuts = rec && rec.dcuts ? rec.dcuts.map(parseIso).filter((x) => x != null).sort((a, b) => a - b) : [];
+      let period = (rec && rec.period) || 'year'; const readCut = opt.parseDate || parseIso; const badCuts = rec && rec.dcuts ? rec.dcuts.filter((x) => readCut(x) == null) : []; const dcuts = rec && rec.dcuts ? rec.dcuts.map(readCut).filter((x) => x != null).sort((a, b) => a - b) : [];
       if (period === 'cuts' && !dcuts.length) period = 'year';
       if (period === 'cuts') {
         const lab = [`Before ${isoDay(dcuts[0])}`]; for (let i = 0; i < dcuts.length - 1; i++) lab.push(`${isoDay(dcuts[i])} to ${isoDay(dcuts[i + 1] - 864e5)}`); lab.push(`${isoDay(dcuts[dcuts.length - 1])} and after`);
@@ -990,7 +1003,7 @@
         idx = (v) => { const d = new Date(v); const y = d.getUTCFullYear(), m = d.getUTCMonth() + 1; return period === 'month' ? `${y}-${pad2(m)}` : period === 'quarter' ? `${y} Q${Math.ceil(m / 3)}` : String(y); };
         defs = [...new Set([...val.values()].map(idx))].sort().map((k) => ({ std: k, name: k }));
       }
-      extra = { period, dcuts: dcuts.map(isoDay) };
+      extra = { period, dcuts: dcuts.map(isoDay), ...(badCuts.length ? { badCuts } : {}) };
     }
     const byStd = new Map();
     const groups = defs.map((d) => { const rg = rec && rec.groups.find((g) => g.std === d.std); const g = { name: rg ? rg.name : d.name, std: d.std, ocode: rg && rg.code ? rg.code : '', n: 0, values: [], unsure: 0, missing: false, lo: null, hi: null }; byStd.set(d.std, g); return g; });
