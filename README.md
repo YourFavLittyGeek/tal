@@ -5,14 +5,14 @@ TAL is a browser-only toolkit for clinical research data: lab cleaning and ancho
 **Data in this repository is made up.** Every MRN, name, date and value in the sample files and test scripts is invented. Do not commit real patient data: `.gitignore` blocks spreadsheets and CSVs except the `*-MADE-UP` samples. Check with your institution's IT and IRB before loading real patient data into the app.
 
 ## Quick start
-- Open `TAL-offline.html` in Chrome or Edge. It works offline.
+- Open `index.html` (in the top folder) in Chrome or Edge. It works offline.
 - `lab-cleaner-offline.html` is the older stand-alone lab cleaner (v3).
-- Rebuild TAL: `cd source/app && python3 build.py` (writes `index.html`).
+- Rebuild TAL: `cd source/app && python3 build.py` (writes `source/app/index.html`; copy it to the top-level `index.html`).
 - Tests (Node, some need jsdom): `node t_run.js`, `node t_ui.js`, `node t_lab.js`, `node t_dnd.js`, `node t_harm*.js`, `node t_deid.js`, `node t_shared.js` in `source/app/`. UI tests need a built `index.html` next to them.
 - `source/app/sgs/` is a copy of the Scientific Graphics Studio figure engine; its master copy is kept separately.
 
 ## Layout
-- `TAL-offline.html`, `lab-cleaner-offline.html`: built one-file pages.
+- `index.html` (TAL), `lab-cleaner-offline.html`: built one-file pages.
 - `source/app/`: TAL source (vendored SheetJS 0.18.5 in `vendor/`, with its license).
 - `source/`: source of the older stand-alone lab cleaner.
 - `harmonizer-plan-v4.md`: harmonizer audit and plan.
@@ -28,7 +28,7 @@ The working notes below were kept while building and describe each feature in de
 
 # TAL (research tools app, formerly "Research toolkit")
 
-Page: "TAL" (artifact bd345440-9ac3-4516-aa47-8613a3412de0, same link as before). Offline one-file copy: `TAL-offline.html` (open in Chrome or Edge; no internet needed; nothing is sent anywhere). Check with Mayo IT and the IRB before loading real patient data. All sample tables in the app are made up.
+Page: "TAL" (artifact bd345440-9ac3-4516-aa47-8613a3412de0, same link as before). Offline one-file copy: `index.html` in the top folder (open in Chrome or Edge; no internet needed; nothing is sent anywhere). Check with Mayo IT and the IRB before loading real patient data. All sample tables in the app are made up.
 
 ## What is in it
 - Dec 15: renamed TAL; home is a dashboard of icon tiles (quick actions, then every tool by group); sidebar group headings have icons; the in-app "your data stays" notes were removed at Selim's request (the app still makes no uploads and keeps nothing).
