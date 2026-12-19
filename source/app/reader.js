@@ -37,12 +37,37 @@
     return { rows, offset: R.s.r };
   }
 
-  // buf: ArrayBuffer. Returns { order: [names], sheets: { name: { rows, offset } } }
+  /* Text files (CSV, TSV, TXT): the spreadsheet library reads bytes without a byte-order mark
+     as Latin-1, which garbles UTF-8 text (é became Ã©). So decode here: UTF-8 when the bytes
+     are valid UTF-8 (pure ASCII included), otherwise Windows-1252, the usual "CSV" from Excel
+     on Windows. UTF-16 files (with their mark) and browsers without TextDecoder keep the
+     library's own reading. Returns { str, encoding } (str null for plain ASCII) or null. */
+  function decodeText(buf) {
+    if (typeof TextDecoder === 'undefined') return null;
+    const b = new Uint8Array(buf);
+    if (b.length >= 2 && ((b[0] === 0xFF && b[1] === 0xFE) || (b[0] === 0xFE && b[1] === 0xFF))) return null;
+    const bom = b.length >= 3 && b[0] === 0xEF && b[1] === 0xBB && b[2] === 0xBF;
+    // plain ASCII reads the same either way, so keep the library's faster byte reading for it
+    let ascii = !bom; for (let i = 0; ascii && i < b.length; i++) if (b[i] > 0x7F) ascii = false;
+    if (ascii) return { str: null, encoding: 'utf-8' };
+    try {
+      const str = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bom ? b.subarray(3) : b);
+      return { str, encoding: bom ? 'utf-8-bom' : 'utf-8' };
+    } catch (e) { /* not UTF-8 */ }
+    let dec;
+    try { dec = new TextDecoder('windows-1252'); } catch (e) { return null; }
+    return { str: dec.decode(b), encoding: 'windows-1252' };
+  }
+
+  // buf: ArrayBuffer. Returns { order: [names], sheets: { name: { rows, offset } }, encoding? }
+  // encoding is set for text files only: 'utf-8', 'utf-8-bom' or 'windows-1252'.
   function readBuffer(XLSX, buf, opts) {
     const o = opts || {};
     const prog = o.onProgress || (() => {});
     prog({ stage: 'open', pct: 5 });
-    const wb = XLSX.read(new Uint8Array(buf), { type: 'array', raw: !!o.isText, dense: true, cellDates: false, cellNF: o.mode === 'iso', cellHTML: false, cellText: false, cellStyles: false, sheetStubs: false });
+    const ro = { raw: !!o.isText, dense: true, cellDates: false, cellNF: o.mode === 'iso', cellHTML: false, cellText: false, cellStyles: false, sheetStubs: false };
+    const text = o.isText ? decodeText(buf) : null;
+    const wb = text && text.str != null ? XLSX.read(text.str, Object.assign({ type: 'string' }, ro)) : XLSX.read(new Uint8Array(buf), Object.assign({ type: 'array' }, ro));
     const order = wb.SheetNames.slice();
     const sheets = {};
     order.forEach((n, i) => {
@@ -51,7 +76,9 @@
       wb.Sheets[n] = null;
     });
     prog({ stage: 'done', pct: 100 });
-    return { order, sheets };
+    const out = { order, sheets };
+    if (text) out.encoding = text.encoding;
+    return out;
   }
 
   /* ---------- background worker ---------- */
@@ -119,7 +146,7 @@
     return readBuffer(XLSX, buf, o);
   }
 
-  const api = { readFile, readBuffer, sheetRows, usesWorker: () => !workerBroken && typeof Worker !== 'undefined' };
+  const api = { readFile, readBuffer, sheetRows, decodeText, usesWorker: () => !workerBroken && typeof Worker !== 'undefined' };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.TalRead = api;
 })(typeof window !== 'undefined' ? window : globalThis);

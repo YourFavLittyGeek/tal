@@ -43,7 +43,7 @@ r = deidRun([['00123', 'Sodium', '140', 'mmol/L', '2024-03-01'], ['123', 'Sodium
 ok(r.pid('123') === 'S0007' && r.pid('00123') !== 'S0007', 'A2 an exact key match wins; 00123 then gets its own new study ID');
 r = deidRun([['00123', 'Sodium', '140', 'mmol/L', '2024-03-01'], ['0123', 'Sodium', '141', 'mmol/L', '2024-03-01']], [{ mrn: '123', id: 'S0007', shift: 0 }]);
 ok(r.pid('00123') !== 'S0007' && r.pid('0123') !== 'S0007', 'A2 when two IDs could claim the same older key, neither reuses it');
-const Tdeid = E.tables(deidRun([['00123', 'Sodium', '140', 'mmol/L', '2024-03-01']], []), {});
+const Tdeid = E.tables(deidRun([['00123', 'Sodium', '140', 'mmol/L', '2024-03-01']], []), { keepLeftOut: true });
 const acD = sheet(Tdeid, 'All rows cleaned');
 ok(acD.rows[0][col(acD, 'Original patient ID')] === '[removed]', 'A the original ID column is removed when de-identifying');
 
@@ -77,7 +77,7 @@ const bRows = [['1', 'Glucose', '5.5', '', '2024-03-01'], ['2', 'Glucose', '100'
 let rb = E.run({ ...base, labRows: [H, ...bRows], ...fixed });
 const wideB = rb.wide.find((w) => w.id === '1');
 ok(wideB.cells.Glucose.value == null && wideB.cells.Glucose.miss === 'Value in the window was removed by cleaning', 'B wide table: a missing-unit value leaves the cell empty, with the reason');
-let TB = E.tables(rb, {});
+let TB = E.tables(rb, { keepLeftOut: true });
 const acB = sheet(TB, 'All rows cleaned');
 const rowB = acB.rows.find((x) => x[0] === '1');
 ok(rowB[col(acB, 'Used')] === 'No: missing unit' && rowB[col(acB, 'Unit status')] === 'missing unit' && rowB[col(acB, 'Status')] === E.ST_EX, 'B All rows cleaned keeps the row with Used = No, unit status and status');
@@ -109,7 +109,7 @@ ok(r.recs[0].excluded === 'missing unit', 'C restore only lifts a plausibility e
 r = clean([['1', 'Potassium', '22', 'mmol/L', '2024-03-01']], { labs: { Potassium: { include: true, analyte: 'k', out: '', min: 0, max: 30 } } });
 ok(!r.recs[0].excluded, 'C a limit typed for one lab replaces the built-in one');
 r = clean([['1', 'Potassium', '22', 'mmol/L', '2024-03-01']], { restore: [{ row: 2, reason: 'checked' }] });
-let TC = E.tables(r, {});
+let TC = E.tables(r, { keepLeftOut: true });
 const acC = sheet(TC, 'All rows cleaned');
 ok(/restored: checked/.test(acC.rows[0][col(acC, 'Resolved or restored by you')]) && sheet(TC, 'Provenance').rows.some((x) => x[0] === 'Restored by you'), 'C the restoration is shown on the row and in Provenance');
 ok(/not reference intervals/.test(E.methodsText(r, {})), 'C methods text separates plausibility limits from reference intervals');
@@ -132,7 +132,8 @@ ok(c.value === 8 && /includes < or >/.test(c.qual) && /counted at the reported l
 ok(/computed by substituting the reported limit/.test(E.methodsText(r, {})) && sheet(E.tables(r, {}), 'Provenance').rows.some((x) => /Means and medians/.test(x[0]) && /substitution/.test(x[1])), 'D the method is named in the methods text and Provenance');
 r = trop(mixed, { pick: 'mean', censAgg: 'asset', censored: 'half' });
 ok(r.wide[0].cells['Troponin T'].value === 6.5 && /half the limit/.test(r.wide[0].cells['Troponin T'].note), 'D the existing "half the limit" setting still works and is named');
-ok(/includes < or >|not computed/.test(sheet(E.tables(trop(mixed, { pick: 'mean' }), {}), 'Matched values').rows[0][col(sheet(E.tables(trop(mixed, { pick: 'mean' }), {}), 'Matched values'), 'Flags')]), 'D the matched-values sheet carries the reason');
+// Dec 18 2026 round 2 (Selim): rows with no value are not saved by default, so this check saves the left-out rows
+ok(/includes < or >|not computed/.test(sheet(E.tables(trop(mixed, { pick: 'mean' }), { keepLeftOut: true }), 'Matched values').rows[0][col(sheet(E.tables(trop(mixed, { pick: 'mean' }), { keepLeftOut: true }), 'Matched values'), 'Flags')]), 'D the matched-values sheet carries the reason (with the left-out rows saved)');
 r = trop([['6', 'Troponin T', '>100', 'ng/L', '2024-02-28'], ['6', 'Troponin T', '>50', 'ng/L', '2024-03-02']], { pick: 'max' });
 c = r.wide[0].cells['Troponin T'];
 ok(c.value === 100 && c.qual === '>' && /order uncertain/.test(c.note), 'D upper: max among ">" values keeps ">" and says the order is uncertain');
@@ -143,7 +144,7 @@ ok(r.wide[0].cells['Troponin T'].value === 6 && r.wide[0].cells['Troponin T'].qu
 r = clean([['6', 'Troponin T', '<6', 'ng/L', '2024-03-01T08:00'], ['6', 'Troponin T', '10', 'ng/L', '2024-03-01T12:00']], { dup: { exact: true, perDay: true, keep: 'mean' } });
 ok(r.recs.every((x) => !x.excluded) && r.recs.every((x) => /daily mean not computed/.test(x.flags.join(';'))), 'D clean only: a daily mean with a "<" value is not computed; both results are kept and flagged');
 r = clean([['6', 'Troponin T', '<6', 'ng/L', '2024-03-01']]);
-const acDc = sheet(E.tables(r, {}), 'All rows cleaned');
+const acDc = sheet(E.tables(r, { keepLeftOut: true }), 'All rows cleaned');
 ok(acDc.rows[0][col(acDc, 'Censored')] === 'Yes (<6)' && acDc.rows[0][col(acDc, 'Qualifier')] === '<' && r.recs[0].status === E.ST_REV, 'D the row keeps "<" in Qualifier and Censored and is marked for review');
 
 /* ================= E. Creatinine baseline and KDIGO ================= */
@@ -193,7 +194,7 @@ const S = r.summary.counts;
 ok(S.imported === 8 && S.accepted + S.review + S.excluded === 8, 'S every row is Accepted, Needs review or Excluded (counts add up)');
 ok(S.missingUnit === 1 && S.plaus === 1 && S.censored === 1 && S.duplicates === 1 && S.ids === 2 && S.spelling === 1, 'S summary counts missing units, plausibility, censored, duplicates, ID issues and spelling guesses');
 ok(E.reviewRows(r, 'missingUnit').length === 1 && E.reviewRows(r, 'missingUnit')[0].mrn === '2', 'S drill-down returns the rows behind a number');
-const TS = E.tables(r, {});
+const TS = E.tables(r, { keepLeftOut: true });
 const acS = sheet(TS, 'All rows cleaned');
 ok(acS.head[11] === 'Used' && acS.head[12] === 'Flags' && acS.head[14] === 'Source row', 'S existing columns keep their positions (new columns are added at the end)');
 ok(['Status', 'Reason', 'Original patient ID', 'Recognised lab', 'Unit status', 'Conversion factor', 'Censored', 'Resolved or restored by you'].every((h) => acS.head.includes(h)), 'S All rows cleaned has the provenance columns');
@@ -228,7 +229,15 @@ ok(r.recs.filter((x) => x.excluded === 'duplicate').length === 1 && r.recs.filte
     const s1 = cp.execFileSync('python3', ['-c', 'import sys,zipfile;z=zipfile.ZipFile(sys.argv[1]);print("\\n".join(z.read(n).decode() for n in z.namelist() if n.startswith("xl/")))', f]).toString();
     fs.unlinkSync(f);
     ok(/Review summary/.test(wb) && /Provenance/.test(wb), 'X the workbook lists the Review summary and Provenance sheets');
-    ok(/No: missing unit/.test(s1) && /missing unit/.test(s1), 'X the Excel file keeps the excluded row with its reason');
+    // Dec 18 2026 (Selim): "counted but the final excel file is clean". The saved file holds only kept rows by default;
+    // the left-out row is counted in the Review summary. With "also save the left-out rows" on, it is saved with its reason.
+    ok(!/No: missing unit/.test(s1) && /Missing unit/.test(s1) && /left-out rows are counted above but not saved/.test(s1), 'X by default the Excel file holds only kept rows; the excluded row is counted in the Review summary');
+    const zip2 = await XW.build(E.tables(res, { keepLeftOut: true }));
+    const b2 = zip2 instanceof Uint8Array ? zip2 : new Uint8Array(await (zip2.arrayBuffer ? zip2.arrayBuffer() : zip2));
+    const f2 = path.join(os.tmpdir(), 't_labsafe2_' + process.pid + '.xlsx'); fs.writeFileSync(f2, b2);
+    const s2 = cp.execFileSync('python3', ['-c', 'import sys,zipfile;z=zipfile.ZipFile(sys.argv[1]);print("\\n".join(z.read(n).decode() for n in z.namelist() if n.startswith("xl/")))', f2]).toString();
+    fs.unlinkSync(f2);
+    ok(/No: missing unit/.test(s2), 'X with "also save the left-out rows" on, the Excel file keeps the excluded row with its reason');
   } catch (e) { ok(false, 'X workbook build failed: ' + e.message); }
   console.log(`t_labsafe: ${n - fails} passed, ${fails} failed`);
   process.exit(fails ? 1 : 0);

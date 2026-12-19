@@ -1,0 +1,2590 @@
+{
+ "about": "SYNTHETIC test cases for ALA Phase 2 extraction. Invented sentences only; no real report or patient. Each expectation was read and checked by hand against the ALA spec (sections 4, 7, 12, 16).",
+ "version": "phase2-cases-2",
+ "cases": [
+  {
+   "id": "ID1",
+   "group": "identification single",
+   "spec": "16 aneurysm identification",
+   "text": "There is a 5 mm saccular aneurysm at the right MCA bifurcation.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "right MCA bifurcation",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "5 mm",
+      "mm": [
+       5
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     }
+    ],
+    "statements": [],
+    "reportFlags": [
+     "dimension_unclear"
+    ]
+   }
+  },
+  {
+   "id": "ID2",
+   "group": "identification multiple",
+   "spec": "16 aneurysm identification",
+   "text": "There is a 4 mm right MCA bifurcation aneurysm and a 3 mm left PCOM aneurysm. A 2 mm basilar tip aneurysm is also seen.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "right MCA bifurcation",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     },
+     {
+      "id": "L2",
+      "kind": "aneurysm",
+      "where": "left ICA (PCOM segment)",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     },
+     {
+      "id": "L3",
+      "kind": "aneurysm",
+      "where": "Basilar tip",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "4 mm",
+      "mm": [
+       4
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     },
+     {
+      "raw": "3 mm",
+      "mm": [
+       3
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L2"
+     },
+     {
+      "raw": "2 mm",
+      "mm": [
+       2
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L3"
+     }
+    ],
+    "statements": [],
+    "reportFlags": [
+     "dimension_unclear"
+    ]
+   }
+  },
+  {
+   "id": "ID3",
+   "group": "identification bilateral",
+   "spec": "16 aneurysm identification",
+   "text": "Bilateral MCA bifurcation aneurysms, right 4 mm and left 3 mm.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "right MCA bifurcation",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     },
+     {
+      "id": "L2",
+      "kind": "aneurysm",
+      "where": "left MCA bifurcation",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "4 mm",
+      "mm": [
+       4
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     },
+     {
+      "raw": "3 mm",
+      "mm": [
+       3
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L2"
+     }
+    ],
+    "statements": [],
+    "reportFlags": [
+     "dimension_unclear"
+    ]
+   }
+  },
+  {
+   "id": "ID4",
+   "group": "identification bilateral words",
+   "spec": "16 aneurysm identification",
+   "text": "Right and left ICA ophthalmic segment aneurysms are present.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "right ICA (ophthalmic segment)",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     },
+     {
+      "id": "L2",
+      "kind": "aneurysm",
+      "where": "left ICA (ophthalmic segment)",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [],
+    "statements": [],
+    "reportFlags": [
+     "measurement_unavailable"
+    ]
+   }
+  },
+  {
+   "id": "ID5",
+   "group": "identification two in one territory",
+   "spec": "16 aneurysm identification",
+   "text": "Two left MCA aneurysms are seen: a 3 mm M1 segment aneurysm and a 5 mm left MCA bifurcation aneurysm.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "left MCA M1",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     },
+     {
+      "id": "L2",
+      "kind": "aneurysm",
+      "where": "left MCA bifurcation",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "3 mm",
+      "mm": [
+       3
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     },
+     {
+      "raw": "5 mm",
+      "mm": [
+       5
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L2"
+     }
+    ],
+    "statements": [],
+    "reportFlags": [
+     "dimension_unclear"
+    ]
+   }
+  },
+  {
+   "id": "ID6",
+   "group": "identification uncertain location",
+   "spec": "16 aneurysm identification",
+   "text": "A small aneurysm is seen, its parent vessel not well seen.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "location not stated",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [],
+    "statements": [],
+    "reportFlags": [
+     "location_unknown",
+     "measurement_unavailable"
+    ]
+   }
+  },
+  {
+   "id": "ID7",
+   "group": "identification same aneurysm two descriptions",
+   "spec": "16 aneurysm identification",
+   "text": "Findings: 6 mm right PCOM aneurysm. Impression: Right posterior communicating artery aneurysm.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "right ICA (PCOM segment)",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "6 mm",
+      "mm": [
+       6
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     }
+    ],
+    "statements": [],
+    "reportFlags": [
+     "dimension_unclear"
+    ]
+   }
+  },
+  {
+   "id": "ID8",
+   "group": "identification side after",
+   "spec": "16 aneurysm identification",
+   "text": "PCOM aneurysm on the right, 3 mm.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "right ICA (PCOM segment)",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "3 mm",
+      "mm": [
+       3
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     }
+    ],
+    "statements": [],
+    "reportFlags": [
+     "dimension_unclear"
+    ]
+   }
+  },
+  {
+   "id": "ID9",
+   "group": "identification abbreviation side",
+   "spec": "16 aneurysm identification",
+   "text": "R MCA aneurysm 3 mm. L ICA terminus aneurysm 4 mm.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "right MCA",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     },
+     {
+      "id": "L2",
+      "kind": "aneurysm",
+      "where": "left ICA terminus",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "3 mm",
+      "mm": [
+       3
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     },
+     {
+      "raw": "4 mm",
+      "mm": [
+       4
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L2"
+     }
+    ],
+    "statements": [],
+    "reportFlags": [
+     "dimension_unclear"
+    ]
+   }
+  },
+  {
+   "id": "ID10",
+   "group": "identification midline",
+   "spec": "16 aneurysm identification",
+   "text": "ACOM aneurysm measuring 4 mm.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "ACOM",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "4 mm",
+      "mm": [
+       4
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     }
+    ],
+    "statements": [],
+    "reportFlags": [
+     "dimension_unclear"
+    ]
+   }
+  },
+  {
+   "id": "ID11",
+   "group": "identification infundibulum",
+   "spec": "16 aneurysm identification",
+   "text": "Small left PCOM infundibulum. No aneurysm.",
+   "expect": {
+    "state": "negatedOnly",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "infundibulum",
+      "where": "left ICA (PCOM segment)",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": false
+     }
+    ],
+    "sizes": [],
+    "statements": [],
+    "reportFlags": []
+   }
+  },
+  {
+   "id": "MS1",
+   "group": "measurement single",
+   "spec": "16 measurement extraction; 4.1-4.2",
+   "text": "Right MCA aneurysm measures 4 mm.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "right MCA",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "4 mm",
+      "mm": [
+       4
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     }
+    ],
+    "statements": [],
+    "reportFlags": [
+     "dimension_unclear"
+    ]
+   }
+  },
+  {
+   "id": "MS2",
+   "group": "measurement 2D",
+   "spec": "16 measurement extraction; 4.1-4.2",
+   "text": "Right MCA aneurysm measures 5 x 4 mm.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "right MCA",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "5 x 4 mm",
+      "mm": [
+       5,
+       4
+      ],
+      "dim": "2D unlabelled",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     }
+    ],
+    "statements": [],
+    "reportFlags": []
+   }
+  },
+  {
+   "id": "MS3",
+   "group": "measurement 3D",
+   "spec": "16 measurement extraction; 4.1-4.2",
+   "text": "Left ICA aneurysm measuring 6 x 5 x 4 mm.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "left ICA",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "6 x 5 x 4 mm",
+      "mm": [
+       6,
+       5,
+       4
+      ],
+      "dim": "3D unlabelled",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     }
+    ],
+    "statements": [],
+    "reportFlags": []
+   }
+  },
+  {
+   "id": "MS4",
+   "group": "measurement approximate",
+   "spec": "16 measurement extraction; 4.1-4.2",
+   "text": "Approximately 3 mm right PCOM aneurysm.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "right ICA (PCOM segment)",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "Approximately 3 mm",
+      "mm": [
+       3
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     }
+    ],
+    "statements": [],
+    "reportFlags": [
+     "dimension_unclear"
+    ]
+   }
+  },
+  {
+   "id": "MS5",
+   "group": "measurement cm",
+   "spec": "16 measurement extraction; 4.1-4.2",
+   "text": "Basilar tip aneurysm measuring 1.2 cm.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "Basilar tip",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "1.2 cm",
+      "mm": [
+       12
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     }
+    ],
+    "statements": [],
+    "reportFlags": [
+     "dimension_unclear"
+    ]
+   }
+  },
+  {
+   "id": "MS6",
+   "group": "measurement mixed units",
+   "spec": "16 measurement extraction; 4.1-4.2",
+   "text": "Left MCA aneurysm 6 mm x 0.4 cm.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "left MCA",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "6 mm x 0.4 cm",
+      "mm": [
+       6,
+       4
+      ],
+      "dim": "2D unlabelled",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     }
+    ],
+    "statements": [],
+    "reportFlags": []
+   }
+  },
+  {
+   "id": "MS7",
+   "group": "measurement missing",
+   "spec": "16 measurement extraction; 4.1-4.2",
+   "text": "There is a right MCA aneurysm.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "right MCA",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [],
+    "statements": [],
+    "reportFlags": [
+     "measurement_unavailable"
+    ]
+   }
+  },
+  {
+   "id": "MS8",
+   "group": "measurement unrelated numbers",
+   "spec": "16 measurement extraction; 4.1-4.2",
+   "text": "Right MCA aneurysm 4 mm. Slice thickness 0.625 mm. The basilar artery measures 3 mm. Left frontal hematoma measures 2.5 cm. Series 5 image 120.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "right MCA",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "4 mm",
+      "mm": [
+       4
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     },
+     {
+      "raw": "0.625 mm",
+      "mm": [
+       0.625
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "excluded",
+      "lesion": null,
+      "exclude": "MS-EX-TECHNIQUE"
+     },
+     {
+      "raw": "3 mm",
+      "mm": [
+       3
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "excluded",
+      "lesion": null,
+      "exclude": "MS-EX-VESSEL"
+     },
+     {
+      "raw": "2.5 cm",
+      "mm": [
+       25
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "excluded",
+      "lesion": null,
+      "exclude": "MS-EX-HEMORRHAGE"
+     }
+    ],
+    "statements": [],
+    "reportFlags": [
+     "dimension_unclear"
+    ]
+   }
+  },
+  {
+   "id": "MS9",
+   "group": "measurement neck vs sac",
+   "spec": "16 measurement extraction; 4.1-4.2",
+   "text": "Right PCOM aneurysm with dome 6 mm and neck 3 mm.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "right ICA (PCOM segment)",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "6 mm",
+      "mm": [
+       6
+      ],
+      "dim": "dome",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     },
+     {
+      "raw": "3 mm",
+      "mm": [
+       3
+      ],
+      "dim": "neck",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     }
+    ],
+    "statements": [],
+    "reportFlags": []
+   }
+  },
+  {
+   "id": "MS10",
+   "group": "measurement negated",
+   "spec": "16 measurement extraction; 4.1-4.2",
+   "text": "No aneurysm larger than 3 mm.",
+   "expect": {
+    "state": "negatedOnly",
+    "lesions": [],
+    "sizes": [
+     {
+      "raw": "larger than 3 mm",
+      "mm": [
+       3
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "context",
+      "lesion": null
+     }
+    ],
+    "statements": [],
+    "reportFlags": []
+   }
+  },
+  {
+   "id": "MS11",
+   "group": "measurement historical",
+   "spec": "16 measurement extraction; 4.1-4.2",
+   "text": "History of 7 mm basilar tip aneurysm, coiled in the past.",
+   "expect": {
+    "state": "postTreatment",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "Basilar tip",
+      "status": "historical",
+      "certainty": "explicit",
+      "counted": false
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "7 mm",
+      "mm": [
+       7
+      ],
+      "dim": "unspecified",
+      "time": "historical",
+      "use": "kept",
+      "lesion": "L1"
+     }
+    ],
+    "statements": [],
+    "reportFlags": [
+     "dimension_unclear"
+    ]
+   }
+  },
+  {
+   "id": "MS12",
+   "group": "measurement labelled order",
+   "spec": "16 measurement extraction; 4.1-4.2",
+   "text": "Left PCOM aneurysm measures 4 x 3 x 2 mm (height x width x depth).",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "left ICA (PCOM segment)",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "4 x 3 x 2 mm",
+      "mm": [
+       4,
+       3,
+       2
+      ],
+      "dim": "labelled",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     }
+    ],
+    "statements": [],
+    "reportFlags": []
+   }
+  },
+  {
+   "id": "MS13",
+   "group": "measurement prior and current",
+   "spec": "16 measurement extraction; 4.1-4.2",
+   "text": "Previously identified 4 mm right MCA aneurysm now measures 6 mm.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "right MCA",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "4 mm",
+      "mm": [
+       4
+      ],
+      "dim": "unspecified",
+      "time": "prior",
+      "use": "kept",
+      "lesion": "L1"
+     },
+     {
+      "raw": "6 mm",
+      "mm": [
+       6
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     }
+    ],
+    "statements": [
+     {
+      "kind": "again seen / previously described",
+      "scope": "one",
+      "lesion": "L1"
+     }
+    ],
+    "reportFlags": [
+     "dimension_unclear"
+    ]
+   }
+  },
+  {
+   "id": "MS14",
+   "group": "measurement range",
+   "spec": "16 measurement extraction; 4.1-4.2",
+   "text": "Right MCA aneurysm, 2-3 mm.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "right MCA",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "2-3 mm",
+      "mm": [
+       null
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1",
+      "toMm": 3
+     }
+    ],
+    "statements": [],
+    "reportFlags": [
+     "dimension_unclear"
+    ]
+   },
+   "changedInFixes": "Phase 2 audit fix ALA2-18: a range keeps no single value (both ends kept as fromMm 2 and toMm 3), so the low end is never used as the size by mistake."
+  },
+  {
+   "id": "MS15",
+   "group": "measurement one size two aneurysms",
+   "spec": "16 measurement extraction; 4.1-4.2",
+   "text": "Bilateral MCA aneurysms measuring 3 mm.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "right MCA",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     },
+     {
+      "id": "L2",
+      "kind": "aneurysm",
+      "where": "left MCA",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "3 mm",
+      "mm": [
+       3
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "unlinked",
+      "lesion": null
+     }
+    ],
+    "statements": [],
+    "reportFlags": [
+     "size_not_linked",
+     "measurement_unavailable"
+    ]
+   }
+  },
+  {
+   "id": "MS16",
+   "group": "measurement max labelled",
+   "spec": "16 measurement extraction; 4.1-4.2",
+   "text": "Left ICA aneurysm, maximal diameter 7 mm.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "left ICA",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "7 mm",
+      "mm": [
+       7
+      ],
+      "dim": "max",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     }
+    ],
+    "statements": [],
+    "reportFlags": []
+   }
+  },
+  {
+   "id": "MS17",
+   "group": "measurement device",
+   "spec": "16 measurement extraction; 4.1-4.2",
+   "text": "Coils measuring 4 mm were placed in the right MCA aneurysm.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "right MCA",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "4 mm",
+      "mm": [
+       4
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "excluded",
+      "lesion": null,
+      "exclude": "MS-EX-DEVICE"
+     }
+    ],
+    "statements": [],
+    "reportFlags": [
+     "measurement_unavailable"
+    ]
+   }
+  },
+  {
+   "id": "MS18",
+   "group": "measurement refer back",
+   "spec": "16 measurement extraction; 4.1-4.2",
+   "text": "There is a left PCOM aneurysm. It measures 5 mm.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "left ICA (PCOM segment)",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "5 mm",
+      "mm": [
+       5
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     }
+    ],
+    "statements": [],
+    "reportFlags": [
+     "dimension_unclear"
+    ]
+   }
+  },
+  {
+   "id": "NLP1",
+   "group": "spec example 1",
+   "spec": "7 NLP examples",
+   "text": "Previously identified 4 mm right MCA aneurysm now measures 6 mm.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "right MCA",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "4 mm",
+      "mm": [
+       4
+      ],
+      "dim": "unspecified",
+      "time": "prior",
+      "use": "kept",
+      "lesion": "L1"
+     },
+     {
+      "raw": "6 mm",
+      "mm": [
+       6
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     }
+    ],
+    "statements": [
+     {
+      "kind": "again seen / previously described",
+      "scope": "one",
+      "lesion": "L1"
+     }
+    ],
+    "reportFlags": [
+     "dimension_unclear"
+    ]
+   }
+  },
+  {
+   "id": "NLP2",
+   "group": "spec example 2",
+   "spec": "7 NLP examples",
+   "text": "Stable 4 mm right MCA aneurysm.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "right MCA",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "4 mm",
+      "mm": [
+       4
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     }
+    ],
+    "statements": [
+     {
+      "kind": "stable or unchanged",
+      "scope": "one",
+      "lesion": "L1"
+     }
+    ],
+    "reportFlags": [
+     "dimension_unclear"
+    ]
+   }
+  },
+  {
+   "id": "NLP3",
+   "group": "spec example 3",
+   "spec": "7 NLP examples",
+   "text": "No residual aneurysm filling following coiling.",
+   "expect": {
+    "state": "postTreatment",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "location not stated",
+      "status": "post-treatment",
+      "certainty": "explicit",
+      "counted": false
+     }
+    ],
+    "sizes": [],
+    "statements": [],
+    "reportFlags": [
+     "location_unknown"
+    ]
+   }
+  },
+  {
+   "id": "NLP4",
+   "group": "spec example 4",
+   "spec": "7 NLP examples",
+   "text": "Cannot exclude a tiny aneurysm.",
+   "expect": {
+    "state": "uncertainOnly",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "location not stated",
+      "status": "uncertain",
+      "certainty": "unclear",
+      "counted": false
+     }
+    ],
+    "sizes": [],
+    "statements": [],
+    "reportFlags": [
+     "location_unknown"
+    ]
+   }
+  },
+  {
+   "id": "NLP5",
+   "group": "spec example 5",
+   "spec": "7 NLP examples",
+   "text": "History of clipped aneurysm.",
+   "expect": {
+    "state": "postTreatment",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "location not stated",
+      "status": "historical",
+      "certainty": "explicit",
+      "counted": false
+     }
+    ],
+    "sizes": [],
+    "statements": [],
+    "reportFlags": [
+     "location_unknown"
+    ]
+   }
+  },
+  {
+   "id": "CX1",
+   "group": "context negated",
+   "spec": "7 context; 12 missing is not negative",
+   "text": "No intracranial aneurysm.",
+   "expect": {
+    "state": "negatedOnly",
+    "lesions": [],
+    "sizes": [],
+    "statements": [],
+    "reportFlags": []
+   }
+  },
+  {
+   "id": "CX2",
+   "group": "context family",
+   "spec": "7 context; 12 missing is not negative",
+   "text": "Family history of intracranial aneurysm.",
+   "expect": {
+    "state": "otherOnly",
+    "lesions": [],
+    "sizes": [],
+    "statements": [],
+    "reportFlags": []
+   }
+  },
+  {
+   "id": "CX3",
+   "group": "context rule out",
+   "spec": "7 context; 12 missing is not negative",
+   "text": "Evaluate for aneurysm.",
+   "expect": {
+    "state": "otherOnly",
+    "lesions": [],
+    "sizes": [],
+    "statements": [],
+    "reportFlags": []
+   }
+  },
+  {
+   "id": "CX4",
+   "group": "context indication section",
+   "spec": "7 context; 12 missing is not negative",
+   "text": "INDICATION: right MCA aneurysm follow-up. Findings: No change.",
+   "expect": {
+    "state": "otherOnly",
+    "lesions": [],
+    "sizes": [],
+    "statements": [],
+    "reportFlags": []
+   }
+  },
+  {
+   "id": "CX5",
+   "group": "context hypothetical not finding",
+   "spec": "7 context; 12 missing is not negative",
+   "text": "Findings: Normal intracranial vessels. Impression: No aneurysm or stenosis.",
+   "expect": {
+    "state": "negatedOnly",
+    "lesions": [],
+    "sizes": [],
+    "statements": [],
+    "reportFlags": []
+   }
+  },
+  {
+   "id": "CX6",
+   "group": "context uncertain post",
+   "spec": "7 context; 12 missing is not negative",
+   "text": "Tiny right PCOM aneurysm versus infundibulum.",
+   "expect": {
+    "state": "uncertainOnly",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "right ICA (PCOM segment)",
+      "status": "uncertain",
+      "certainty": "unclear",
+      "counted": false
+     },
+     {
+      "id": "L2",
+      "kind": "infundibulum",
+      "where": "right ICA (PCOM segment)",
+      "status": "uncertain",
+      "certainty": "unclear",
+      "counted": false
+     }
+    ],
+    "sizes": [],
+    "statements": [],
+    "reportFlags": []
+   }
+  },
+  {
+   "id": "CX7",
+   "group": "context qualified",
+   "spec": "7 context; 12 missing is not negative",
+   "text": "Probable 2 mm left ophthalmic aneurysm.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "left ICA (ophthalmic segment)",
+      "status": "present",
+      "certainty": "qualified",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "2 mm",
+      "mm": [
+       2
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     }
+    ],
+    "statements": [],
+    "reportFlags": [
+     "qualified_certainty",
+     "dimension_unclear"
+    ]
+   }
+  },
+  {
+   "id": "CX8",
+   "group": "context not seen now",
+   "spec": "7 context; 12 missing is not negative",
+   "text": "The previously described left MCA aneurysm is no longer seen.",
+   "expect": {
+    "state": "postTreatment",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "left MCA",
+      "status": "not-seen-now",
+      "certainty": "explicit",
+      "counted": false
+     }
+    ],
+    "sizes": [],
+    "statements": [
+     {
+      "kind": "not seen now",
+      "scope": "one",
+      "lesion": "L1"
+     },
+     {
+      "kind": "again seen / previously described",
+      "scope": "one",
+      "lesion": "L1"
+     }
+    ],
+    "reportFlags": []
+   }
+  },
+  {
+   "id": "CX9",
+   "group": "context negation scope",
+   "spec": "7 context; 12 missing is not negative",
+   "text": "No hemorrhage. Right MCA aneurysm measures 3 mm.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "right MCA",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "3 mm",
+      "mm": [
+       3
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     }
+    ],
+    "statements": [],
+    "reportFlags": [
+     "dimension_unclear"
+    ]
+   }
+  },
+  {
+   "id": "CX10",
+   "group": "context recommendation",
+   "spec": "7 context; 12 missing is not negative",
+   "text": "Recommend CTA to evaluate the known right MCA aneurysm in 6 months.",
+   "expect": {
+    "state": "otherOnly",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "right MCA",
+      "status": "recommendation",
+      "certainty": "explicit",
+      "counted": false
+     }
+    ],
+    "sizes": [],
+    "statements": [
+     {
+      "kind": "again seen / previously described",
+      "scope": "one",
+      "lesion": "L1"
+     }
+    ],
+    "reportFlags": []
+   }
+  },
+  {
+   "id": "ST1",
+   "group": "statement enlarged",
+   "spec": "4.3 stated changes",
+   "text": "Right MCA aneurysm has slightly increased in size, now 5 mm.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "right MCA",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "5 mm",
+      "mm": [
+       5
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     }
+    ],
+    "statements": [
+     {
+      "kind": "enlarged",
+      "scope": "one",
+      "lesion": "L1"
+     }
+    ],
+    "reportFlags": [
+     "dimension_unclear"
+    ]
+   }
+  },
+  {
+   "id": "ST2",
+   "group": "statement stable",
+   "spec": "4.3 stated changes",
+   "text": "Unchanged 3 mm left PCOM aneurysm.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "left ICA (PCOM segment)",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "3 mm",
+      "mm": [
+       3
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     }
+    ],
+    "statements": [
+     {
+      "kind": "stable or unchanged",
+      "scope": "one",
+      "lesion": "L1"
+     }
+    ],
+    "reportFlags": [
+     "dimension_unclear"
+    ]
+   }
+  },
+  {
+   "id": "ST3",
+   "group": "statement decreased",
+   "spec": "4.3 stated changes",
+   "text": "The basilar tip aneurysm has decreased in size.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "Basilar tip",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [],
+    "statements": [
+     {
+      "kind": "decreased",
+      "scope": "one",
+      "lesion": "L1"
+     }
+    ],
+    "reportFlags": [
+     "measurement_unavailable"
+    ]
+   }
+  },
+  {
+   "id": "ST4",
+   "group": "statement no new",
+   "spec": "4.3 stated changes",
+   "text": "No new aneurysm.",
+   "expect": {
+    "state": "negatedOnly",
+    "lesions": [],
+    "sizes": [],
+    "statements": [
+     {
+      "kind": "no new aneurysm",
+      "scope": "report",
+      "lesion": null
+     }
+    ],
+    "reportFlags": []
+   }
+  },
+  {
+   "id": "ST5",
+   "group": "statement hard to compare",
+   "spec": "4.3 stated changes",
+   "text": "Comparison is limited by different technique. Right MCA aneurysm 3 mm.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "right MCA",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "3 mm",
+      "mm": [
+       3
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     }
+    ],
+    "statements": [
+     {
+      "kind": "hard to compare",
+      "scope": "report",
+      "lesion": null
+     }
+    ],
+    "reportFlags": [
+     "dimension_unclear"
+    ]
+   }
+  },
+  {
+   "id": "ST6",
+   "group": "statement all",
+   "spec": "4.3 stated changes",
+   "text": "Right MCA aneurysm 4 mm. Left PCOM aneurysm 3 mm. Both aneurysms are unchanged.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "right MCA",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     },
+     {
+      "id": "L2",
+      "kind": "aneurysm",
+      "where": "left ICA (PCOM segment)",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "4 mm",
+      "mm": [
+       4
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     },
+     {
+      "raw": "3 mm",
+      "mm": [
+       3
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L2"
+     }
+    ],
+    "statements": [
+     {
+      "kind": "stable or unchanged",
+      "scope": "all",
+      "lesion": null
+     }
+    ],
+    "reportFlags": [
+     "dimension_unclear"
+    ]
+   }
+  },
+  {
+   "id": "ST7",
+   "group": "statement new",
+   "spec": "4.3 stated changes",
+   "text": "There is a new 2 mm left MCA aneurysm.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "left MCA",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "2 mm",
+      "mm": [
+       2
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     }
+    ],
+    "statements": [
+     {
+      "kind": "new",
+      "scope": "one",
+      "lesion": "L1"
+     }
+    ],
+    "reportFlags": [
+     "dimension_unclear"
+    ]
+   }
+  },
+  {
+   "id": "ST8",
+   "group": "statement no significant change",
+   "spec": "4.3 stated changes",
+   "text": "No significant interval change in the right PCOM aneurysm.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "right ICA (PCOM segment)",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [],
+    "statements": [
+     {
+      "kind": "stable or unchanged",
+      "scope": "one",
+      "lesion": "L1"
+     }
+    ],
+    "reportFlags": [
+     "measurement_unavailable"
+    ]
+   }
+  },
+  {
+   "id": "ST9",
+   "group": "statement unclear scope",
+   "spec": "4.3 stated changes",
+   "text": "Right MCA aneurysm 4 mm and left MCA aneurysm 3 mm, unchanged.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "right MCA",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     },
+     {
+      "id": "L2",
+      "kind": "aneurysm",
+      "where": "left MCA",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "4 mm",
+      "mm": [
+       4
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     },
+     {
+      "raw": "3 mm",
+      "mm": [
+       3
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L2"
+     }
+    ],
+    "statements": [
+     {
+      "kind": "stable or unchanged",
+      "scope": "unclear",
+      "lesion": null
+     }
+    ],
+    "reportFlags": [
+     "dimension_unclear"
+    ]
+   }
+  },
+  {
+   "id": "SP1",
+   "group": "sentence split abbreviation",
+   "spec": "provenance: sentence splitting",
+   "text": "Right MCA aneurysm approx. 3 mm. Left PCOM aneurysm 2 mm.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "right MCA",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     },
+     {
+      "id": "L2",
+      "kind": "aneurysm",
+      "where": "left ICA (PCOM segment)",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "approx. 3 mm",
+      "mm": [
+       3
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     },
+     {
+      "raw": "2 mm",
+      "mm": [
+       2
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L2"
+     }
+    ],
+    "statements": [],
+    "reportFlags": [
+     "dimension_unclear"
+    ]
+   }
+  },
+  {
+   "id": "SP2",
+   "group": "sentence split list",
+   "spec": "provenance: sentence splitting",
+   "text": "IMPRESSION:\n1. Right MCA aneurysm 4 mm.\n2. Left ICA aneurysm 3 mm.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "right MCA",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     },
+     {
+      "id": "L2",
+      "kind": "aneurysm",
+      "where": "left ICA",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "4 mm",
+      "mm": [
+       4
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     },
+     {
+      "raw": "3 mm",
+      "mm": [
+       3
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L2"
+     }
+    ],
+    "statements": [],
+    "reportFlags": [
+     "dimension_unclear"
+    ]
+   }
+  },
+  {
+   "id": "X1",
+   "group": "treated",
+   "spec": "extra edge cases",
+   "text": "Previously coiled basilar tip aneurysm with a 2 mm neck remnant.",
+   "expect": {
+    "state": "postTreatment",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "Basilar tip",
+      "status": "post-treatment",
+      "certainty": "explicit",
+      "counted": false
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "2 mm",
+      "mm": [
+       2
+      ],
+      "dim": "neck",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     }
+    ],
+    "statements": [],
+    "reportFlags": []
+   }
+  },
+  {
+   "id": "X2",
+   "group": "treated",
+   "spec": "extra edge cases",
+   "text": "Right MCA aneurysm status post clipping. No evidence of aneurysm recurrence.",
+   "expect": {
+    "state": "postTreatment",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "right MCA",
+      "status": "post-treatment",
+      "certainty": "explicit",
+      "counted": false
+     }
+    ],
+    "sizes": [],
+    "statements": [],
+    "reportFlags": []
+   }
+  },
+  {
+   "id": "X3",
+   "group": "ectasia",
+   "spec": "extra edge cases",
+   "text": "Ectasia of the basilar artery, 6 mm. No aneurysm.",
+   "expect": {
+    "state": "negatedOnly",
+    "lesions": [],
+    "sizes": [
+     {
+      "raw": "6 mm",
+      "mm": [
+       6
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "excluded",
+      "lesion": null,
+      "exclude": "MS-EX-VESSEL"
+     }
+    ],
+    "statements": [],
+    "reportFlags": []
+   }
+  },
+  {
+   "id": "X4",
+   "group": "possible",
+   "spec": "extra edge cases",
+   "text": "Possible 2 mm aneurysm of the left A1 segment.",
+   "expect": {
+    "state": "uncertainOnly",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "left ACA A1",
+      "status": "uncertain",
+      "certainty": "unclear",
+      "counted": false
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "2 mm",
+      "mm": [
+       2
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     }
+    ],
+    "statements": [],
+    "reportFlags": [
+     "dimension_unclear"
+    ]
+   }
+  },
+  {
+   "id": "X5",
+   "group": "prior paren",
+   "spec": "extra edge cases",
+   "text": "3 mm left ICA aneurysm (previously 2 mm).",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "left ICA",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "3 mm",
+      "mm": [
+       3
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     },
+     {
+      "raw": "2 mm",
+      "mm": [
+       2
+      ],
+      "dim": "unspecified",
+      "time": "prior",
+      "use": "kept",
+      "lesion": "L1"
+     }
+    ],
+    "statements": [],
+    "reportFlags": [
+     "dimension_unclear"
+    ]
+   }
+  },
+  {
+   "id": "X6",
+   "group": "from to",
+   "spec": "extra edge cases",
+   "text": "Interval enlargement of the left PCOM aneurysm from 3 mm to 5 mm.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "left ICA (PCOM segment)",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "3 mm",
+      "mm": [
+       3
+      ],
+      "dim": "unspecified",
+      "time": "prior",
+      "use": "kept",
+      "lesion": "L1"
+     },
+     {
+      "raw": "5 mm",
+      "mm": [
+       5
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     }
+    ],
+    "statements": [
+     {
+      "kind": "enlarged",
+      "scope": "one",
+      "lesion": "L1"
+     }
+    ],
+    "reportFlags": [
+     "dimension_unclear"
+    ]
+   }
+  },
+  {
+   "id": "X7",
+   "group": "max neck",
+   "spec": "extra edge cases",
+   "text": "Right MCA aneurysm measures 3.5 mm in maximal dimension, with a neck of 2 mm.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "right MCA",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "3.5 mm",
+      "mm": [
+       3.5
+      ],
+      "dim": "max",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     },
+     {
+      "raw": "2 mm",
+      "mm": [
+       2
+      ],
+      "dim": "neck",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     }
+    ],
+    "statements": [],
+    "reportFlags": []
+   }
+  },
+  {
+   "id": "X8",
+   "group": "percent",
+   "spec": "extra edge cases",
+   "text": "Right ICA aneurysm 4 mm. 50% stenosis of the left ICA.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "right ICA",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "4 mm",
+      "mm": [
+       4
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     }
+    ],
+    "statements": [],
+    "reportFlags": [
+     "dimension_unclear"
+    ]
+   }
+  },
+  {
+   "id": "X9",
+   "group": "age",
+   "spec": "extra edge cases",
+   "text": "72 year old with right MCA aneurysm measuring 4 mm.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "right MCA",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "4 mm",
+      "mm": [
+       4
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     }
+    ],
+    "statements": [],
+    "reportFlags": [
+     "dimension_unclear"
+    ]
+   }
+  },
+  {
+   "id": "X10",
+   "group": "two sentences two aneurysms refer",
+   "spec": "extra edge cases",
+   "text": "Right MCA aneurysm. Left PCOM aneurysm. It measures 3 mm.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "right MCA",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     },
+     {
+      "id": "L2",
+      "kind": "aneurysm",
+      "where": "left ICA (PCOM segment)",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "3 mm",
+      "mm": [
+       3
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "unlinked",
+      "lesion": null
+     }
+    ],
+    "statements": [],
+    "reportFlags": [
+     "size_not_linked",
+     "measurement_unavailable"
+    ]
+   }
+  },
+  {
+   "id": "X11",
+   "group": "impression repeat",
+   "spec": "extra edge cases",
+   "text": "Findings: 4 mm aneurysm at the right MCA bifurcation. Impression: 4 mm right MCA aneurysm, unchanged.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "right MCA bifurcation",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "4 mm",
+      "mm": [
+       4
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     },
+     {
+      "raw": "4 mm",
+      "mm": [
+       4
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     }
+    ],
+    "statements": [
+     {
+      "kind": "stable or unchanged",
+      "scope": "one",
+      "lesion": "L1"
+     }
+    ],
+    "reportFlags": [
+     "dimension_unclear"
+    ]
+   }
+  },
+  {
+   "id": "X12",
+   "group": "cavernous",
+   "spec": "extra edge cases",
+   "text": "Left cavernous ICA aneurysm measuring 1.1 x 0.9 cm.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "left ICA cavernous",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "1.1 x 0.9 cm",
+      "mm": [
+       11,
+       9
+      ],
+      "dim": "2D unlabelled",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     }
+    ],
+    "statements": [],
+    "reportFlags": []
+   }
+  },
+  {
+   "id": "X13",
+   "group": "giant",
+   "spec": "extra edge cases",
+   "text": "Giant 2.8 cm partially thrombosed basilar aneurysm.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "Basilar",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "2.8 cm",
+      "mm": [
+       28
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     }
+    ],
+    "statements": [],
+    "reportFlags": [
+     "dimension_unclear"
+    ]
+   }
+  },
+  {
+   "id": "X14",
+   "group": "no aneurysm words",
+   "spec": "extra edge cases",
+   "text": "Normal CT head without contrast.",
+   "expect": {
+    "state": "none",
+    "lesions": [],
+    "sizes": [],
+    "statements": [],
+    "reportFlags": []
+   }
+  },
+  {
+   "id": "X15",
+   "group": "blister",
+   "spec": "extra edge cases",
+   "text": "Blister aneurysm of the supraclinoid right ICA.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "right ICA supraclinoid",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [],
+    "statements": [],
+    "reportFlags": [
+     "measurement_unavailable"
+    ]
+   }
+  },
+  {
+   "id": "X16",
+   "group": "not dilated",
+   "spec": "extra edge cases",
+   "text": "No aneurysm or vascular malformation. The ventricles measure 8 mm.",
+   "expect": {
+    "state": "negatedOnly",
+    "lesions": [],
+    "sizes": [
+     {
+      "raw": "8 mm",
+      "mm": [
+       8
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "excluded",
+      "lesion": null,
+      "exclude": "MS-EX-SHIFT"
+     }
+    ],
+    "statements": [],
+    "reportFlags": []
+   }
+  },
+  {
+   "id": "X17",
+   "group": "left vs right impression",
+   "spec": "extra edge cases",
+   "text": "Findings: 4 mm right PCOM aneurysm. Impression: 4 mm left PCOM aneurysm.",
+   "expect": {
+    "state": "described",
+    "lesions": [
+     {
+      "id": "L1",
+      "kind": "aneurysm",
+      "where": "right ICA (PCOM segment)",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     },
+     {
+      "id": "L2",
+      "kind": "aneurysm",
+      "where": "left ICA (PCOM segment)",
+      "status": "present",
+      "certainty": "explicit",
+      "counted": true
+     }
+    ],
+    "sizes": [
+     {
+      "raw": "4 mm",
+      "mm": [
+       4
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L1"
+     },
+     {
+      "raw": "4 mm",
+      "mm": [
+       4
+      ],
+      "dim": "unspecified",
+      "time": "current",
+      "use": "kept",
+      "lesion": "L2"
+     }
+    ],
+    "statements": [],
+    "reportFlags": [
+     "sides_disagree",
+     "dimension_unclear"
+    ]
+   }
+  }
+ ]
+}

@@ -201,6 +201,7 @@
     { id: 'setup', name: 'Setup and export', color: 'green' },
     { id: 'writing', name: 'Writing', color: 'yellow' },
     { id: 'figures', name: 'Figures', color: 'red' },
+    { id: 'imaging', name: 'Imaging', color: 'teal' },
   ];
   RT.tool = (def) => { def.params = def.params || []; def.inputs = def.inputs || []; def.pipe = def.pipe !== false && def.inputs.some((i) => i.key === 'main'); RT.tools.push(def); RT.byId[def.id] = def; return def; };
 

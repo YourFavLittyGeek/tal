@@ -1,0 +1,211 @@
+// ALA page test (Phases 1 to 3) in a simulated browser (jsdom), on the built page. Made-up data only.
+// Run from the folder that holds the built index.html: node ala/t_ala_ui.js   (needs the jsdom package)
+const { JSDOM } = require('jsdom');
+const fs = require('fs');
+const html = fs.readFileSync('index.html', 'utf8');
+const errs = [];
+let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else fail++; console.log(`${c ? 'OK  ' : 'FAIL'} ${m}`); };
+const dom = new JSDOM(html, { runScripts: 'dangerously', pretendToBeVisual: true, url: 'https://example.org/',
+  beforeParse(w) { w.matchMedia = () => ({ matches: true, addEventListener() {} }); w.scrollTo = () => {}; w.ResizeObserver = class { observe() {} disconnect() {} }; w.TextEncoder = TextEncoder; w.TextDecoder = TextDecoder; /* every current browser has both; jsdom needs them added */ w.HTMLElement.prototype.scrollIntoView = () => {}; w.onerror = (m) => errs.push(String(m)); } });
+const w = dom.window, d = w.document;
+dom.virtualConsole.on('jsdomError', (e) => errs.push(e.message));
+const $ = (s) => d.querySelector(s), $$ = (s) => [...d.querySelectorAll(s)];
+const click = (el) => el.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+const change = (el, v) => { if (v !== undefined) el.value = v; el.dispatchEvent(new w.Event('change', { bubbles: true })); };
+setTimeout(async () => {
+  const storeBefore = Object.keys(w.localStorage);
+  ok(!!w.ALA && !!w.ALA.ui, 'ALA modules load in the built page');
+  const grp = $$('#rt-nav h4').map((h) => h.textContent.trim());
+  ok(grp.includes('Imaging'), 'sidebar has the Imaging group');
+  const item = $('#rt-nav [data-go="view:ala"]'); ok(!!item && /Aneurysm Longitudinal Analysis/.test(item.textContent), 'Imaging group lists Aneurysm Longitudinal Analysis');
+  w.RTApp.go('home'); ok(/Aneurysm Longitudinal Analysis/.test($('#rt-main').textContent), 'home page lists the tool');
+  click($('#rt-nav [data-go="view:ala"]'));
+  ok(w.RTApp.S.view === 'view' && w.RTApp.S.viewId === 'ala' && !/Phase \d/.test($('#rt-main').textContent) && /Import radiology reports/.test($('#rt-main').textContent) && /treatment type and date/.test($('#rt-main').textContent) && /residual filling, recurrence and retreatment/.test($('#rt-main').textContent), 'clicking opens the ALA page, which names treatment type and the analysis after treatment (changed in Phase 7 C6: the page no longer names a build phase; the Phase 4 wording is kept)');
+  ok($$('.ala-steps button').map((b) => b.disabled).join() === 'false,true,true,true,true,true,true,true,true,true,true,true', 'only step 1 of 12 is open before files are loaded (Phase 4 added step 7; Phase 5 steps 8 to 10; Phase 6 adds steps 11 and 12: Export, Validation)');
+  click($('[data-ala=sample]'));
+  ok($$('.ala-src').length === 2 && $$('.ala-src input[type=checkbox]').every((c) => c.checked), 'example: two sheets shown and ticked');
+  const sel = (k) => $$(`select[data-key=${k}]`).map((s) => s.value);
+  ok(sel('mrn').join() === 'MRN,Patient ID' && sel('report').join() === 'Report,Narrative' && sel('modality').join() === 'Modality,', 'columns guessed for both sheets');
+  ok($$('.ala-src .rt-tw tr').length === 2 + 5 + 4, 'preview shows the first rows of each sheet');
+  // an invalid mapping is refused
+  const dsel = $$('select[data-key=date]')[0]; change(dsel, '');
+  ok(/Choose the Exam date column/.test($('.ala-src').textContent), 'a missing column is named under its sheet');
+  click($('[data-ala=build]')); ok(w.ALA._state.built === null && /Choose the Exam date column/.test($('.rt-warnbox').textContent), 'build refused while a mapping is incomplete');
+  change($$('select[data-key=date]')[0], 'Exam Date');
+  click($('[data-ala=build]'));
+  ok($$('.ala-ask [data-ala-date]').length === 2 && /05\/02\/2023/.test($('.ala-ask').textContent), 'ambiguous date column: asks day first or month first, with an example');
+  click($('.ala-ask [data-v=dmy]'));
+  ok(w.ALA._state.step === 'quality' && !!w.ALA._state.built, 'answer given: timelines built, data quality shown');
+  const tiles = $$('.rt-tile b').map((b) => b.textContent);
+  ok(tiles[0] === '16' && tiles[1] === '8', 'tiles: 16 reports, 8 patients');
+  ok(/day first/.test($('#rt-main').textContent) && /your answer for this column/.test($('#rt-main').textContent), 'date order and how it was decided are shown');
+  ok(/Exact duplicate: kept in the timeline but not counted/.test($('#rt-main').textContent) && /MRN missing: not given to any patient/.test($('#rt-main').textContent), 'reasons for not counting are listed');
+  let saved = null; w.RT.save = async (name, bytes) => { saved = { name, n: bytes && bytes.length }; return { ok: true, msg: 'saved' }; };
+  click($('[data-ala=save-quality]')); await new Promise((r) => setTimeout(r, 300));
+  ok(saved && /^ala-data-quality-\d{4}-\d\d-\d\d\.xlsx$/.test(saved.name) && saved.n > 1000, 'data-quality report saved as .xlsx');
+  click($('[data-ala-step=patients]'));
+  ok($$('.ala-plist tr[data-ala-pat]').length === 8, 'patient list has 8 patients');
+  click($('tr[data-ala-pat="SYN0001"]'));
+  const tl = $$('.ala-tl tr').slice(1);
+  ok(tl.length === 4 && tl.map((r) => r.children[0].textContent).join() === '1,2,3,4', 'SYN0001 timeline: 4 exams numbered in order');
+  ok(tl.map((r) => r.children[1].textContent.slice(0, 10)).join() === '2019-03-02,2020-04-12,2021-09-20,2023-02-05', 'dates in order across both files');
+  const pre = $('.ala-tl pre.ala-text'); const rep = w.ALA._state.built.reports.find((r) => r.mrn === 'SYN0001' && r.date === '2019-03-02');
+  ok(pre.textContent === rep.text, 'original report shown exactly');
+  ok(/inferred from the words/.test($$('.ala-tl tr')[3].textContent) && $$('.ala-tl tr')[3].querySelector('mark'), 'inferred modality shows and highlights its words');
+  click($('tr[data-ala-pat="SYN0002"]'));
+  ok($$('.ala-tl tr.nc').length === 1 && $$('.ala-tl .rt-badge').length === 2, 'SYN0002: exact duplicate greyed and not counted, same-day pair marked');
+  const typeQ = (v) => { const q = $('#ala-q'); q.focus(); q.value = v; q.dispatchEvent(new w.Event('input', { bubbles: true })); };
+  typeQ('0004');
+  ok($$('.ala-plist tr[data-ala-pat]').map((r) => r.dataset.alaPat).join() === '00042,SYN0004' && d.activeElement && d.activeElement.id === 'ala-q', 'MRN search filters the list and keeps the cursor in the box');
+  typeQ(''); ok($$('.ala-plist tr[data-ala-pat]').length === 8, 'clearing the search shows all 8 again');
+  const multi = w.ALA._state.built.cohort.patients.filter((p) => p.nExams >= 2).length;
+  change($('#ala-filter'), 'multi'); ok(multi >= 2 && $$('.ala-plist tr[data-ala-pat]').length === multi, `filter: ${multi} patients with 2 or more exams`);
+  change($('#ala-filter'), 'all');
+  // a hostile-looking report is shown as text
+  w.ALA.ui.addBook({ order: ['S'], sheets: { S: { rows: [['MRN', 'Exam Date', 'Report'], ['SYNX', '2020-01-01', '<img src=x onerror="window.__p=1">SYNTHETIC']], offset: 0 } } }, { name: 'SYN-x.xlsx', size: 1, sha256: 'a'.repeat(64) });
+  click($('[data-ala-step=columns]')); click($('[data-ala=build]'));
+  click($('[data-ala-step=patients]')); click($('tr[data-ala-pat="SYNX"]'));
+  ok(!w.__p && !$('.ala-tl img') && /<img src=x/.test($('.ala-tl pre').textContent), 'report text with HTML is shown as text, never run');
+  ok(JSON.stringify(Object.keys(w.localStorage)) === JSON.stringify(storeBefore) && !Object.keys(w.localStorage).some((k) => /ala/i.test(k)), 'nothing written to browser storage');
+  w.RTApp.go('home'); w.RTApp.go('view:ala'); ok(w.ALA._state.step === 'patients' && !!w.ALA._state.built, 'leaving and coming back keeps the work for this page visit');
+  // Audit fixes (Dec 17 2026), through the page's own file box
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const pick = async (files, until) => { const inp = $('#ala-file'); Object.defineProperty(inp, 'files', { value: files, configurable: true }); inp.dispatchEvent(new w.Event('change', { bubbles: true })); for (let i = 0; i < 80 && !until(); i++) await wait(50); };
+  const bytesFile = (name, u8) => ({ name, size: u8.length, arrayBuffer: async () => u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength) });
+  const xlsxFile = (name, aoa) => { const X = w.XLSX; const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet(aoa), 'S'); return bytesFile(name, new Uint8Array(X.write(wb, { type: 'array', bookType: 'xlsx' }))); };
+  click($('[data-ala-step=files]')); click($('[data-ala=clear]'));
+  // ALA-05: same name and size, different content, no file fingerprint
+  const fa = xlsxFile('SYN-same-name.xlsx', [['MRN', 'Exam Date', 'Report'], ['SYNAA1', '2024-01-01', 'SYNTHETIC first file text, padded to the same size AAAA.']]);
+  const fb = xlsxFile('SYN-same-name.xlsx', [['MRN', 'Exam Date', 'Report'], ['SYNBB2', '2024-01-01', 'SYNTHETIC first file text, padded to the same size BBBB.']]);
+  await pick([fa, fb], () => w.ALA._state.files.length >= 2);
+  ok(fa.size === fb.size && w.ALA._state.sources.length === 2 && !w.ALA._state.files.some((f) => f.sha256), 'two different files with the same name and size, with no file fingerprint: both sheets load');
+  click($('[data-ala-step=files]')); click($('[data-ala=clear]'));
+  const fc = xlsxFile('SYN-same-name.xlsx', [['MRN', 'Exam Date', 'Report'], ['SYNAA1', '2024-01-01', 'SYNTHETIC first file text, padded to the same size AAAA.']]);
+  await pick([fa, fc], () => !!w.ALA._state.msg);
+  ok(w.ALA._state.sources.length === 1 && /not added again/.test(w.ALA._state.msg) && /not added again/.test($('#rt-main').textContent), 'the same file chosen twice: loaded once, and a message says the repeat was not added');
+  // ALA-01 and ALA-04: a UTF-8 CSV with no header row
+  click($('[data-ala-step=files]')); click($('[data-ala=clear]'));
+  const csv = new w.TextEncoder().encode('SYNCSV1,2024-01-01,SYNTHETIC Café “aneurysm” 3 mm\nSYNCSV1,2024-02-01,SYNTHETIC follow-up\nSYNCSV1,2024-02-01,SYNTHETIC second exam that day\n');
+  await pick([bytesFile('SYN-noheader.csv', csv)], () => w.ALA._state.sources.length >= 1);
+  const s0 = w.ALA._state.sources[0];
+  ok(s0 && s0.headerless && s0.rows.length === 3 && /No header row/.test($('#rt-main').textContent) && /first filled row holds data/.test($('#rt-main').textContent), 'a CSV with no header row keeps its first row as a report and says so on the page');
+  for (const [k, v] of [['mrn', 'Column 1'], ['date', 'Column 2'], ['report', 'Column 3']]) change($(`select[data-key=${k}]`), v);
+  ok(s0.encoding === 'utf-8' && s0.rows[0].cells[2] === 'SYNTHETIC Café “aneurysm” 3 mm' && /Café “aneurysm”/.test($('.ala-src .rt-tw').textContent), 'UTF-8 CSV text is read and shown correctly once its columns are chosen');
+  click($('[data-ala=build]'));
+  click($('[data-ala-step=patients]')); click($('tr[data-ala-pat="SYNCSV1"]'));
+  const tl2 = $$('.ala-tl tr').slice(1);
+  ok(tl2.map((r) => r.children[0].textContent).join() === '1,2a,2b' && /order not known/.test($('.ala-tl').textContent), 'two same-day exams with no times show as 2a and 2b, order not known');
+  // a Windows-1252 CSV is named on the page
+  click($('[data-ala-step=files]')); click($('[data-ala=clear]'));
+  await pick([bytesFile('SYN-1252.csv', new Uint8Array([...new w.TextEncoder().encode('MRN,Exam Date,Report\nSYNW1,2024-01-01,SYNTHETIC '), 0x93, 0x43, 0x61, 0x66, 0xE9, 0x94, 0x0A]))], () => w.ALA._state.sources.length >= 1);
+  ok(w.ALA._state.sources[0].encoding === 'windows-1252' && /read as Windows-1252/.test($('#rt-main').textContent) && /“Café”/.test(w.ALA._state.sources[0].rows[0].cells[2]) && /“Café”/.test($('.ala-src .rt-tw').textContent), 'a Windows-1252 CSV is read right and the page says how it was read');
+  // Phase 2: Findings page, on the made-up findings example
+  click($('[data-ala-step=files]')); click($('[data-ala=clear]'));
+  click($('[data-ala=sample-findings]'));
+  ok(w.ALA._state.step === 'columns' && w.ALA._state.sources.length === 1 && /made-up findings example/.test($('#rt-main').textContent), 'findings example loads one sheet and opens Columns');
+  click($('[data-ala=build]'));
+  const B2 = w.ALA._state.built;
+  ok(!!B2 && !!B2.extraction && !B2.extractionError && $$('.ala-steps button').every((b) => !b.disabled), 'build reads the findings and opens all the steps');
+  click($('[data-ala-step=findings]'));
+  const SUM2 = B2.extraction.summary;
+  const ftiles = $$('.rt-tile b').map((b) => b.textContent);
+  ok(ftiles[0] === '12' && SUM2.reportsWithText === 12 && ftiles[1] === String(SUM2.byState.described) && ftiles[2] === String(SUM2.lesions.counted) && ftiles[5] === String(SUM2.measurements.kept) && ftiles[8] === String(SUM2.statements.total), `findings tiles match the reader's own counts (12 reports, ${SUM2.lesions.counted} present aneurysms, ${SUM2.measurements.kept} sizes kept)`);
+  ok(/never as "no aneurysm"/.test($('#rt-main').textContent) && /comparing exams, size change and treatment are in the steps after it/.test($('#rt-main').textContent), 'page says no wording never means no aneurysm, and that exams are compared in later steps, not here (changed in Phase 7 C6: the phase wording was replaced)');
+  const frows = () => $$('.ala-plist tr[data-ala-rep]');
+  ok(frows().length === 12, 'report list shows all 12 reports');
+  const r1 = B2.reports.find((r) => r.mrn === 'SYN1001' && r.date === '2018-02-10');
+  click($(`tr[data-ala-rep="${r1.reportId}"]`));
+  const detail = $$('.rt-card').pop();
+  ok(/Aneurysms in this report/.test(detail.textContent) && /right MCA bifurcation/.test(detail.textContent), 'report detail lists the right MCA bifurcation aneurysm');
+  ok($('pre.ala-text').textContent === r1.text, 'marked report text still equals the original text exactly');
+  ok($$('pre.ala-text mark.m-sz').some((m) => m.textContent === '4 x 3 mm') && $$('pre.ala-text mark.m-off').some((m) => m.textContent === '3 mm'), 'the 4 x 3 mm aneurysm size is marked as kept and the 3 mm basilar artery as read but not used');
+  ok(/vessel/i.test(detail.textContent) && /MS-EX-/.test(detail.textContent), 'the left-out number shows why, with its rule ID');
+  ok($$('.ala-sen').length > 0 && $$('.ala-sen mark').length > 0, 'each finding shows its source sentence with the words marked');
+  // flag filter
+  const fbtn = $('[data-ala-flag]:not([data-ala-flag=""])');
+  if (fbtn) {
+    const fk = fbtn.dataset.alaFlag; const want = B2.reports.filter((r) => (B2.extraction.byId.get(r.reportId).flags || []).includes(fk)).length;
+    click(fbtn);
+    ok(frows().length === want && want > 0 && frows().every((tr) => (B2.extraction.byId.get(tr.dataset.alaRep).flags || []).includes(fk)), `flag filter shows only the ${want} report(s) with that flag`);
+    click($('[data-ala-flag=""]')); ok(frows().length === 12, 'Show all brings back all 12');
+  } else ok(false, 'findings example has at least one flag to check');
+  // MRN search keeps focus
+  const fq = $('#ala-fq'); fq.focus(); fq.value = '1003'; fq.dispatchEvent(new w.Event('input', { bubbles: true }));
+  ok(frows().length === 2 && frows().every((tr) => /SYN1003/.test(tr.textContent)) && d.activeElement && d.activeElement.id === 'ala-fq', 'findings MRN search filters to SYN1003 and keeps the cursor in the box');
+  const fq2 = $('#ala-fq'); fq2.value = ''; fq2.dispatchEvent(new w.Event('input', { bubbles: true }));
+  // reading filter
+  const stKey = Object.keys(SUM2.byState).find((k) => k !== 'described' && SUM2.byState[k] > 0);
+  change($('#ala-fstate'), stKey);
+  ok(frows().length === SUM2.byState[stKey], `reading filter "${stKey}" shows ${SUM2.byState[stKey]} report(s)`);
+  change($('#ala-fstate'), 'all');
+  // timeline Findings button opens the report on the Findings page
+  click($('[data-ala-step=patients]')); click($('tr[data-ala-pat="SYN1002"]'));
+  const ob = $('[data-ala-open]');
+  ok(!!ob && /Read: /.test($('.ala-tl').textContent), 'timeline shows what was read, with a Findings button');
+  const oid = ob.dataset.alaOpen; click(ob);
+  ok(w.ALA._state.step === 'findings' && w.ALA._state.fd.sel === oid && new RegExp('Report ' + oid).test($('#rt-main').textContent), 'Findings button opens that report on the Findings page');
+  // hostile text in the findings view
+  w.ALA.ui.addBook({ order: ['S'], sheets: { S: { rows: [['MRN', 'Exam Date', 'Report'], ['SYNXF', '2020-01-01', 'SYNTHETIC <img src=x onerror="window.__p2=1"> 4 mm right MCA aneurysm <b>bold</b>.']], offset: 0 } } }, { name: 'SYN-xf.xlsx', size: 1, sha256: 'b'.repeat(64) });
+  click($('[data-ala-step=columns]')); click($('[data-ala=build]'));
+  click($('[data-ala-step=findings]'));
+  ok($('#ala-fq').value === 'SYN1002', 'the Findings button had filled the MRN search with that patient');
+  const fq3 = $('#ala-fq'); fq3.value = ''; fq3.dispatchEvent(new w.Event('input', { bubbles: true }));
+  const hx = w.ALA._state.built.reports.find((r) => r.mrn === 'SYNXF'); click($(`tr[data-ala-rep="${hx.reportId}"]`));
+  ok(!w.__p2 && !$('#rt-main img') && !$('pre.ala-text b') && $('pre.ala-text').textContent === hx.text && /<img src=x/.test($('pre.ala-text').textContent), 'HTML in report text is shown as text on the Findings page, never run');
+  ok(JSON.stringify(Object.keys(w.localStorage)) === JSON.stringify(storeBefore), 'Findings page writes nothing to browser storage');
+  // Phase 3: aneurysms across exams
+  click($('[data-ala-step=longit]'));
+  const LG = w.ALA._state.built.longit; const SU = LG && LG.summary;
+  ok(!!LG && !w.ALA._state.built.longitError && /6\. Aneurysms across exams/.test($('#rt-main').textContent), 'step 6 opens, built without error');
+  const ltiles = $$('.rt-tile b').map((b) => b.textContent);
+  ok(ltiles[1] === String(SU.aneurysms) && ltiles[2] === String(SU.needsReview) && ltiles[3] === String(SU.matchUncertain), `tiles match the program's own counts (${SU.aneurysms} aneurysms, ${SU.needsReview} to review)`);
+  ok(/No growth threshold is used/.test($('#rt-main').textContent) && /not clinically confirmed growth/.test($('#rt-main').textContent) && /never used for growth/.test($('#rt-main').textContent), 'page says no threshold, not confirmed growth, and post-treatment sizes never used');
+  const catSum = Object.values(SU.byCategory).reduce((a, b) => a + b, 0) + SU.uncategorised;
+  ok(catSum === SU.aneurysms && $$('.rt-card table')[0].querySelectorAll('tr').length === 10, 'the category table lists all 8 categories plus "not categorised", and they add up to the aneurysm count');
+  const lrows = () => $$('.ala-plist tr[data-ala-an]');
+  ok(lrows().length === Math.min(SU.aneurysms, 50), 'the list shows every aneurysm');
+  change($('#ala-lcat'), 'review'); ok(lrows().length === SU.needsReview, `"Something to review" shows the ${SU.needsReview} aneurysm(s) with something to review`); change($('#ala-lcat'), 'all');
+  const lq = $('#ala-lq'); lq.focus(); lq.value = 'SYN1001'; lq.dispatchEvent(new w.Event('input', { bubbles: true }));
+  ok(lrows().length > 0 && lrows().every((tr) => /SYN1001/.test(tr.textContent)) && d.activeElement && d.activeElement.id === 'ala-lq', 'MRN search filters to SYN1001 and keeps the cursor in the box');
+  click(lrows()[0]);
+  const ad = $$('.rt-card').pop().textContent;
+  ok(/Size comparisons \(computed\)/.test(ad) && /Radiologist statements \(as written\)/.test(ad) && /Treatment evidence/.test(ad) && /Against treatment/.test(ad), 'the aneurysm detail shows exams, computed comparisons, statements as written and treatment evidence');
+  const ob3 = $$('.rt-card').pop().querySelector('[data-ala-open]'); const oid3 = ob3.dataset.alaOpen; click(ob3);
+  ok(w.ALA._state.step === 'findings' && w.ALA._state.fd.sel === oid3, 'Open report goes to that report on the Findings page');
+  ok(!w.__p2 && !$('#rt-main img'), 'no HTML from report text runs on the across-exams page');
+  ok(JSON.stringify(Object.keys(w.localStorage)) === JSON.stringify(storeBefore), 'the across-exams page writes nothing to browser storage');
+  // Phase 3 audit fixes: a reported pair shows its sentence (ALA3-09); a hedged statement is labelled (ALA3-02)
+  w.ALA.ui.addBook({ order: ['S'], sheets: { S: { rows: [['MRN', 'Exam Date', 'Modality', 'Report'], ['SYNPF', '2019-01-01', 'CTA', 'IMPRESSION: Right MCA bifurcation aneurysm, 4 mm in maximal diameter.'], ['SYNPF', '2020-01-01', 'CTA', 'IMPRESSION: Right MCA bifurcation aneurysm, previously 4 mm, now measures 5 mm. Slight enlargement cannot be excluded.']], offset: 0 } } }, { name: 'SYN-pf.xlsx', size: 1, sha256: 'c'.repeat(64) });
+  click($('[data-ala-step=columns]')); click($('[data-ala=build]')); click($('[data-ala-step=longit]'));
+  const lq2 = $('#ala-lq'); lq2.value = 'SYNPF'; lq2.dispatchEvent(new w.Event('input', { bubbles: true }));
+  click(lrows()[0]);
+  const pc = $$('.rt-card').pop();
+  ok(/Earlier and current size given in one report/.test(pc.textContent) && [...pc.querySelectorAll('.ala-sen')].some((p) => /previously 4 mm, now measures 5 mm/.test(p.textContent) && p.querySelector('mark') && p.querySelector('mark').textContent === '4 mm, now measures 5 mm'), 'the reported earlier and current size shows its source sentence with the words marked');
+  ok(/hedged \("cannot be excluded"\): not used as a direction/.test(pc.textContent) && /a statement about change is hedged/.test(pc.textContent), 'a hedged statement is labelled as hedged and listed for review');
+  // Phase 4: treatment and after treatment, on the made-up treatment example (invented SYN numbers, invented text)
+  click($('[data-ala-step=files]')); click($('[data-ala=sample-treatment]'));
+  const roles = w.ALA._state.sources.map((s) => w.ALA._state.role[s.sourceId] || 'reports');
+  ok(roles.filter((r) => r === 'procedures').length === 1 && roles.filter((r) => r === 'reports').length === 1, 'the made-up procedures sheet is picked up as a procedures table, the reports sheet as reports');
+  click($('[data-ala=build]')); click($('[data-ala-step=post]'));
+  const PB = w.ALA._state.built; const PS = PB.longit && PB.longit.summary.post;
+  ok(!!PS && !PB.longitError && /7\. After treatment/.test($('#rt-main').textContent), 'step 7 opens, built without error');
+  ok(PB.procedures.rows.length === 4 && PB.procedures.rows.filter((r) => r.used).length === 3 && /planned/i.test(PB.procedures.rows.find((r) => !r.used).why), 'procedures table: 3 completed rows used, the planned row not used, with the reason');
+  ok(PS.treated === 3, `3 treated aneurysms (SYN2001, SYN2002, SYN2003); the planned SYN2004 aneurysm is not treated (got ${PS.treated})`);
+  const ptiles = $$('.rt-tile b').map((b) => b.textContent);
+  ok(ptiles[0] === '3' && ptiles[4] === '1 of 3', 'tiles show the treated count and "x of n" counts; retreatment 1 of 3 (SYN2003, two dates) [' + ptiles.join('|') + ']');
+  const prow = () => $$('.ala-plist tr[data-ala-pt]');
+  ok(prow().length === 3, 'the list shows the 3 treated aneurysms');
+  const pq = $('#ala-pq'); pq.focus(); pq.value = 'SYN2003'; pq.dispatchEvent(new w.Event('input', { bubbles: true }));
+  ok(prow().length === 1 && d.activeElement && d.activeElement.id === 'ala-pq', 'MRN search filters to SYN2003 and keeps the cursor in the box');
+  click(prow()[0]);
+  const pd = $$('.rt-card').pop().textContent;
+  ok(/Coil embolization/.test(pd) && /2017-02-01/.test(pd) && /2018-08-01/.test(pd) && /Retreatment recommended/.test(pd) && /Complete occlusion reported/.test(pd), 'SYN2003 detail: coiling, both dates, retreatment recommended, latest complete occlusion');
+  const pq2 = $('#ala-pq'); pq2.value = ''; pq2.dispatchEvent(new w.Event('input', { bubbles: true }));
+  change($('#ala-pcat'), 'stable'); ok(prow().length === PS.stable, `the stable filter shows ${PS.stable} aneurysm(s)`); change($('#ala-pcat'), 'all');
+  ok(!w.__p2 && !$('#rt-main img'), 'no HTML from report text runs on the after-treatment page');
+  ok(JSON.stringify(Object.keys(w.localStorage)) === JSON.stringify(storeBefore), 'the after-treatment page writes nothing to browser storage');
+  ok(!/undefined|NaN/.test($('#rt-main').textContent), 'no "undefined" or "NaN" on the after-treatment page');
+  ok(!errs.length, 'no page errors' + (errs.length ? ': ' + errs.join(' | ') : ''));
+  console.log(`\n${pass} passed, ${fail} failed`);
+  process.exit(fail ? 1 : 0);
+}, 400);

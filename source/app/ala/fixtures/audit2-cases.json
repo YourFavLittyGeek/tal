@@ -1,0 +1,705 @@
+{
+ "note": "Synthetic report sentences written for the Phase 2 independent audit (docs/ala/PHASE2_INDEPENDENT_AUDIT.md). Made up; no patient data. Expected readings are hand-written in t_ala_audit2.js, not generated from the reader.",
+ "cases": [
+  {
+   "id": "L1",
+   "text": "There is a right MCA aneurysm and a left ICA aneurysm, measuring 4 mm and 2 mm respectively."
+  },
+  {
+   "id": "L2",
+   "text": "Aneurysms of the right MCA (4 mm) and left ICA (2 mm)."
+  },
+  {
+   "id": "L3",
+   "text": "A 5 mm basilar tip aneurysm. The right MCA aneurysm is unchanged. It measures 3 mm."
+  },
+  {
+   "id": "L4",
+   "text": "Left PCOM aneurysm. Right MCA aneurysm measures 6 mm."
+  },
+  {
+   "id": "L5",
+   "text": "Right MCA aneurysm, 4 mm, and left MCA aneurysm."
+  },
+  {
+   "id": "L6",
+   "text": "Anterior communicating artery aneurysm measuring 7 x 5 mm. Additional 2 mm right ophthalmic aneurysm."
+  },
+  {
+   "id": "L7",
+   "text": "Two aneurysms: right MCA 3 mm and left ICA terminus 5 mm."
+  },
+  {
+   "id": "L8",
+   "text": "The larger aneurysm at the AComm measures 6 mm; the smaller right MCA aneurysm measures 2 mm."
+  },
+  {
+   "id": "L9",
+   "text": "Multiple aneurysms, the largest at the basilar tip measuring 8 mm."
+  },
+  {
+   "id": "L10",
+   "text": "Right ICA aneurysm 4 mm. Left ICA aneurysm 4 mm."
+  },
+  {
+   "id": "N1",
+   "text": "Right PCOM aneurysm measuring 5 mm with a 3 mm neck."
+  },
+  {
+   "id": "N2",
+   "text": "AComm aneurysm, neck 2 mm, dome 4 mm."
+  },
+  {
+   "id": "N3",
+   "text": "Basilar tip aneurysm measures 6 x 4 x 5 mm (AP x TV x CC)."
+  },
+  {
+   "id": "N4",
+   "text": "Right MCA aneurysm, 4 mm in maximal dimension."
+  },
+  {
+   "id": "N5",
+   "text": "Left ICA aneurysm with a dome-to-neck ratio of 1.5, measuring 6 mm."
+  },
+  {
+   "id": "N6",
+   "text": "Right MCA aneurysm 3 mm wide neck."
+  },
+  {
+   "id": "N7",
+   "text": "Wide-necked 5 mm left ICA aneurysm."
+  },
+  {
+   "id": "N8",
+   "text": "Aneurysm height 4 mm, width 3 mm, neck 2 mm, right MCA."
+  },
+  {
+   "id": "N9",
+   "text": "Right MCA aneurysm measuring 3 mm (neck) by 5 mm (dome)."
+  },
+  {
+   "id": "U1",
+   "text": "Right MCA aneurysm. The M1 segment measures 2.5 mm in diameter."
+  },
+  {
+   "id": "U2",
+   "text": "Left ICA aneurysm 3 mm. 2 cm left frontal meningioma."
+  },
+  {
+   "id": "U3",
+   "text": "Right MCA aneurysm 4 mm. Ventricles measure 12 mm. 5 mm midline shift."
+  },
+  {
+   "id": "U4",
+   "text": "Right MCA aneurysm 4 mm. A 6 mm lacunar infarct in the left thalamus."
+  },
+  {
+   "id": "U5",
+   "text": "Right MCA aneurysm 4 mm. 8 mm arachnoid cyst."
+  },
+  {
+   "id": "U6",
+   "text": "Right MCA aneurysm 4 mm. 3 mm pituitary microadenoma."
+  },
+  {
+   "id": "U7",
+   "text": "Right MCA aneurysm 4 mm. 5 mm calcified granuloma."
+  },
+  {
+   "id": "U8",
+   "text": "Right MCA aneurysm 4 mm. 1.2 cm left vestibular schwannoma."
+  },
+  {
+   "id": "U9",
+   "text": "Right MCA aneurysm 4 mm. Stenosis of the left ICA to 1.5 mm."
+  },
+  {
+   "id": "U10",
+   "text": "Right MCA aneurysm 4 mm. Left vertebral artery is 2 mm, hypoplastic."
+  },
+  {
+   "id": "U11",
+   "text": "Right MCA aneurysm 4 mm. Flow diverter 4.5 x 20 mm deployed."
+  },
+  {
+   "id": "U12",
+   "text": "Right MCA aneurysm 4 mm. 3 mm AVM nidus."
+  },
+  {
+   "id": "U13",
+   "text": "Right MCA aneurysm 4 mm. A 7 mm white matter lesion."
+  },
+  {
+   "id": "U14",
+   "text": "Right MCA aneurysm 4 mm. 2 mm nodule in the right lung apex."
+  },
+  {
+   "id": "U15",
+   "text": "3 mm hyperdensity in the right frontal lobe. Right MCA aneurysm."
+  },
+  {
+   "id": "O1",
+   "text": "Right MCA aneurysm. The left vertebral artery measures 3 mm in diameter."
+  },
+  {
+   "id": "O2",
+   "text": "Right MCA aneurysm. The A1 segment is 1.5 mm in size."
+  },
+  {
+   "id": "O3",
+   "text": "Right MCA aneurysm. Basilar artery diameter 3 mm."
+  },
+  {
+   "id": "O4",
+   "text": "Right MCA aneurysm. Maximum diameter 4 mm."
+  },
+  {
+   "id": "O5",
+   "text": "Right MCA aneurysm is seen. Its height is 5 mm."
+  },
+  {
+   "id": "O6",
+   "text": "Right MCA aneurysm. The parent vessel measures 2.5 mm."
+  },
+  {
+   "id": "O7",
+   "text": "Right MCA aneurysm. Small hemorrhage measures 3 mm in diameter."
+  },
+  {
+   "id": "C1",
+   "text": "No evidence of aneurysm."
+  },
+  {
+   "id": "C2",
+   "text": "No aneurysm is identified; however, a 3 mm right MCA infundibulum is noted."
+  },
+  {
+   "id": "C3",
+   "text": "There is no aneurysm. Right MCA aneurysm 4 mm was previously reported and is not seen."
+  },
+  {
+   "id": "C4",
+   "text": "Negative for aneurysm or vascular malformation."
+  },
+  {
+   "id": "C5",
+   "text": "Aneurysm cannot be excluded at the right MCA bifurcation."
+  },
+  {
+   "id": "C6",
+   "text": "Possible 2 mm left PCOM aneurysm versus infundibulum."
+  },
+  {
+   "id": "C7",
+   "text": "Questionable tiny aneurysm of the right ophthalmic artery."
+  },
+  {
+   "id": "C8",
+   "text": "Mother had a ruptured aneurysm. No aneurysm in this patient."
+  },
+  {
+   "id": "C9",
+   "text": "Family history of intracranial aneurysms. Findings: Right MCA aneurysm 3 mm."
+  },
+  {
+   "id": "C10",
+   "text": "Follow-up MRA recommended to evaluate the right MCA aneurysm."
+  },
+  {
+   "id": "C11",
+   "text": "Recommend CTA to exclude aneurysm."
+  },
+  {
+   "id": "C12",
+   "text": "Clinical question: aneurysm? Findings: Normal intracranial vasculature."
+  },
+  {
+   "id": "C13",
+   "text": "Right MCA aneurysm, 4 mm, not significantly changed."
+  },
+  {
+   "id": "C14",
+   "text": "Without definite aneurysm."
+  },
+  {
+   "id": "C15",
+   "text": "No aneurysm larger than 2 mm is seen."
+  },
+  {
+   "id": "C16",
+   "text": "Status post clipping of a left MCA aneurysm. A new 3 mm right MCA aneurysm."
+  },
+  {
+   "id": "C17",
+   "text": "Previously coiled basilar tip aneurysm with 2 mm residual neck. Separate 4 mm right PCOM aneurysm."
+  },
+  {
+   "id": "C18",
+   "text": "Prior right MCA aneurysm clipping. No recurrent aneurysm."
+  },
+  {
+   "id": "C19",
+   "text": "The aneurysm was not seen. No aneurysm."
+  },
+  {
+   "id": "C20",
+   "text": "No change in the size of the right MCA aneurysm, which measures 4 mm."
+  },
+  {
+   "id": "C21",
+   "text": "Right MCA aneurysm unlikely."
+  },
+  {
+   "id": "C22",
+   "text": "Aneurysm is not excluded."
+  },
+  {
+   "id": "C23",
+   "text": "No residual or recurrent aneurysm. A tiny 1 mm neck remnant persists at the clip."
+  },
+  {
+   "id": "C24",
+   "text": "There is no definite aneurysm, although a 2 mm outpouching of the right PCOM could represent a tiny aneurysm."
+  },
+  {
+   "id": "C25",
+   "text": "Rule out aneurysm. 3 mm right MCA aneurysm."
+  },
+  {
+   "id": "P1",
+   "text": "Right MCA aneurysm measures 5 mm, previously 4 mm."
+  },
+  {
+   "id": "P2",
+   "text": "Right MCA aneurysm measures 5 mm (4 mm on the prior exam)."
+  },
+  {
+   "id": "P3",
+   "text": "Right MCA aneurysm has increased from 4 mm to 5 mm."
+  },
+  {
+   "id": "P4",
+   "text": "Right MCA aneurysm measured 4 mm on the 2019 study and now measures 5 mm."
+  },
+  {
+   "id": "P5",
+   "text": "Right MCA aneurysm, 5 mm, compared to 4 mm in 2020."
+  },
+  {
+   "id": "P6",
+   "text": "Right MCA aneurysm now 5 mm, was 4 mm."
+  },
+  {
+   "id": "P7",
+   "text": "On the prior CTA the right MCA aneurysm was 4 mm. Today it is 5 mm."
+  },
+  {
+   "id": "P8",
+   "text": "Right MCA aneurysm is 5 mm, unchanged from 5 mm."
+  },
+  {
+   "id": "P9",
+   "text": "Right MCA aneurysm measuring 4 mm on prior imaging is not well seen today."
+  },
+  {
+   "id": "P10",
+   "text": "Right MCA aneurysm 3 to 4 mm."
+  },
+  {
+   "id": "P11",
+   "text": "Right MCA aneurysm approximately 4-5 mm."
+  },
+  {
+   "id": "P12",
+   "text": "Right MCA aneurysm measures 0.4 cm."
+  },
+  {
+   "id": "P13",
+   "text": "Right MCA aneurysm measures 4."
+  },
+  {
+   "id": "P14",
+   "text": "Right MCA aneurysm measures 4 millimeters."
+  },
+  {
+   "id": "P15",
+   "text": "Right MCA aneurysm measures 4mm."
+  },
+  {
+   "id": "P16",
+   "text": "Right MCA aneurysm measures 4 cm."
+  },
+  {
+   "id": "P17",
+   "text": "Right MCA aneurysm measures 40 mm."
+  },
+  {
+   "id": "P18",
+   "text": "Right MCA aneurysm 4.0 x 3.5 mm."
+  },
+  {
+   "id": "P19",
+   "text": "Right MCA aneurysm 4x3mm."
+  },
+  {
+   "id": "P20",
+   "text": "Right MCA aneurysm, 4 by 3 mm."
+  },
+  {
+   "id": "P21",
+   "text": "Right MCA aneurysm, < 3 mm."
+  },
+  {
+   "id": "P22",
+   "text": "Right MCA aneurysm, sub-3 mm."
+  },
+  {
+   "id": "P23",
+   "text": "Right MCA aneurysm 2-3mm."
+  },
+  {
+   "id": "P24",
+   "text": "Right MCA aneurysm measuring up to 5 mm."
+  },
+  {
+   "id": "B1",
+   "text": "Bilateral MCA bifurcation aneurysms, right 4 mm and left 3 mm."
+  },
+  {
+   "id": "B2",
+   "text": "Bilateral PCOM aneurysms measuring 3 mm each."
+  },
+  {
+   "id": "B3",
+   "text": "Bilateral ICA aneurysms. The right measures 5 mm. The left measures 2 mm."
+  },
+  {
+   "id": "B4",
+   "text": "Bilateral cavernous ICA aneurysms, larger on the right at 8 mm."
+  },
+  {
+   "id": "B5",
+   "text": "Mirror aneurysms of the MCA bifurcations."
+  },
+  {
+   "id": "B6",
+   "text": "Right and left MCA aneurysms, 4 mm and 3 mm."
+  },
+  {
+   "id": "B7",
+   "text": "Bilateral MCA aneurysm."
+  },
+  {
+   "id": "S1",
+   "text": "Interval increase in size of the right MCA aneurysm."
+  },
+  {
+   "id": "S2",
+   "text": "The right MCA aneurysm has slightly grown."
+  },
+  {
+   "id": "S3",
+   "text": "Right MCA aneurysm, increased."
+  },
+  {
+   "id": "S4",
+   "text": "Right MCA aneurysm is smaller."
+  },
+  {
+   "id": "S5",
+   "text": "Right MCA aneurysm, not significantly changed. Left ICA aneurysm has enlarged."
+  },
+  {
+   "id": "S6",
+   "text": "No interval change."
+  },
+  {
+   "id": "S7",
+   "text": "Stable appearance of the intracranial vasculature. Right MCA aneurysm 4 mm."
+  },
+  {
+   "id": "S8",
+   "text": "Difficult to compare given differing technique. Right MCA aneurysm 4 mm."
+  },
+  {
+   "id": "S9",
+   "text": "Right MCA aneurysm is not appreciably changed but the left ICA aneurysm is new."
+  },
+  {
+   "id": "S10",
+   "text": "No significant interval growth of the right MCA aneurysm."
+  },
+  {
+   "id": "S11",
+   "text": "Left ICA aneurysm, unchanged. Right MCA aneurysm 5 mm, previously 4 mm."
+  },
+  {
+   "id": "S12",
+   "text": "Increased flow-related signal. Right MCA aneurysm 4 mm."
+  },
+  {
+   "id": "S13",
+   "text": "Right MCA aneurysm, unchanged in morphology, slightly enlarged in size."
+  },
+  {
+   "id": "W1",
+   "text": "Abdominal aortic aneurysm measuring 4.5 cm. No intracranial aneurysm."
+  },
+  {
+   "id": "W2",
+   "text": "Aneurysmal bone cyst of the skull measures 2 cm."
+  },
+  {
+   "id": "W3",
+   "text": "Left ventricular aneurysm noted on prior echo. Brain MRA normal."
+  },
+  {
+   "id": "W4",
+   "text": "Pseudoaneurysm of the right cervical ICA measuring 6 mm."
+  },
+  {
+   "id": "W5",
+   "text": "Ascending thoracic aorta is aneurysmal at 4.6 cm."
+  },
+  {
+   "id": "W6",
+   "text": "AAA repair in 2015. Head CTA: 3 mm right MCA aneurysm."
+  },
+  {
+   "id": "W7",
+   "text": "Clip artifact from prior aneurysm clipping limits evaluation."
+  },
+  {
+   "id": "W8",
+   "text": "Vein of Galen aneurysmal malformation."
+  },
+  {
+   "id": "W9",
+   "text": "Fusiform dilatation of the basilar artery measuring 7 mm."
+  },
+  {
+   "id": "W10",
+   "text": "Aneurysmal dilatation of the left vertebral artery, 5 mm."
+  },
+  {
+   "id": "W11",
+   "text": "Dissecting aneurysm of the right vertebral artery, 6 mm."
+  },
+  {
+   "id": "W12",
+   "text": "Blister aneurysm of the supraclinoid ICA."
+  },
+  {
+   "id": "W13",
+   "text": "Mycotic aneurysm of a distal left MCA branch, 2 mm."
+  },
+  {
+   "id": "A1",
+   "text": "Aneurysm at the junction of the right ICA and PCOM, 4 mm."
+  },
+  {
+   "id": "A2",
+   "text": "Left A1-A2 junction aneurysm measuring 3 mm."
+  },
+  {
+   "id": "A3",
+   "text": "Pericallosal aneurysm, 3 mm."
+  },
+  {
+   "id": "A4",
+   "text": "Right SCA origin aneurysm 2 mm."
+  },
+  {
+   "id": "A5",
+   "text": "Left PICA aneurysm 3 mm."
+  },
+  {
+   "id": "A6",
+   "text": "Paraclinoid aneurysm on the left, 4 mm."
+  },
+  {
+   "id": "A7",
+   "text": "Right M2 branch aneurysm 2 mm."
+  },
+  {
+   "id": "A8",
+   "text": "Basilar apex aneurysm 6 mm."
+  },
+  {
+   "id": "A9",
+   "text": "Superior hypophyseal aneurysm, right, 3 mm."
+  },
+  {
+   "id": "A10",
+   "text": "Anterior choroidal aneurysm 2 mm on the left."
+  },
+  {
+   "id": "A11",
+   "text": "Left sided MCA aneurysm 4 mm."
+  },
+  {
+   "id": "A12",
+   "text": "R MCA aneurysm 4 mm."
+  },
+  {
+   "id": "A13",
+   "text": "Lt ICA terminus aneurysm 3 mm."
+  },
+  {
+   "id": "A14",
+   "text": "Aneurysm of the right posterior communicating artery is again seen measuring 4 mm."
+  },
+  {
+   "id": "A15",
+   "text": "The right MCA is normal. Left MCA aneurysm 3 mm."
+  },
+  {
+   "id": "A16",
+   "text": "Right frontal lobe is normal. MCA aneurysm 3 mm."
+  },
+  {
+   "id": "A17",
+   "text": "Right vertebral artery dominant. Left PCOM aneurysm 3 mm."
+  },
+  {
+   "id": "G1",
+   "text": "IMPRESSION: No aneurysm. FINDINGS: 3 mm right MCA aneurysm."
+  },
+  {
+   "id": "G2",
+   "text": "No stenosis, occlusion, or aneurysm. 4 mm right MCA aneurysm."
+  },
+  {
+   "id": "G3",
+   "text": "No large vessel occlusion. Right MCA aneurysm 4 mm."
+  },
+  {
+   "id": "G4",
+   "text": "No hemorrhage. There is a 4 mm right MCA aneurysm."
+  },
+  {
+   "id": "G5",
+   "text": "No significant stenosis; however, there is a 4 mm aneurysm of the right MCA."
+  },
+  {
+   "id": "G6",
+   "text": "There is no evidence of hemorrhage, and a 4 mm right MCA aneurysm is present."
+  },
+  {
+   "id": "G7",
+   "text": "Neither stenosis nor aneurysm."
+  },
+  {
+   "id": "G8",
+   "text": "No new aneurysm. The known 4 mm right MCA aneurysm is stable."
+  },
+  {
+   "id": "G9",
+   "text": "No aneurysm, except for a 2 mm right PCOM aneurysm."
+  },
+  {
+   "id": "G10",
+   "text": "Free of aneurysm."
+  },
+  {
+   "id": "G11",
+   "text": "Patent vessels without aneurysm or stenosis."
+  },
+  {
+   "id": "G12",
+   "text": "Aneurysm: none."
+  },
+  {
+   "id": "G13",
+   "text": "Aneurysm: 4 mm right MCA."
+  },
+  {
+   "id": "G14",
+   "text": "Aneurysm - absent."
+  },
+  {
+   "id": "G15",
+   "text": "Evaluate for aneurysm. Findings: There is a 3 mm left PCOM aneurysm."
+  },
+  {
+   "id": "G16",
+   "text": "HISTORY: right MCA aneurysm. FINDINGS: Normal intracranial vasculature."
+  },
+  {
+   "id": "G17",
+   "text": "TECHNIQUE: 3D TOF MRA for aneurysm surveillance. FINDINGS: Right MCA aneurysm 4 mm."
+  },
+  {
+   "id": "G18",
+   "text": "Recommend follow-up in 6 months. Right MCA aneurysm 4 mm."
+  },
+  {
+   "id": "G19",
+   "text": "Probably no aneurysm."
+  },
+  {
+   "id": "G20",
+   "text": "The previously described right MCA aneurysm is no longer seen."
+  },
+  {
+   "id": "G21",
+   "text": "Previously described right MCA aneurysm remains."
+  },
+  {
+   "id": "G22",
+   "text": "No aneurysm was seen on the prior study. Now there is a new 3 mm right MCA aneurysm."
+  },
+  {
+   "id": "Q1",
+   "text": "Right MCA aneurysm 4,5 mm."
+  },
+  {
+   "id": "Q2",
+   "text": "Right MCA aneurysm with area 12 mm2."
+  },
+  {
+   "id": "Q3",
+   "text": "Right MCA aneurysm, volume 0.4 cm3."
+  },
+  {
+   "id": "Q4",
+   "text": "Right MCA aneurysm 4 mm. Velocity 40 cm/s in the left MCA."
+  },
+  {
+   "id": "Q5",
+   "text": "Right MCA aneurysm 4 mm. ICP 20 mmHg."
+  },
+  {
+   "id": "Q6",
+   "text": "Right MCA aneurysm measures 4 mm x 3 mm."
+  },
+  {
+   "id": "Q7",
+   "text": "Right MCA aneurysm measures 4 mm x 3 mm x 2 mm."
+  },
+  {
+   "id": "Q8",
+   "text": "Right MCA aneurysm, 3.5mm x 2.1mm (previously 3.0mm x 2.0mm)."
+  },
+  {
+   "id": "Q9",
+   "text": "Right MCA aneurysm measures .4 cm."
+  },
+  {
+   "id": "Q10",
+   "text": "Right MCA aneurysm measures 4 mm (series 5, image 30, 1.5 mm slice)."
+  },
+  {
+   "id": "Q11",
+   "text": "Right MCA aneurysm (4 mm on image 30)."
+  },
+  {
+   "id": "Q12",
+   "text": "Right MCA aneurysm 4 x 3 mm (height x width) with a 2 mm neck; aspect ratio 2."
+  },
+  {
+   "id": "Q13",
+   "text": "Right MCA aneurysm 4 x 3 mm (width x height)."
+  }
+ ]
+}

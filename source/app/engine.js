@@ -84,14 +84,20 @@
     ['/µL', ['/ul', 'cells/ul', '/mm3', 'cells/mm3', 'cell/ul', 'cell/mm3', '/mm^3']],
     ['10^6/µL', ['10^6/ul', 'x10^6/ul', '10*6/ul', 'x10*6/ul', '10e6/ul', 'x10e6/ul', 'e6/ul', 'm/ul', 'mil/ul', 'mill/ul', 'million/ul', '10(6)/ul', 'x10(6)/ul', 'mil/mm3', 'mill/mm3', 'million/mm3', '10^6/mm3']],
     ['10^12/L', ['10^12/l', 'x10^12/l', '10*12/l', 'x10*12/l', '10e12/l', 'x10e12/l', '10(12)/l', 'x10(12)/l', 't/l']],
-    ['mg/dL', ['mg/dl', 'mg%', 'mg/100ml', 'mgpercent']], ['g/dL', ['g/dl', 'g%', 'g/100ml']], ['g/L', ['g/l']], ['mg/L', ['mg/l']],
+    ['mg/dL', ['mg/dl', 'mg%', 'mg/100ml', 'mgpercent']], ['g/dL', ['g/dl', 'g%', 'gm%', 'gms%', 'g/100ml']], ['mg/mL', ['mg/ml']], ['g/L', ['g/l']], ['mg/L', ['mg/l']],
     ['µg/dL', ['ug/dl']], ['µg/L', ['ug/l']], ['ng/dL', ['ng/dl']], ['µg/mL', ['ug/ml']],
     ['µmol/L', ['umol/l']], ['mmol/L', ['mmol/l', 'mm/l']], ['nmol/L', ['nmol/l']], ['pmol/L', ['pmol/l']], ['mEq/L', ['meq/l']],
-    ['mmol/mol', ['mmol/mol']], ['%', ['%', 'percent', 'pct', '%hb', '%oftotalhb']], ['U/L', ['u/l', 'iu/l', 'unit/l', 'intlu/l', 'iu/litre']],
+    ['mmol/mol', ['mmol/mol']], ['%', ['%', 'percent', 'pct', '%hb', '%oftotalhb']], ['U/L', ['u/l', 'iu/l', 'unit/l', 'intlu/l', 'iu/litre', 'mu/ml', 'miu/ml']],
     ['µkat/L', ['ukat/l']], ['ng/mL', ['ng/ml']], ['ng/L', ['ng/l']], ['pg/mL', ['pg/ml']], ['s', ['s', 'sec', 'secs', 'second', 'seconds']],
     ['ratio', ['ratio', 'inr', 'index', 'l/l']], ['mm/h', ['mm/h', 'mm/hr', 'mm/hour', 'mm/1h', 'mm/1hr', 'mm/60min']], ['fL', ['fl', 'um3', 'um^3', 'cu/um', 'cumicrons']],
     ['mU/L', ['mu/l', 'miu/l', 'uiu/ml', 'uu/ml', 'uiu/ml', 'mlu/l']],
-    ['mL/min/1.73m²', ['ml/min/1.73m2', 'ml/min/1.73m^2', 'ml/min/{1.73_m2}', 'ml/min/1.73', 'ml/min/1.73sqm', 'ml/min/1.73m²', 'ml/min/bsa', 'ml/min/1.73msq', 'ml/min']],
+    ['mL/min/1.73m²', ['ml/min/1.73m2', 'ml/min/1.73m^2', 'ml/min/{1.73_m2}', 'ml/min/1.73', 'ml/min/1.73sqm', 'ml/min/1.73m²', 'ml/min/bsa', 'ml/min/1.73msq']],
+    // Dec 18 2026 (Selim's "Go ahead"): plain mL/min is its own unit (a creatinine clearance), never read as eGFR's mL/min/1.73m²
+    ['mL/min', ['ml/min', 'cc/min']],
+    ['kU/L', ['ku/l', 'kiu/l', 'u/ml', 'iu/ml']], ['mOsm/kg', ['mosm/kg', 'mosmol/kg', 'mosm/kgh2o', 'mosmol/kgh2o']], ['mmHg', ['mmhg', 'torr']], ['kPa', ['kpa']],
+    ['mg/24h', ['mg/24h', 'mg/24hr', 'mg/24hrs', 'mg/24hour', 'mg/24hours', 'mg/day', 'mg/d']], ['g/24h', ['g/24h', 'g/24hr', 'g/24hrs', 'g/24hour', 'g/24hours', 'g/day', 'g/d']],
+    ['mg/g', ['mg/g', 'mg/gcreat', 'mg/gcr', 'mg/gcreatinine', 'ug/mg']], ['mg/mmol', ['mg/mmol', 'mg/mmolcreat', 'mg/mmolcr', 'mg/mmolcreatinine']],
+    ['pg', ['pg', 'pg/cell', 'picogram']], ['/hpf', ['/hpf', 'hpf', '/hpf(400x)']], ['min', ['min', 'mins', 'minute', 'minutes']], ['fmol/L', ['fmol/l']],
   ];
   const UNIT_MAP = {};
   for (const [canon, keys] of UNIT_ALIASES) for (const k of keys) UNIT_MAP[k] = canon;
@@ -105,10 +111,11 @@
       .replace(/\b10\s*(?:\^|\*|e|exp)?\s*\(?\s*(3|6|9|12)\s*\)?\s*(?=\/|cells|$)/g, '10^$1');
     k = k.replace(/\s+/g, '').replace(/(?<!\d)\.|\.(?!\d)/g, '')
       .replace(/micro(?=[a-z])/g, 'u').replace(/milli(?=[a-z])/g, 'm').replace(/nano(?=[a-z])/g, 'n').replace(/pico(?=[a-z])/g, 'p').replace(/kilo(?=[a-z])/g, 'k')
-      .replace(/deci(?=l)/g, 'd').replace(/lit(?:er|re)s?|ltr/g, 'l').replace(/grams?|gms?(?=\/|$)|gr(?=\/)/g, 'g').replace(/moles?/g, 'mol').replace(/equivalents?|equiv/g, 'eq').replace(/units?/g, 'u').replace(/katal/g, 'kat')
+      .replace(/\bcc\b|(?<=\d)cc\b|^cc(?=\/)/g, 'ml').replace(/deci(?=l)/g, 'd').replace(/lit(?:er|re)s?|ltr/g, 'l').replace(/grams?|gms?(?=\/|$)|gr(?=\/)/g, 'g').replace(/moles?/g, 'mol').replace(/equivalents?|equiv/g, 'eq').replace(/units?/g, 'u').replace(/katal/g, 'kat')
       .replace(/mc(?=g|l\b|mol|iu|kat|u\/)/g, 'u').replace(/mcl$/, 'ul')
       .replace(/(mg|ug|ng|pg|g|mmol|umol|nmol|pmol|meq|iu|u)s(?=\/|$)/g, '$1')
-      .replace(/\/dl\w+$/, '/dl').replace(/\^/g, '^');
+      .replace(/\/dl\w+$/, '/dl').replace(/\^/g, '^')
+      .replace(/\((?:calc|calculated|est|estimated|meas|measured)\)$/, '').replace(/\*+$/, '');
     return k;
   }
   function normUnit(u) {
@@ -212,6 +219,90 @@
   ];
   for (const a of ANALYTES) if (a.src === 'Judgement') a.src = 'Clinical judgement: wide enough for real extremes, meant to catch typing and unit errors';
   const ANALYTE_BY_ID = Object.fromEntries(ANALYTES.map((a) => [a.id, a]));
+  // Unit review (Dec 2026): where each conversion factor comes from. A factor with no source here is never offered as
+  // "Convert" in the unit review, so a researcher only converts with a factor that can be checked.
+  const SRC_LC = 'LabCorp, SI unit conversion table';
+  const SRC_MK = 'Merck Manual, SI unit converter';
+  const SRC_DEF = 'exact, from the definition of the units';
+  const SRC_DK = 'sundhed.dk Lægehåndbogen, unit conversion table';
+  const SRC_NGSP = 'NGSP, IFCC to NGSP master equation (Hoelzel et al., Clin Chem 2004)';
+  const mm = (what, g) => `calculated from the molar mass of ${what} (${g} g/mol, IUPAC)`;
+  const eq = (what, z, g) => `exact from the definition of mEq (charge ${z})${g ? ' and the atomic mass of ' + what + ' (' + g + ' g/mol, IUPAC)' : ''}`;
+  const CONV_SRC = {
+    'nonhdl|mmol/L': SRC_LC + ' (cholesterol, 38.61; TAL uses 38.67 from the molar mass 386.65 g/mol, 0.2% apart)', 'nonhdl|mg/L': SRC_DEF,
+    'ica|mg/dL': SRC_MK + ' (ionized calcium mg/dL × 0.25 = mmol/L; TAL uses 1/4.008)', 'ica|mEq/L': eq('calcium', 2), 'ica|mg/L': mm('calcium', 40.078),
+    'urea|mg/dL': mm('urea', 60.06), 'urea|g/L': mm('urea', 60.06), 'urea|mg/L': mm('urea', 60.06),
+    'hba1c|mmol/mol': SRC_NGSP,
+    'anc|10^9/L': SRC_DEF, 'anc|/µL': SRC_DEF, 'alc|10^9/L': SRC_DEF, 'alc|/µL': SRC_DEF, 'platelets|10^9/L': SRC_DEF, 'platelets|/µL': SRC_DEF, 'wbc|10^9/L': SRC_DEF, 'wbc|/µL': SRC_DEF,
+    'rbc|10^12/L': SRC_DEF,
+    'hgb|g/L': SRC_DEF, 'hgb|mmol/L': SRC_DK + ' (mmol/L × 1.61 = g/dL; TAL uses 1.611)',
+    'hct|ratio': SRC_DEF,
+    'fibrinogen|g/L': SRC_DEF, 'fibrinogen|mg/L': SRC_DEF,
+    'creat|µmol/L': SRC_LC + ' (mg/dL × 88.4 = µmol/L)', 'creat|mmol/L': SRC_LC + ' (88.4) and the definition of the units', 'creat|mg/L': SRC_DEF,
+    'bun|mmol/L': SRC_LC + ' (mg/dL × 0.357 = mmol/L; TAL uses 2.801)', 'bun|mg/L': SRC_DEF,
+    'glucose|mmol/L': SRC_LC + ' (18.02; TAL uses 18.016)', 'glucose|mg/L': SRC_DEF,
+    'na|mEq/L': SRC_LC + ' (mEq/L = mmol/L)', 'k|mEq/L': SRC_LC + ' (mEq/L = mmol/L)', 'cl|mEq/L': SRC_LC + ' (mEq/L = mmol/L)', 'hco3|mEq/L': SRC_LC + ' (mEq/L = mmol/L)',
+    'ca|mmol/L': SRC_LC + ' (mg/dL × 0.25 = mmol/L; TAL uses 4.008)', 'ca|mEq/L': eq('calcium', 2, 40.078), 'ca|mg/L': SRC_DEF,
+    'mg|mmol/L': SRC_LC + ' (2.43; TAL uses 2.431)', 'mg|mEq/L': eq('magnesium', 2, 24.305), 'mg|mg/L': SRC_DEF,
+    'phos|mmol/L': SRC_LC + ' (3.10; TAL uses 3.097)', 'phos|mg/L': SRC_DEF,
+    'alb|g/L': SRC_LC + ' (g/dL × 10 = g/L)', 'tprot|g/L': SRC_LC + ' (g/dL × 10 = g/L)',
+    'bili|µmol/L': SRC_LC + ' (mg/dL × 17.1 = µmol/L)', 'bili|mg/L': SRC_DEF,
+    'alt|µkat/L': SRC_MK + ' (U/L × 0.01667 = µkat/L)', 'ast|µkat/L': SRC_MK + ' (U/L × 0.01667 = µkat/L)', 'alp|µkat/L': SRC_MK + ' (U/L × 0.01667 = µkat/L)', 'ggt|µkat/L': SRC_MK + ' (U/L × 0.01667 = µkat/L)', 'ldh|µkat/L': SRC_MK + ' (U/L × 0.01667 = µkat/L)', 'ck|µkat/L': SRC_MK + ' (U/L × 0.01667 = µkat/L)',
+    'lactate|mg/dL': SRC_LC + ' (lactic acid, 9.01; TAL uses 9.008)', 'lactate|mEq/L': eq('lactate', 1),
+    'ntbnp|ng/L': SRC_DEF, 'ntbnp|pmol/L': SRC_DK + ' (ng/L × 0.118 = pmol/L; TAL uses 8.457)', 'bnp|ng/L': SRC_DEF,
+    'ldl|mmol/L': SRC_LC + ' (38.61; TAL uses 38.67)', 'ldl|mg/L': SRC_DEF, 'hdl|mmol/L': SRC_LC + ' (38.61; TAL uses 38.67)', 'hdl|mg/L': SRC_DEF,
+    'chol|mmol/L': SRC_LC + ' (38.61; TAL uses 38.67)', 'chol|mg/L': SRC_DEF,
+    'tg|mmol/L': SRC_LC + ' (88.5; TAL uses 88.57)', 'tg|mg/L': SRC_DEF,
+    'crp|mg/dL': SRC_DEF,
+    'ferritin|µg/L': SRC_LC + ' (ng/mL = µg/L)', 'ferritin|pmol/L': SRC_MK + ' (ng/mL × 2.247 = pmol/L)',
+    'ft4|pmol/L': SRC_LC + ' (ng/dL × 12.9 = pmol/L; TAL uses 12.87)',
+  };
+  const factorText = (c, from, to) => (typeof c === 'function' ? `${from} → ${to} by formula` : `×${tidyN(c)} (${from} → ${to})`);
+  const tidyN = (x) => Number(Number(x).toPrecision(6));
+  // The conversion TAL can offer for one lab and one unit: the factor and its source, or null when there is none with a source.
+  function convInfo(a, unit, toUnit) {
+    if (!unit) return null;
+    const to = a ? a.unit : toUnit;
+    if (a && a.conv && a.conv[unit] != null && CONV_SRC[a.id + '|' + unit]) { const c = a.conv[unit]; return { unit, factor: c, text: factorText(c, unit, a.unit), src: CONV_SRC[a.id + '|' + unit] }; }
+    const pf = to ? prefixFactor(unit, to) : null;
+    if (pf == null) return null;
+    return { unit, factor: pf, text: factorText(pf, unit, to), src: DIM[unit][0] === 'pressure' ? SRC_MMHG : DIM[unit][0] === 'time' ? 'exact, from the definition of the minute (60 s)' : SRC_PREFIX, prefix: true };
+  }
+  const applyConv0 = (c, x) => (typeof c === 'function' ? c(x) : x * c);
+  // Selim, Dec 18 2026 round 2: "TAL didn't offer to convert them". Units of the same kind (mass per volume, amount per volume,
+  // cells per volume) convert exactly by the definition of the metric prefixes, for any lab. A mass unit is never converted to an
+  // amount unit (that needs a molar mass), so those still need a listed factor above.
+  const DIM = { 'g/L': ['mass', 1], 'g/dL': ['mass', 10], 'mg/mL': ['mass', 1], 'mg/dL': ['mass', 1e-2], 'mg/L': ['mass', 1e-3], 'µg/mL': ['mass', 1e-3], 'µg/dL': ['mass', 1e-5], 'µg/L': ['mass', 1e-6], 'ng/mL': ['mass', 1e-6], 'ng/dL': ['mass', 1e-8], 'ng/L': ['mass', 1e-9], 'pg/mL': ['mass', 1e-9],
+    'mmol/L': ['amount', 1e-3], 'µmol/L': ['amount', 1e-6], 'nmol/L': ['amount', 1e-9], 'pmol/L': ['amount', 1e-12],
+    '10^9/L': ['cells', 1e9], '10^3/µL': ['cells', 1e9], '/µL': ['cells', 1e6], '10^6/µL': ['cells', 1e12], '10^12/L': ['cells', 1e12],
+    'fmol/L': ['amount', 1e-15],
+    // units of activity (U, IU) per volume: mU/L (= µIU/mL), U/L (= mIU/mL), kU/L (= U/mL = IU/mL)
+    'mU/L': ['activity', 1e-3], 'U/L': ['activity', 1], 'kU/L': ['activity', 1e3],
+    'mg/24h': ['per day', 1e-3], 'g/24h': ['per day', 1], 's': ['time', 1], 'min': ['time', 60],
+    // pressure: 1 mmHg = 133.322387415 Pa by definition
+    'kPa': ['pressure', 1000], 'mmHg': ['pressure', 133.322387415] };
+  const SRC_MMHG = 'exact, from the definition of the millimetre of mercury (1 mmHg = 133.322387415 Pa)';
+  const SRC_PREFIX = 'exact, from the definition of the metric prefixes (same kind of unit)';
+  function prefixFactor(from, to) {
+    const f = DIM[from], t = DIM[to];
+    if (!f || !t || f[0] !== t[0] || from === to) return null;
+    return Number((f[1] / t[1]).toPrecision(12));
+  }
+  // The group a unit falls in for the unit review. Spellings that are the same unit ("g/dl", "gm/dL", "g%") share one group,
+  // keyed by the standard unit; a unit TAL does not know, or only a spelling guess, keeps its own group; a blank unit is ''.
+  function unitGroup(rawUnit, a, toUnit) {
+    const raw = rawUnit == null ? '' : String(rawUnit).trim();
+    const ru = resolveUnit(raw, a);
+    const to = a ? a.unit : toUnit ? normUnit(toUnit) : '';
+    const conv = (u) => { const ci = convInfo(a, u, to); return ci ? { ...ci, example: (x) => tidyN(applyConv0(ci.factor, x)) } : null; };
+    if (!raw) return { key: '', label: '(no unit)', unit: '', how: ru.how, convert: null, guess: '', isDefault: !!(a && a.unitless) };
+    const n = normUnit(raw);
+    const known = KNOWN_UNITS.has(n);
+    const how = ru.how;
+    // a known unit of the same kind as the standard unit converts by the metric prefixes, for a lab TAL knows or not
+    const convertU = how === 'convert' || how === 'spelling+convert' ? ru.unit : known && to && n !== to && prefixFactor(n, to) != null ? n : '';
+    return { key: known ? n : '~' + unitKey(raw), label: known ? n : raw, unit: known ? n : raw, how, convert: convertU ? conv(convertU) : null, guess: how.startsWith('spelling') ? ru.unit : '', isDefault: !!(a && known && n === a.unit) };
+  }
   // Results from a specimen other than blood (urine, CSF, other body fluids) have other units and limits, so they are never mapped to a blood test.
   const SPECIMEN = [['urine', /\burine\b|\burin\b|\bur\b|\bu-|\b24\s*h(?:ou)?r?\b|\bspot\b/i], ['CSF', /\bcsf\b|cerebrospinal|spinal fluid/i], ['other fluid', /pleural|peritoneal|ascit|synovial|joint fluid|body fluid|\bfluid\b|\bdrain|dialysate|\bstool\b|fecal|faecal|\bsweat\b|\bbal\b|bronch/i]];
   function specimenOf(name) { const s = String(name || ''); for (const [k, re] of SPECIMEN) if (re.test(s)) return k; return ''; }
@@ -508,17 +599,31 @@
       for (const f of fixList) if (f && (L(f.lab) === L(labOrig) || L(f.lab) === L(labName)) && unitKey(f.from ?? '') === k) return f;
       return null;
     };
+    // Unit review (Dec 2026): the researcher's choice for each unit of each lab, made before cleaning.
+    // cfg.unitChoices = { "<lab name in the output, or in the export>": { units: { "<group key>": "default" | "convert" | "exclude" }, defaultUnit } }
+    // Group keys come from unitGroup(): the standard unit ("g/dL"), "~" + the typed spelling for a unit TAL does not know, '' for blank.
+    // With cfg.unitReview on (the Labs page), a unit with no choice is left out; the page does not run until every unit has one.
+    // A choice wins over a unit resolution (unitFix) and over TAL's own reading of the unit.
+    const ucIn = cfg.unitChoices && typeof cfg.unitChoices === 'object' ? cfg.unitChoices : {};
+    const ucLow = new Map(Object.entries(ucIn).map(([k, v]) => [String(k).trim().toLowerCase(), v]));
+    const ucFor = (labName, labOrig) => ucLow.get(String(labName).trim().toLowerCase()) || ucLow.get(String(labOrig).trim().toLowerCase()) || null;
+    const unitReview = !!cfg.unitReview;
+    const ucUsed = new Map(); // "lab|key" -> summary row for the Unit choices sheet
     // restorations of values left out by a plausibility limit: [{ row, reason }] by source row number
     const restoreOf = new Map();
     for (const x of Array.isArray(cfg.restore) ? cfg.restore : []) if (x && x.row != null && String(x.row).trim() !== '') restoreOf.set(String(x.row).trim(), x);
     const censAgg = cfg.censAgg === 'asset' ? 'asset' : 'block';
     const recs = [];
     const rangeUsed = {};
-    let blank = 0;
+    let blank = 0, blankVal = 0;
+    const blankValBy = {};
     const droppedLabs = {};
     for (let i = h + 1; i < rows.length; i++) {
       const r = rows[i] || [];
       if (!r.some((c) => c != null && String(c).trim() !== '')) { blank++; continue; }
+      // Selim, Dec 18 2026: a row with a blank result value is removed first, before the lab name step, units, conversion and
+      // plausibility limits. It is counted (per lab name) but never reaches any other step or sheet.
+      if (M.value >= 0) { const v0 = get(r, 'value'); if (v0 == null || String(v0).trim() === '') { blankVal++; const ln = M.lab >= 0 ? String(get(r, 'lab') ?? '').trim() : (cfg.singleLabName || 'Lab'); blankValBy[ln] = (blankValBy[ln] || 0) + 1; continue; } }
       const labOrig = M.lab >= 0 ? String(get(r, 'lab') ?? '').trim() : (cfg.singleLabName || 'Lab');
       const lc = (cfg.labs && cfg.labs[labOrig]) || { include: true, analyte: detectAnalyte(labOrig), out: '' };
       if (!lc.include) { droppedLabs[labOrig] = (droppedLabs[labOrig] || 0) + 1; continue; }
@@ -546,7 +651,28 @@
       // from quantitative analysis unless the investigator resolved that unit for that lab, with a reason.
       const rawU = rec.rawUnit == null ? '' : String(rec.rawUnit).trim();
       let ru = resolveUnit(rec.rawUnit, a);
-      const fix = fixFor(labOrig, rec.lab, rawU);
+      const ucL = ucFor(rec.lab, labOrig);
+      let choice = null;
+      if (ucL || unitReview) {
+        const tgt0 = a ? a.unit : String((ucL && ucL.defaultUnit) || '').trim();
+        const g = unitGroup(rec.rawUnit, a, tgt0);
+        const act = ucL && ucL.units ? ucL.units[g.key] : undefined;
+        const target = tgt0 || g.unit;
+        choice = { g, act: act || '', target };
+        if (act === 'exclude') ru = { unit: g.unit, how: 'chosen-exclude' };
+        else if (act === 'default') ru = { unit: a ? a.unit : normUnit(target), how: 'chosen-default' };
+        else if (act === 'convert') ru = g.convert ? { unit: g.convert.unit, how: 'chosen-convert' } : { unit: g.unit, how: 'chosen-noconv' };
+        else if (unitReview) ru = { unit: g.unit, how: 'chosen-none' };
+        else choice = null; // a list of choices that does not mention this unit: TAL reads the unit as before
+        if (choice) {
+          const k = rec.lab + '|' + g.key;
+          const sm = ucUsed.get(k) || ucUsed.set(k, { lab: rec.lab, key: g.key, label: g.label, spellings: {}, rows: 0, action: choice.act, target: a ? a.unit : normUnit(target), convert: g.convert, how: g.how, guess: g.guess }).get(k);
+          sm.rows++;
+          const sp = rawU || '(blank)';
+          sm.spellings[sp] = (sm.spellings[sp] || 0) + 1;
+        }
+      }
+      const fix = choice ? null : fixFor(labOrig, rec.lab, rawU);
       if (fix && ['missing', 'unknown', 'notconv'].includes(ru.how)) {
         if (!fix.reason) rec.flags.push(`unit resolution for ${rawU ? '"' + rawU + '"' : 'a blank unit'} not used: no reason given`);
         else {
@@ -560,7 +686,16 @@
       let u = ru.unit;
       let factor = null;
       const shownU = rawU ? `"${rawU}"` : '';
-      if (ru.how === 'missing') { rec.unitStatus = 'missing unit'; rec.flags.push(`unit missing${a ? `, not assumed (${a.name} is usually in ${a.unit})` : ''}`); ex('missing unit'); }
+      const shownC = rawU ? `"${rawU}"` : '(blank)';
+      if (ru.how === 'chosen-exclude') { rec.unitStatus = 'left out by your choice'; rec.flags.push(`unit ${shownC} left out by your choice`); ex('unit left out by your choice'); }
+      else if (ru.how === 'chosen-none') { rec.unitStatus = 'no unit choice made'; rec.flags.push(`no choice made for unit ${shownC}`); ex('no unit choice made'); }
+      else if (ru.how === 'chosen-noconv') { rec.unitStatus = 'conversion not available'; rec.flags.push(`unit ${shownC}: no conversion with a listed source for ${a ? a.name : 'this lab'}`); ex('conversion not available'); }
+      else if (ru.how === 'chosen-default') {
+        rec.unitStatus = 'kept as the standard unit by your choice';
+        if (choice.g.unit !== ru.unit) { rec.flags.push(`unit ${shownC} kept as ${ru.unit || 'no unit'} by your choice (number not changed)`); rec.review.push(`unit ${shownC} kept as ${ru.unit || 'no unit'} by your choice`); }
+      }
+      else if (ru.how === 'chosen-convert') { rec.unitStatus = 'converted by your choice'; if (choice.g.guess) { rec.flags.push(`unit ${shownC} read as ${ru.unit} (spelling guess) and converted by your choice`); rec.review.push('unit read from a spelling guess'); } }
+      else if (ru.how === 'missing') { rec.unitStatus = 'missing unit'; rec.flags.push(`unit missing${a ? `, not assumed (${a.name} is usually in ${a.unit})` : ''}`); ex('missing unit'); }
       else if (ru.how === 'unknown') { rec.unitStatus = 'unrecognised unit'; rec.flags.push(`unrecognised unit ${shownU}`); ex('unrecognised unit'); }
       else if (ru.how === 'notconv') { rec.unitStatus = 'recognised, not convertible'; rec.flags.push(`unit ${shownU} not convertible for ${a.name} (a known unit with no conversion to ${a.unit})`); ex('unit not convertible'); }
       else if (ru.how === 'nounit') rec.unitStatus = 'no unit needed';
@@ -568,13 +703,24 @@
       else if (ru.how === 'resolved') rec.unitStatus = 'resolved by you';
       else if (ru.how.startsWith('spelling')) { rec.unitStatus = 'spelling guess'; rec.notes.push(`unit ${shownU} read as ${ru.unit}`); rec.flags.push(`unit ${shownU} read as ${ru.unit} (spelling guess, check it)`); rec.review.push('unit read from a spelling guess'); }
       else rec.unitStatus = ru.how === 'convert' ? 'converted' : 'same unit';
-      if (a && ['same', 'convert', 'spelling', 'spelling+convert', 'resolved'].includes(ru.how) && u && u !== a.unit) {
-        factor = a.conv[u];
+      if (a && ['same', 'convert', 'spelling', 'spelling+convert', 'resolved', 'chosen-convert'].includes(ru.how) && u && u !== a.unit) {
+        factor = ru.how === 'chosen-convert' && choice.g.convert ? choice.g.convert.factor : a.conv[u];
         if (rec.num != null) rec.num = tidy(applyConv(factor, rec.num));
         rec.notes.push(`converted ${u} → ${a.unit}`);
         rec.factor = typeof factor === 'function' ? `${u} → ${a.unit} by formula` : `×${tidy(factor)} (${u} → ${a.unit})`;
         if (rec.unitStatus === 'same unit') rec.unitStatus = 'converted';
+        if (ru.how === 'chosen-convert' && choice.g.convert) rec.factorSrc = choice.g.convert.src;
         u = a.unit;
+      }
+      // a lab TAL does not know, converted by your choice to the standard unit you picked (same kind of unit only)
+      if (!a && ru.how === 'chosen-convert' && choice.g.convert) {
+        factor = choice.g.convert.factor;
+        const to = normUnit(choice.target);
+        if (rec.num != null) rec.num = tidy(applyConv(factor, rec.num));
+        rec.notes.push(`converted ${u} → ${to}`);
+        rec.factor = `×${tidy(factor)} (${u} → ${to})`;
+        rec.factorSrc = choice.g.convert.src;
+        u = to;
       }
       rec.unit = u;
       // values below a detection limit can be set to half the limit
@@ -645,9 +791,18 @@
       recs.push(rec);
     }
     L(`Read ${rows.length - h - 1} data rows from the lab sheet; ${blank} empty rows skipped.`);
+    if (blankVal) L(`${blankVal} row${blankVal === 1 ? '' : 's'} with a blank result value ${blankVal === 1 ? 'was' : 'were'} removed first, before the lab name step, units and plausibility limits.`);
     if (dOrder !== 'auto') L(`Text dates like 03/04/2024 read as ${dOrder === 'dmy' ? 'day/month (3 April)' : 'month/day (March 4)'}.`);
     for (const n of dNotes) L(n);
-    for (const [k, n] of Object.entries(droppedLabs)) L(`Left out ${n} rows of "${k}" (not selected).`);
+    for (const [k, n] of Object.entries(droppedLabs)) L(`Left out ${n} rows of "${k}" (${cfg.nameReview ? 'lab name left out by your choice' : 'not selected'}).`);
+    const ACT_WORD = { default: 'kept as the standard unit', convert: 'converted', exclude: 'left out', '': 'no choice made' };
+    const unitChoices = [...ucUsed.values()].map((c) => ({
+      lab: c.lab, key: c.key, unit: c.label, spellings: Object.entries(c.spellings).sort((x, y) => y[1] - x[1]).map(([sp, n]) => ({ text: sp, rows: n })), rows: c.rows,
+      action: c.action, actionText: c.action === 'convert' && !c.convert ? 'left out (no conversion with a listed source)' : ACT_WORD[c.action] || c.action,
+      readAs: c.action === 'exclude' || !c.action ? '' : c.action === 'convert' && c.convert ? c.convert.unit : c.target,
+      to: c.target, factor: c.action === 'convert' && c.convert ? c.convert.text : '', source: c.action === 'convert' && c.convert ? c.convert.src : '', guess: c.guess,
+    })).sort((x, y) => (x.lab < y.lab ? -1 : x.lab > y.lab ? 1 : y.rows - x.rows));
+    for (const c of unitChoices) L(`Unit choice, ${c.lab}: ${c.unit === '(no unit)' ? 'no unit' : '"' + c.unit + '"'} (${c.rows} rows) ${c.actionText}${c.action === 'convert' && c.factor ? ` to ${c.to}, ${c.factor}; source: ${c.source}` : c.action === 'default' ? ` (${c.to || 'no unit'}, number not changed)` : ''}.`);
 
     // patient IDs (Labs second pass, fix A): kept as text exactly as written; no zero stripping, no rounding, no case change
     const looseId = (id) => (/^\d+$/.test(id) ? id.replace(/^0+(?=\d)/, '') : String(id).toLowerCase());
@@ -1086,11 +1241,48 @@
       L(`Missing data: ${na} of ${cells} lab cells are empty (${cells ? Math.round((na / cells) * 1000) / 10 : 0}%); ${rowsAny} of ${wide.length} rows have at least one empty lab.`);
     }
     const full = wide.filter((w) => labs.every((l) => (w.cells[l] || {}).n > 0 && !(w.cells[l] || {}).blocked && !(w.cells[l] || {}).conflict)).length;
-    const summary = reviewSummary(recs, idAttn);
+    // Selim, Dec 18 2026 round 2: for each MRN, how many unique non-blank results the lab file has, how many are left after cleaning
+    // (any date), and how many fall inside the window of one of its anchor dates. MRNs in the anchor file come first, in file order;
+    // MRNs that are only in the lab file follow. "Unique" = one per result date and value (exact repeats counted once).
+    let mrnCov = null;
+    if (mode !== 'none') {
+      const ancBy = groupBy(anchors, (x) => x.mrn);
+      const order = [...new Set(anchors.map((x) => x.mrn))];
+      const labOnly = [...new Set(recs.filter((r) => r.mrn && !r.calc).map((r) => r.mrn))].filter((m) => !ancBy.has(m)).sort();
+      const byML = groupBy(recs.filter((r) => r.mrn && !r.calc && labs.includes(r.lab)), (r) => r.mrn + '|' + r.lab);
+      const rowsC = [];
+      for (const m of [...order, ...labOnly]) {
+        const per = {};
+        let inLab = false;
+        for (const lab of labs) {
+          const list = byML.get(m + '|' + lab) || [];
+          if (list.length) inLab = true;
+          const rawK = new Set(), clnK = new Set(), winK = new Set();
+          for (const r of list) {
+            const rv = r.rawValue == null ? '' : String(r.rawValue).trim();
+            if (rv !== '') rawK.add((r.date ?? '') + '|' + rv);
+            if (!r.excluded && !r.copyOf && r.num != null) {
+              const k = (r.date ?? '') + '|' + r.num + '|' + (r.qual || '');
+              clnK.add(k);
+              const W = winOf(lab);
+              if (r.date != null && (ancBy.get(m) || []).some((an) => { const d = dayDiff(r.date, an.date); return d >= -W.before && d <= W.after; })) winK.add(k);
+            }
+          }
+          per[lab] = { raw: rawK.size, clean: clnK.size, win: winK.size };
+        }
+        if (!inLab && recs.some((r) => r.mrn === m)) inLab = true;
+        rowsC.push({ mrn: m, id: pid(m), inAnchor: ancBy.has(m), nAnchors: (ancBy.get(m) || []).length, inLab, per });
+      }
+      const A = rowsC.filter((r) => r.inAnchor);
+      const tot = Object.fromEntries(labs.map((l) => [l, { anyRaw: A.filter((r) => r.per[l].raw > 0).length, anyClean: A.filter((r) => r.per[l].clean > 0).length, anyWin: A.filter((r) => r.per[l].win > 0).length }]));
+      mrnCov = { rows: rowsC, nAnchorMrn: A.length, notInLab: A.filter((r) => !r.inLab).length, labOnly: labOnly.length, tot };
+      L(`MRN coverage: ${A.length} MRNs in the anchor dates; ${A.length - mrnCov.notInLab} have rows in the lab file, ${mrnCov.notInLab} have none; ${labOnly.length} MRNs in the lab file have no anchor date.`);
+    }
+    const summary = reviewSummary(recs, idAttn, droppedLabs);
     return {
       recs, labs, labUnit, labAnalyte, matched, wide, anchors, log, flagCounts, noteCounts, exCounts, stats, mode, pickM, prefer, cal, defW, winOf, extra: X, egfr: egfrInfo,
       key: keyRows, pid, sd, deid: !!D.on, shift: !!(D.on && D.shift), shiftMax: D.shiftMax, cens, conflict, nConf: nConfPick, nCopy, nSameTime, dupOn, dayOn, dayKeep, nDay, multi, nSeveral, multiType: anchors.some((a) => a.type), plaus, dateOrder: dOrder, dateOrders: dUsed,
-      missing, ownRange: Object.values(rangeUsed).some((r) => r.own), rangeUsed, summary, idAttn, censAgg, kbase, kLook: cfg.kLook ?? null, kRule: KRULE[kbase], mapHistory: Array.isArray(cfg.mapHistory) ? cfg.mapHistory : [], unitFixList: fixList, nDayBlock, nPatients, full, usedAnalytes: usedAnalytes.map((a) => ({ name: a.name, unit: a.unit, ...limitsOf(a) })), reusedKey: !!(D.key && D.key.length),
+      missing, ownRange: Object.values(rangeUsed).some((r) => r.own), rangeUsed, summary, idAttn, censAgg, kbase, kLook: cfg.kLook ?? null, kRule: KRULE[kbase], mapHistory: Array.isArray(cfg.mapHistory) ? cfg.mapHistory : [], unitFixList: fixList, unitChoices, unitReview, nameReview: !!cfg.nameReview, droppedLabs, blankVal, blankValBy, keepLeftOut: !!cfg.keepLeftOut, mrnCov, nDayBlock, nPatients, full, usedAnalytes: usedAnalytes.map((a) => ({ name: a.name, unit: a.unit, ...limitsOf(a) })), reusedKey: !!(D.key && D.key.length),
     };
   }
   const ST_OK = 'Accepted', ST_REV = 'Needs review', ST_EX = 'Excluded from quantitative analysis';
@@ -1105,6 +1297,10 @@
     { key: 'notConv', label: 'Recognised unit, no conversion', test: (r) => r.unitStatus === 'recognised, not convertible' },
     { key: 'spelling', label: 'Unit read from a spelling guess', test: (r) => r.unitStatus === 'spelling guess' },
     { key: 'resolved', label: 'Unit resolved by you', test: (r) => !!r.resolved },
+    { key: 'unitKept', label: 'Unit kept as the standard unit by your choice (a different unit or blank)', choice: true, test: (r) => r.unitStatus === 'kept as the standard unit by your choice' && r.flags.some((f) => /by your choice \(number not changed\)/.test(f)) },
+    { key: 'unitConv', label: 'Unit converted by your choice', choice: true, test: (r) => r.unitStatus === 'converted by your choice' },
+    { key: 'unitOut', label: 'Unit left out by your choice', choice: true, test: (r) => r.unitStatus === 'left out by your choice' },
+    { key: 'unitNone', label: 'Unit with no choice made (left out)', choice: true, test: (r) => r.unitStatus === 'no unit choice made' || r.unitStatus === 'conversion not available' },
     { key: 'plaus', label: 'Outside a plausibility limit', test: (r) => r.excluded === 'outside plausibility limit' || !!r.restored },
     { key: 'restored', label: 'Restored by you', test: (r) => !!r.restored },
     { key: 'duplicates', label: 'Duplicates (exact repeats or same-day extras)', test: (r) => !!r.copyOf || r.excluded === 'duplicate' || r.excluded === 'other result same day' },
@@ -1112,13 +1308,13 @@
     { key: 'censored', label: 'Censored values (<, >, ≤, ≥)', test: (r) => r.kind === 'censored' },
     { key: 'ids', label: 'Rows with an ID needing attention', test: (r) => !!r.idAttn },
   ];
-  function reviewSummary(recs, idAttn) {
-    const out = { counts: {}, labels: {}, idGroups: (idAttn || []).length };
+  function reviewSummary(recs, idAttn, dropped) {
+    const out = { counts: {}, labels: {}, idGroups: (idAttn || []).length, nameOut: Object.values(dropped || {}).reduce((t, n) => t + n, 0), namesOut: Object.keys(dropped || {}).length };
     for (const k of REVIEW_KEYS) { out.counts[k.key] = recs.filter(k.test).length; out.labels[k.key] = k.label; }
     return out;
   }
   function reviewRows(res, key) { const k = REVIEW_KEYS.find((x) => x.key === key); return k ? res.recs.filter(k.test) : []; }
-  const ENGINE_VERSION = 'TAL Labs engine 2026-12-16 (Labs second pass)';
+  const ENGINE_VERSION = 'TAL Labs engine 2026-12-19 (blank values first, more units, conversion list)';
   function refText(r) {
     if (r.refBad) return String(r.rawRange ?? '') + ' (does not fit unit)';
     if (r.refLow == null && r.refHigh == null) return '';
@@ -1160,7 +1356,23 @@
     else if (res.cens === 'keep') P.push('Results reported as below or above a detection limit were kept with their qualifier and are not exact values.');
     if (res.censAgg === 'asset') P.push(`Means and medians that included results below or above a detection limit were computed by substituting the reported limit${res.cens === 'half' ? ' (half the limit for results below it)' : ''}.`);
     else P.push('Means and medians were not computed when they would have included a result below or above a detection limit.');
-    P.push('Results with a missing, unrecognised or non-convertible unit were excluded from quantitative analysis unless the investigator assigned the unit with a documented reason. Plausibility limits were used only to remove impossible values; they are not reference intervals.');
+    const nOutName = Object.values(res.droppedLabs || {}).reduce((t, n) => t + n, 0);
+    if (res.blankVal) P.push(`Rows with a blank result value (${res.blankVal}) were removed first, before any other step.`);
+    if (res.nameReview && nOutName) P.push(`Before cleaning, every test name in the export was reviewed; ${nOutName} result${nOutName === 1 ? '' : 's'} under ${Object.keys(res.droppedLabs).length} name${Object.keys(res.droppedLabs).length === 1 ? '' : 's'} that did not belong to the test of interest ${nOutName === 1 ? 'was' : 'were'} excluded.`);
+    if ((res.unitChoices || []).length) {
+      const by = (a) => res.unitChoices.filter((c) => c.action === a);
+      const rs = (l) => l.reduce((t, c) => t + c.rows, 0);
+      const cv = by('convert').filter((c) => c.factor);
+      const parts = [];
+      const nr = (n) => `${n} result${n === 1 ? '' : 's'} ${n === 1 ? 'was' : 'were'}`;
+      if (cv.length) parts.push(`${nr(rs(cv))} converted (${cv.map((c) => `${c.lab} ${c.unit} to ${c.to}`).join('; ')}) with sourced conversion factors (listed with their sources in the Unit choices and Conversion factors sheets)`);
+      const df = by('default').filter((c) => c.unit !== c.to);
+      if (df.length) parts.push(`${nr(rs(df))} reported with a blank or different unit and assigned the standard unit by the investigator`);
+      const out = res.unitChoices.filter((c) => c.action === 'exclude' || !c.action || (c.action === 'convert' && !c.factor));
+      if (out.length) parts.push(`${nr(rs(out))} excluded because of ${out.length === 1 ? 'their unit' : 'their units'}`);
+      P.push(`Before cleaning, every unit reported for each test was reviewed by the investigator and either accepted as the test's standard unit, converted, or excluded${parts.length ? '; ' + parts.join(', ') : ''}.`);
+      P.push('Plausibility limits were used only to remove impossible values; they are not reference intervals.');
+    } else P.push('Results with a missing, unrecognised or non-convertible unit were excluded from quantitative analysis unless the investigator assigned the unit with a documented reason. Plausibility limits were used only to remove impossible values; they are not reference intervals.');
     if (res.mode === 'none') {
       if (res.dupOn) P.push('Exact duplicate results (same patient, test, time and value, including a result reported in two units when the values matched exactly after unit conversion) were removed.');
       if (res.dayOn) P.push(`When a patient had more than one result for a test on the same day, the ${{ first: 'first', last: 'last', max: 'highest', min: 'lowest', mean: 'mean' }[res.dayKeep]} ${res.dayKeep === 'mean' ? 'was used' : 'result was kept'}.`);
@@ -1184,6 +1396,62 @@
   }
 
   /* ---------- tables for the workbook ---------- */
+  // the share of anchors with a clean result for a few window sizes (same days on each side), and for the window you used
+  const WIN_SIZES = [0, 1, 3, 7, 14, 30, 60, 90, 180, 365];
+  function windowCoverage(res) {
+    const rows = [];
+    const cur = res.defW || { before: 0, after: 0 };
+    const sizes = [...new Set([...WIN_SIZES, Math.max(cur.before, cur.after)])].sort((x, y) => x - y);
+    for (const s of sizes) {
+      const per = {};
+      for (const lab of res.labs) { const dist = res.stats[lab].dist; const n = dist.filter((x) => (x.b != null && x.b <= s) || (x.a != null && x.a <= s)).length; per[lab] = { n, pct: dist.length ? round((n / dist.length) * 100, 1) : '' }; }
+      rows.push({ days: s, label: `${s} day${s === 1 ? '' : 's'} each side`, per });
+    }
+    const perU = {};
+    for (const lab of res.labs) { const st = res.stats[lab]; const w = res.winOf(lab); perU[lab] = { n: st.hit, pct: st.anchors ? round((st.hit / st.anchors) * 100, 1) : '', w }; }
+    const ws = [...new Set(res.labs.map((l) => `${perU[l].w.before} days before, ${perU[l].w.after} after`))];
+    rows.push({ days: null, label: `Your window: ${ws.join('; ')}`, per: perU, mine: true });
+    return { rows };
+  }
+  // for each lab: the plausibility range used, its source, and the rows it removed (below, above) or you restored
+  function plausRows(res) {
+    const out = [];
+    const labsAll = [...new Set(res.recs.filter((r) => !r.calc).map((r) => r.lab))];
+    for (const lab of labsAll) {
+      const R = (res.rangeUsed || {})[lab];
+      const an = res.recs.find((r) => r.lab === lab && r.analyte);
+      const a = an ? ANALYTE_BY_ID[an.analyte] : null;
+      if (!R && !a) continue;
+      const used = !!(R && (res.plaus || R.own));
+      const lo = R ? R.lo : a.min, hi = R ? R.hi : a.max;
+      let below = 0, above = 0, restored = 0;
+      for (const r of res.recs) {
+        if (r.lab !== lab || !r.plaus) continue;
+        if (r.restored) { restored++; continue; }
+        if (r.excluded !== 'outside plausibility limit') continue;
+        if (r.plaus.lo != null && r.num < r.plaus.lo) below++; else above++;
+      }
+      out.push({ lab, unit: R ? R.unit || '' : a.unit, lo, hi, used, src: R ? R.src || 'built-in limit' : 'built-in limit (not used)', below, above, removed: below + above, restored });
+    }
+    return out;
+  }
+  // Every conversion TAL can use, with its factor and source: the listed factors per lab, then the same-kind rules for any lab.
+  // Shown on the Labs page and saved in every workbook (Selim, Dec 19 2026: "listed and added").
+  const FAM_NAME = { mass: 'mass per volume', amount: 'amount per volume', cells: 'cells per volume', activity: 'activity (U, IU) per volume', 'per day': 'amount per 24 hours', time: 'time', pressure: 'pressure' };
+  function conversionTable() {
+    const rows = [];
+    for (const a of ANALYTES) for (const u of Object.keys(a.conv || {})) {
+      const c = a.conv[u]; const src = CONV_SRC[a.id + '|' + u];
+      rows.push({ lab: a.name, std: a.unit, from: u, factor: typeof c === 'function' ? 'NGSP equation: % = 0.09148 × mmol/mol + 2.152' : `× ${tidyN(c)}`, example: typeof c === 'function' ? `48 mmol/mol → ${tidyN(c(48))} %` : `1 ${u} → ${tidyN(c)} ${a.unit}`, src: src || 'not offered: no published source listed' });
+    }
+    const fam = {};
+    for (const [u, [f, v]] of Object.entries(DIM)) (fam[f] || (fam[f] = [])).push([u, v]);
+    for (const [f, list] of Object.entries(fam)) {
+      list.sort((x, y) => y[1] - x[1]);
+      rows.push({ lab: 'Any lab', std: FAM_NAME[f] || f, from: list.map((x) => x[0]).join(', '), factor: 'by the ratio of the units', example: f === 'pressure' ? '1 kPa → 7.50062 mmHg' : f === 'mass' ? '1 g/L → 0.1 g/dL; 12000 mg/dL → 12 g/dL' : f === 'time' ? '1 min → 60 s' : `1 ${list[0][0]} → ${tidyN(list[0][1] / list[1][1])} ${list[1][0]}`, src: f === 'pressure' ? SRC_MMHG : f === 'time' ? 'exact, from the definition of the minute (60 s)' : SRC_PREFIX });
+    }
+    return rows;
+  }
   function tables(res, opts) {
     const o = opts || {};
     const idH = res.deid ? 'Study ID' : 'MRN';
@@ -1192,6 +1460,14 @@
     const T = [];
     const dict = [];
     const describe = (sheet, col, text) => dict.push([sheet, col, text]);
+    const keepOut0 = o.keepLeftOut != null ? !!o.keepLeftOut : !!res.keepLeftOut;
+    // Selim, Dec 18 2026 round 2: anchor rows with no value are not saved (counted in the Review summary and listed in MRN coverage),
+    // unless "Also save the left-out rows" is on
+    const hasVal = (c) => c && c.value != null && c.value !== '';
+    // a pipeline step keeps every anchor row (o.keepBlank), so the next step still sees each patient
+    const keepBlank = o.keepBlank != null ? !!o.keepBlank : keepOut0;
+    const wideSaved = keepBlank ? res.wide : res.wide.filter((w) => res.labs.some((l) => hasVal(w.cells[l])));
+    const matchedSaved = keepBlank ? res.matched : res.matched.filter((m) => m.value != null && m.value !== '');
     if (res.mode !== 'none') {
       const wideH = [idH];
       if (multiType) wideH.push('Anchor type');
@@ -1226,7 +1502,7 @@
           if (res.labAnalyte[lab] === 'platelets') { wideH.push(`${lab} % fall to lowest`, `${lab} fall of 50% or more`); describe(W1, `${lab} fall of 50% or more`, 'Yes when the lowest count after the anchor is half the matched count or less. A screening flag, not a diagnosis.'); }
         }
       }
-      const wideRows = res.wide.map((w) => {
+      const wideRows = wideSaved.map((w) => {
         const row = [w.id];
         if (multiType) row.push(w.type);
         row.push(scrub(w.label), { d: w.date });
@@ -1245,7 +1521,7 @@
       const mH = [idH, ...(multiType ? ['Anchor type'] : []), 'Anchor label', 'Anchor date', 'Lab', 'Value', 'Qualifier', 'Unit', 'Result date', 'Days from anchor', 'Values in window', 'Nearest outside window (days)', 'Abnormal', 'Reference range', 'Flags', 'Source row'];
       T.push({
         name: 'Matched values', head: mH,
-        rows: res.matched.map((m) => [m.id, ...(multiType ? [m.type] : []), scrub(m.label), { d: m.adate }, m.lab, m.value ?? '', m.qual, m.unit, { d: m.rdate, t: true }, m.days ?? '', m.n, m.near ?? '', m.abn, m.ref, scrub(m.flags), m.row]),
+        rows: matchedSaved.map((m) => [m.id, ...(multiType ? [m.type] : []), scrub(m.label), { d: m.adate }, m.lab, m.value ?? '', m.qual, m.unit, { d: m.rdate, t: true }, m.days ?? '', m.n, m.near ?? '', m.abn, m.ref, scrub(m.flags), m.row]),
         meta: { flagCol: mH.indexOf('Flags'), abnCol: mH.indexOf('Abnormal'), freezeCols: 1 },
       });
       describe('Matched values', 'Nearest outside window (days)', 'When nothing fell in the window: days to the nearest result outside it. Useful to judge whether a wider window would help.');
@@ -1267,38 +1543,99 @@
         describe('Missing data', 'Value in the window was removed by cleaning', 'A result was inside the window but was left out, for example outside the range or an unknown unit. The last column says why.');
       }
       T.push({ name: 'Coverage by lab', head: ['Lab', 'Unit', 'Window (days)', 'Anchors', 'With a result', '% with a result', 'Missing', 'Median days from anchor (absolute)', 'Median results in window'], rows: cov });
+      // how much each window size covers
+      const wc = windowCoverage(res);
+      T.push({ name: 'Window coverage', head: ['Window', ...res.labs.flatMap((l) => [`${l}: anchors with a result`, `${l}: % of anchors`])], rows: wc.rows.map((r) => [r.label, ...res.labs.flatMap((l) => [r.per[l].n, r.per[l].pct])]), meta: { wrap: true } });
+      describe('Window coverage', 'Window', 'Days allowed on each side of the anchor date (the same before and after), and the window you used. A wider window finds more results but they are further from the anchor.');
+      // per-MRN counts
+      if (res.mrnCov) {
+        const MC = res.mrnCov;
+        const one = res.labs.length === 1;
+        const mh = [idH, 'In the anchor file', 'Anchor dates', 'In the lab file', ...res.labs.flatMap((l) => one ? ['Results in the lab file (unique, not blank)', 'Results after cleaning (any date)', 'Results inside the window'] : [`${l}: in the lab file`, `${l}: after cleaning`, `${l}: inside the window`])];
+        T.push({ name: 'MRN coverage', head: mh, rows: MC.rows.map((r) => [r.id, r.inAnchor ? 'Yes' : 'No', r.nAnchors, r.inLab ? 'Yes' : 'No', ...res.labs.flatMap((l) => [r.per[l].raw, r.per[l].clean, r.per[l].win])]), meta: { freezeCols: 1 } });
+        describe('MRN coverage', idH, 'Every MRN in the anchor file, in file order, then MRNs that are only in the lab file.');
+        describe('MRN coverage', one ? 'Results in the lab file (unique, not blank)' : `${res.labs[0]}: in the lab file`, 'Results with a value in the lab file for this MRN, counting a result with the same date and value once. Rows under lab names you left out are not counted.');
+        describe('MRN coverage', one ? 'Results after cleaning (any date)' : `${res.labs[0]}: after cleaning`, 'Results left after cleaning (units, plausibility limits, repeats), at any date.');
+        describe('MRN coverage', one ? 'Results inside the window' : `${res.labs[0]}: inside the window`, 'Clean results inside the window around any of this MRN\'s anchor dates.');
+      }
+    }
+    // plausibility limits: the range used for each lab and how many rows it removed
+    {
+      const P = plausRows(res);
+      if (P.length) {
+        T.push({ name: 'Plausibility limits', head: ['Lab', 'Unit', 'Lowest kept', 'Highest kept', 'Used', 'Where the limits come from', 'Rows below the lowest', 'Rows above the highest', 'Rows removed', 'Restored by you'], rows: P.map((r) => [r.lab, r.unit, r.lo ?? '', r.hi ?? '', r.used ? 'Yes' : 'No (built-in limits off)', r.src, r.below, r.above, r.removed, r.restored]), meta: { wrap: true } });
+        describe('Plausibility limits', 'Lowest kept', 'Values below this were left out as impossible (a typing or unit error). Not a reference interval or a diagnostic cut-off.');
+        describe('Plausibility limits', 'Rows removed', 'Rows left out by this limit. They are counted in the Review summary and are not saved unless "Also save the left-out rows" is on.');
+      }
     }
     // Labs second pass: provenance columns are added at the end, so the existing column positions do not move
-    const cleanH = [idH, 'Lab', 'Lab name in export', 'Original value', 'Clean value', 'Qualifier', 'Original unit', 'Clean unit', 'Result date', 'Reference range', 'Abnormal', 'Used', 'Flags', 'Unit conversion', 'Source row', 'Status', 'Reason', 'Original patient ID', 'Recognised lab', 'Unit status', 'Conversion factor', 'Censored', 'Resolved or restored by you'];
+    const cleanH = [idH, 'Lab', 'Lab name in export', 'Original value', 'Clean value', 'Qualifier', 'Original unit', 'Clean unit', 'Result date', 'Reference range', 'Abnormal', 'Used', 'Flags', 'Unit conversion', 'Source row', 'Status', 'Reason', 'Original patient ID', 'Recognised lab', 'Unit status', 'Conversion factor', 'Censored', 'Resolved or restored by you', 'Conversion source'];
     const anaName = (id) => (ANALYTE_BY_ID[id] ? ANALYTE_BY_ID[id].name : '');
     const byYou = (r) => [r.resolved ? `unit ${r.resolved.from ? '"' + r.resolved.from + '"' : '(blank)'} resolved as ${r.resolved.unit || 'no unit'}: ${r.resolved.reason}` : '', r.restored ? `restored: ${r.restored.reason}` : ''].filter(Boolean).join('; ');
-    const clean = res.recs.map((r) => [res.pid(r.mrn), r.lab, scrub(r.labOrig), res.deid && r.kind === 'text' ? '[text removed]' : r.rawValue ?? '', r.num ?? '', r.qual, r.rawUnit ?? '', r.unit, { d: res.sd(r.mrn, r.date), t: true }, refText(r), r.abn, r.excluded ? 'No: ' + r.excluded : 'Yes', res.deid ? scrub(r.flags.map((f) => (/^text result/.test(f) ? 'text result (text removed)' : f)).join('; ')) : r.flags.join('; '), r.notes.join('; '), r.row,
-      r.status || '', res.deid ? scrub(r.reason || '') : r.reason || '', res.deid ? '[removed]' : r.rawMrn == null ? '' : String(r.rawMrn), r.calc ? 'eGFR (calculated)' : anaName(r.analyte) || 'not recognised', r.unitStatus || '', r.factor || '', r.kind === 'censored' ? `Yes (${r.qual}${parseValue(r.rawValue).num ?? ''})` : '', scrub(byYou(r))]);
+    // Unit review (Dec 2026): the saved workbook holds only the rows that were kept, unless "also save the left-out rows" is on.
+    // Every left-out row is still counted in the Review summary, with its reason.
+    const keepOut = o.keepLeftOut != null ? !!o.keepLeftOut : !!res.keepLeftOut;
+    const kept = keepOut ? res.recs : res.recs.filter((r) => !r.excluded);
+    const ALLN = keepOut ? 'All rows cleaned' : 'Clean rows detail';
+    const clean = kept.map((r) => [res.pid(r.mrn), r.lab, scrub(r.labOrig), res.deid && r.kind === 'text' ? '[text removed]' : r.rawValue ?? '', r.num ?? '', r.qual, r.rawUnit ?? '', r.unit, { d: res.sd(r.mrn, r.date), t: true }, refText(r), r.abn, r.excluded ? 'No: ' + r.excluded : 'Yes', res.deid ? scrub(r.flags.map((f) => (/^text result/.test(f) ? 'text result (text removed)' : f)).join('; ')) : r.flags.join('; '), r.notes.join('; '), r.row,
+      r.status || '', res.deid ? scrub(r.reason || '') : r.reason || '', res.deid ? '[removed]' : r.rawMrn == null ? '' : String(r.rawMrn), r.calc ? 'eGFR (calculated)' : anaName(r.analyte) || 'not recognised', r.unitStatus || '', r.factor || '', r.kind === 'censored' ? `Yes (${r.qual}${parseValue(r.rawValue).num ?? ''})` : '', scrub(byYou(r)), r.factorSrc || (r.factor && r.analyte ? CONV_SRC[r.analyte + '|' + (String(r.factor).match(/\((.+) → /) || [])[1]] || '' : '')]);
     const cm = { flagCol: 12, abnCol: 10, usedCol: 11, freezeCols: 2 };
     if (res.mode === 'none') {
       const cH = [idH, 'Lab', 'Value', 'Qualifier', 'Unit', 'Result date', 'Reference range', 'Abnormal', 'Flags', 'Source row', 'Status', 'Reason'];
       T.push({ name: 'Clean results', head: cH, rows: res.recs.filter((r) => !r.excluded).map((r) => [res.pid(r.mrn), r.lab, r.num ?? '', r.qual, r.unit, { d: res.sd(r.mrn, r.date), t: true }, refText(r), r.abn, res.deid ? scrub(r.flags.join('; ')) : r.flags.join('; '), r.row, r.status || '', res.deid ? scrub(r.reason || '') : r.reason || '']), meta: { flagCol: 8, abnCol: 7, freezeCols: 2 } });
       describe('Clean results', 'Value', 'The cleaned number, in the unit in the next column. Only rows that passed cleaning' + (res.dupOn || res.dayOn ? ' and the duplicate tool' : '') + ' are here.');
     }
-    T.push({ name: 'All rows cleaned', head: cleanH, rows: clean, meta: cm });
+    T.push({ name: ALLN, head: cleanH, rows: clean, meta: cm });
     T.push({ name: 'Flagged rows', head: cleanH, rows: clean.filter((r) => r[12]), meta: cm });
-    describe('All rows cleaned', 'Used', 'Yes, or No with the reason the row was left out.');
-    describe('All rows cleaned', 'Flags', 'Everything unusual about the row: values outside the range, unit problems, repeats, text results.');
-    describe('All rows cleaned', 'Clean value', 'The number after unit conversion' + (res.cens === 'half' ? '; values below a detection limit are half the limit.' : '.'));
-    describe('All rows cleaned', 'Status', 'Accepted; Needs review (used, but check the reason); or Excluded from quantitative analysis (kept here, never used in numbers).');
-    describe('All rows cleaned', 'Reason', 'The exact reason for the status.');
-    describe('All rows cleaned', 'Original patient ID', 'The ID exactly as read from the file, before trimming. Removed when de-identifying.');
-    describe('All rows cleaned', 'Unit status', 'missing unit, unrecognised unit, recognised but not convertible (all excluded unless you resolve them with a reason), spelling guess, resolved by you, converted, same unit, as written, or no unit needed.');
-    describe('All rows cleaned', 'Censored', 'Yes with the qualifier when the result was reported as below or above a limit; such a value is not an exact number.');
+    describe(ALLN, 'Used', keepOut ? 'Yes, or No with the reason the row was left out.' : 'Always Yes: this workbook holds only the rows that were kept. Left-out rows are counted in the Review summary.');
+    describe(ALLN, 'Flags', 'Everything unusual about the row: values outside the range, unit problems, repeats, text results.');
+    describe(ALLN, 'Clean value', 'The number after unit conversion' + (res.cens === 'half' ? '; values below a detection limit are half the limit.' : '.'));
+    describe(ALLN, 'Status', keepOut ? 'Accepted; Needs review (used, but check the reason); or Excluded from quantitative analysis (kept here, never used in numbers).' : 'Accepted, or Needs review (used, but check the reason).');
+    describe(ALLN, 'Reason', 'The exact reason for the status.');
+    describe(ALLN, 'Original patient ID', 'The ID exactly as read from the file, before trimming. Removed when de-identifying.');
+    describe(ALLN, 'Unit status', 'How the unit was handled: kept as the standard unit, converted or left out by your choice in the unit review; or, without the review, missing, unrecognised, not convertible, spelling guess, resolved by you, converted, same unit, as written, or no unit needed.');
+    describe(ALLN, 'Censored', 'Yes with the qualifier when the result was reported as below or above a limit; such a value is not an exact number.');
+    describe(ALLN, 'Conversion source', 'Where the conversion factor comes from, when the value was converted.');
+    // lab names and unit choices (unit review, Dec 2026)
+    const nameRows = [];
+    if (res.nameReview || Object.keys(res.droppedLabs || {}).length) {
+      const keptN = new Map();
+      for (const r of res.recs) if (!r.calc) { const x = keptN.get(r.labOrig) || keptN.set(r.labOrig, { n: 0, lab: r.lab }).get(r.labOrig); x.n++; }
+      for (const [nm, x] of keptN) nameRows.push([scrub(nm), x.n, 'Kept', x.lab]);
+      for (const [nm, n] of Object.entries(res.droppedLabs || {})) nameRows.push([scrub(nm), n, 'Left out by your choice', '']);
+      nameRows.sort((x, y) => (x[2] === y[2] ? y[1] - x[1] : x[2] === 'Kept' ? -1 : 1));
+      T.push({ name: 'Lab names', head: ['Lab name in the export', 'Rows', 'Your choice', 'Lab in the output'], rows: nameRows, meta: { wrap: true } });
+      describe('Lab names', 'Your choice', 'Kept, or left out by your choice in the lab name review. Rows of a left-out name are not in this workbook; they are counted in the Review summary.');
+    }
+    if ((res.unitChoices || []).length) {
+      T.push({ name: 'Unit choices', head: ['Lab', 'Unit', 'Spellings in the file (rows)', 'Rows', 'Your choice', 'Value read as', 'Conversion factor', 'Source of the factor'],
+        rows: res.unitChoices.map((c) => [c.lab, c.unit, c.spellings.map((x) => `${x.text} (${x.rows})`).join('; '), c.rows, c.actionText + (c.guess ? ` (spelling guess for ${c.guess})` : ''), c.readAs ? c.readAs + (c.action === 'convert' ? ` → ${c.to}` : '') : '', c.factor, c.source]), meta: { wrap: true } });
+      describe('Unit choices', 'Your choice', 'What you chose for this unit before cleaning: kept as the standard unit (the number is not changed), converted (the number is multiplied by the factor), or left out.');
+      describe('Unit choices', 'Source of the factor', 'Where the conversion factor comes from. TAL only offers a conversion that has a listed source.');
+    }
+    T.push({ name: 'Conversion factors', head: ['Lab', 'Standard unit (or kind of unit)', 'From unit', 'Factor', 'Example', 'Source'], rows: conversionTable().map((r) => [r.lab, r.std, r.from, r.factor, r.example, r.src]), meta: { wrap: true } });
+    describe('Conversion factors', 'Source', 'Where each factor comes from. A factor with no listed source is never offered. Mass is never converted to an amount (mmol) without a listed factor, because that needs a molar mass.');
     // review summary and provenance
     const S = res.summary || { counts: {}, labels: {} };
-    T.push({ name: 'Review summary', head: ['Count', 'Rows'], rows: [...REVIEW_KEYS.map((k) => [k.label, S.counts[k.key] ?? 0]), ['ID groups needing attention', S.idGroups ?? 0], ...(res.idAttn || []).map((g) => ['  ' + g.why, res.deid ? `${g.count || g.ids.length} (IDs hidden when de-identifying)` : `${g.count || g.ids.length}: ${g.ids.slice(0, 20).join(', ')}${(g.count || g.ids.length) > 20 ? ', …' : ''}`])], meta: { wrap: true, width: 80 } });
-    describe('Review summary', 'Rows', 'How many rows fall in each group. The All rows cleaned sheet has the Status and Reason for every row, so you can filter to any group.');
+    const hasChoice = (res.unitChoices || []).length > 0;
+    const sumRows = REVIEW_KEYS.filter((k) => !k.choice || hasChoice).map((k) => [k.label, S.counts[k.key] ?? 0]);
+    if (S.nameOut || res.nameReview) sumRows.splice(1, 0, ['Rows left out by lab name (your choice; not in the counts below)', S.nameOut || 0]);
+    sumRows.unshift(['Rows with a blank value, removed first (not in the counts below)', res.blankVal || 0]);
+    if (!keepOut) sumRows.push(['Rows saved in this workbook', kept.filter((r) => !r.calc).length + ' (left-out rows are counted above but not saved)']);
+    if (res.mode !== 'none') {
+      const nb = res.wide.length - res.wide.filter((w) => res.labs.some((l) => hasVal(w.cells[l]))).length;
+      sumRows.push([`Anchor rows with no value in the window${keepBlank ? '' : ' (not saved; see MRN coverage)'}`, nb]);
+    }
+    T.push({ name: 'Review summary', head: ['Count', 'Rows'], rows: [...sumRows, ['ID groups needing attention', S.idGroups ?? 0], ...(res.idAttn || []).map((g) => ['  ' + g.why, res.deid ? `${g.count || g.ids.length} (IDs hidden when de-identifying)` : `${g.count || g.ids.length}: ${g.ids.slice(0, 20).join(', ')}${(g.count || g.ids.length) > 20 ? ', …' : ''}`])], meta: { wrap: true, width: 80 } });
+    describe('Review summary', 'Rows', keepOut ? 'How many rows fall in each group. The All rows cleaned sheet has the Status and Reason for every row, so you can filter to any group.' : 'How many rows fall in each group, including rows that were left out. Only kept rows are saved in this workbook.');
     const prov = [['Software', ENGINE_VERSION], ['Run on', o.date || ''], ['Plausibility limits on', res.plaus ? 'Yes' : 'Only limits you typed']];
     for (const [l, r] of Object.entries(res.rangeUsed || {})) if (res.plaus || r.own) prov.push(['Plausibility limit: ' + l, `${r.lo ?? ''} to ${r.hi ?? ''} ${r.unit || ''} (source: ${r.src || 'built-in'})`]);
     prov.push(['Results like <0.2', { keep: 'kept as the number at the limit, with the qualifier', half: '"<" set to half the limit, ">" kept at the limit', exclude: 'left out' }[res.cens]]);
     prov.push(['Means and medians with censored values', res.censAgg === 'asset' ? 'computed by substitution at the reported limit' + (res.cens === 'half' ? ' ("<" at half the limit)' : '') : 'not computed (no substitution method chosen)']);
     for (const f of res.unitFixList || []) prov.push(['Unit resolved by you', `${f.lab}: ${f.from ? '"' + f.from + '"' : '(blank)'} read as ${f.unit || 'no unit'}; reason: ${f.reason || '(none, so not used)'}`]);
+    for (const c of res.unitChoices || []) prov.push(['Unit choice', `${c.lab}: ${c.unit} (${c.rows} rows) ${c.actionText}${c.factor ? `, ${c.factor}; source: ${c.source}` : c.action === 'default' ? ` as ${c.to || 'no unit'}` : ''}`]);
+    for (const [nm, n] of Object.entries(res.droppedLabs || {})) prov.push(['Lab name left out', `${scrub(nm)} (${n} rows)`]);
+    prov.push(['Left-out rows in this workbook', keepOut ? 'saved, with Used = No' : 'not saved; counted in the Review summary']);
     const resolvedRows = res.recs.filter((r) => r.resolved);
     if (resolvedRows.length) prov.push(['Rows using a unit you resolved', resolvedRows.length]);
     for (const r of res.recs.filter((x) => x.restored)) prov.push(['Restored by you', `source row ${r.row} (${r.lab} ${parseValue(r.rawValue).num ?? ''}): ${scrub(r.restored.reason)}`]);
@@ -1317,7 +1654,7 @@
     return T;
   }
 
-  const api = { run, reviewRows, REVIEW_KEYS, ENGINE_VERSION, ST_OK, ST_REV, ST_EX, idClashes, windowTester, winText, resolveUnit, unitKey, SRC_NOTE: 'Ranges marked judgement are wide limits meant to catch errors, not clinical cut-offs.', tables, coverage, methodsText, scrubText, egfr2021, parseDate, detectDateOrder, parseValue, normUnit, parseRange, detectAnalyte, specimenOf, guessHeaderRow, guessColumns, normMrn, fmtDate, msToSerial, serialToMs, ANALYTES, DAY, EGFR_NAME };
+  const api = { run, reviewRows, REVIEW_KEYS, unitGroup, convInfo, CONV_SRC, windowCoverage, plausRows, prefixFactor, conversionTable, ENGINE_VERSION, ST_OK, ST_REV, ST_EX, idClashes, windowTester, winText, resolveUnit, unitKey, SRC_NOTE: 'Ranges marked judgement are wide limits meant to catch errors, not clinical cut-offs.', tables, coverage, methodsText, scrubText, egfr2021, parseDate, detectDateOrder, parseValue, normUnit, parseRange, detectAnalyte, specimenOf, guessHeaderRow, guessColumns, normMrn, fmtDate, msToSerial, serialToMs, ANALYTES, DAY, EGFR_NAME };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.LabEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

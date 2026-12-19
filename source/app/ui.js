@@ -117,100 +117,204 @@
   const AN = (id) => E.ANALYTES.find((a) => a.id === id);
   const outName = (c, n) => c.out || (c.analyte ? AN(c.analyte).name : n) || '(no name)';
   const fmtN = (x) => (x == null || x === '' ? '' : String(+Number(x).toPrecision(6)));
+  /* ---------- step 2, unit review (Dec 2026): 2a lab names, 2b units, 2c limits and output names ----------
+     2a: every lab name found, with its rows, and Keep or Leave out (TAL suggests one, with the reason).
+     2b: for each kept lab, every unit found (spellings of one unit grouped), and Keep as the standard unit,
+         Convert (only with a factor that has a listed source) or Leave out. Run waits until every unit has a choice.
+     2c: plausibility limits and the name in the output, for kept names. */
+  const ACT_LABEL = { default: 'Keep', convert: 'Convert', exclude: 'Leave out' };
+  // TAL's suggestion for a lab name: one file usually holds one lab, so a name that reads as another lab is suggested out
+  function nameSuggest(n) {
+    const counts = S.labCounts || new Map();
+    const sp = E.specimenOf(n);
+    if (sp) return { keep: false, why: `${sp} test; its units and ranges differ from blood` };
+    const an = E.detectAnalyte(n);
+    const per = new Map(); let known = 0;
+    for (const [nm, k] of counts) { const x = E.detectAnalyte(nm); if (x && !E.specimenOf(nm)) { per.set(x, (per.get(x) || 0) + k); known += k; } }
+    if (!an) return per.size && S.lab.map.lab >= 0 ? { keep: false, why: 'not recognised as a lab TAL knows' } : { keep: true, why: '' };
+    const a = AN(an);
+    if (/%/.test(n) && a.unit !== '%') return { keep: false, why: `"%" in the name, but ${a.name} is reported in ${a.unit}` };
+    const main = [...per.entries()].sort((x, y) => y[1] - x[1])[0];
+    if (main && main[0] !== an && main[1] >= known * 0.8) return { keep: false, why: `reads as ${a.name}, while most rows are ${AN(main[0]).name}` };
+    return { keep: true, why: '' };
+  }
+  // kept names grouped by the lab they become in the output, with every unit group found
+  function unitGroups() {
+    const out = new Map();
+    for (const n of S.labNames || []) {
+      const c = S.labCfg[n]; if (!c.include) continue;
+      const lab = outName(c, n); const a = c.analyte ? AN(c.analyte) : null;
+      const L = out.get(lab) || out.set(lab, { lab, a, names: [], groups: new Map() }).get(lab);
+      if (!L.a && a) L.a = a;
+      L.names.push(n);
+      for (const [u, k] of S.labUnits.get(n) || new Map()) {
+        const g = E.unitGroup(u, a);
+        const G = L.groups.get(g.key) || L.groups.set(g.key, { ...g, rows: 0, spell: new Map(), ex: null }).get(g.key);
+        G.rows += k; G.spell.set(u, (G.spell.get(u) || 0) + k);
+        const ex = (S.labUnitEx.get(n) || new Map()).get(u); if (G.ex == null && ex != null) G.ex = ex;
+      }
+    }
+    for (const L of out.values()) {
+      L.list = [...L.groups.values()].sort((x, y) => y.rows - x.rows);
+      const known = L.list.filter((g) => g.key !== '');
+      L.std = L.a ? L.a.unit : (S.labStd[L.lab] && L.groups.has(S.labStd[L.lab]) ? L.groups.get(S.labStd[L.lab]).label : known.length ? known[0].label : '');
+      L.stdKey = L.a ? L.a.unit : (known.find((g) => g.label === L.std) || {}).key;
+      // a lab TAL doesn't know: a unit of the same kind as your standard unit converts by the metric prefixes
+      if (!L.a) for (const g of L.list) { if (g.key === '' || g.key === L.stdKey) { g.convert = null; continue; } const u0 = [...g.spell.keys()][0]; g.convert = E.unitGroup(u0, null, L.std).convert; }
+    }
+    return [...out.values()];
+  }
+  // TAL's suggestion for one unit of one lab, and why; act '' means TAL can't suggest, so you choose
+  function unitSuggest(L, g) {
+    const a = L.a;
+    if (!a) {
+      if (g.key === '') return { act: '', why: 'no unit in the file: choose' };
+      if (g.key === L.stdKey) return { act: 'default', why: 'the most common unit for this lab' };
+      if (g.convert) return { act: '', why: `same kind of unit as ${L.std}, so an exact conversion is offered: choose` };
+      return { act: 'exclude', why: `a different kind of unit from ${L.std}, so TAL can't convert it` };
+    }
+    if (g.how === 'nounit') return { act: 'default', why: `${a.name} has no unit` };
+    if (g.key === a.unit || g.how === 'same') return { act: 'default', why: 'same unit' + (g.spell.size > 1 ? ', other spellings' : '') };
+    if (g.how === 'convert' && g.convert) return { act: 'convert', why: 'a known conversion' };
+    if (g.how === 'convert') return { act: 'exclude', why: 'TAL has no conversion with a listed source for this unit' };
+    if (g.how === 'notconv' && g.convert) return { act: '', why: `same kind of unit, so an exact conversion is offered; check these rows are the same test${a.id === 'hgb' && /^mg\//.test(g.unit) ? ' (hemoglobin in mg/dL is often plasma free hemoglobin, a different test)' : ''}: choose` };
+    if (a.id === 'egfr' && g.key === 'mL/min') return { act: '', why: 'mL/min is usually a creatinine clearance, not an eGFR (mL/min/1.73m²): choose' };
+    if (g.how === 'notconv') return { act: 'exclude', why: `a real unit, but not one ${a.name} can be converted from` };
+    if (g.how === 'missing') return { act: '', why: 'no unit in the file: choose' };
+    if (g.guess) return { act: '', why: `looks like a misspelling of ${g.guess}: choose` };
+    return { act: '', why: 'TAL does not know this unit: choose' };
+  }
+  const chosenAct = (L, g) => { const u = (S.unitCh[L.lab] || {})[g.key]; return u != null ? { act: u, mine: true } : { act: unitSuggest(L, g).act, mine: false }; };
   function buildLabList() {
     const rows = labRows();
     const m = S.lab.map;
-    const counts = new Map(), units = new Map();
+    const counts = new Map(), units = new Map(), uex = new Map();
     const single = $('singleName').value.trim() || 'Lab';
+    let blankVal = 0;
     for (let i = S.lab.header + 1; i < rows.length; i++) {
       const r = rows[i]; if (!nonEmpty(r)) continue;
+      // Selim, Dec 18 2026: rows with a blank result value are removed first, so they are not in the name or unit counts
+      if (m.value >= 0 && (r[m.value] == null || String(r[m.value]).trim() === '')) { blankVal++; continue; }
       const n = m.lab >= 0 ? String(r[m.lab] ?? '').trim() : single;
       counts.set(n, (counts.get(n) || 0) + 1);
       const u = m.unit >= 0 ? String(r[m.unit] ?? '').trim() : '';
       const um = units.get(n) || units.set(n, new Map()).get(n);
       um.set(u, (um.get(u) || 0) + 1);
+      const ue = uex.get(n) || uex.set(n, new Map()).get(n);
+      if (!ue.has(u)) { const v = E.parseValue(r[m.value]); if (v.kind === 'num' || v.kind === 'censored') ue.set(u, v.num); }
     }
     const names = [...counts.keys()].sort((a, b) => counts.get(b) - counts.get(a));
+    S.blankVal = blankVal;
+    S.labCounts = counts; S.labNames = names; S.labUnits = units; S.labUnitEx = uex;
+    S.unitCh = S.unitCh || {}; S.labStd = S.labStd || {};
     const cfg = {};
-    const anyKnown = m.lab >= 0 && names.some((n) => E.detectAnalyte(n));
-    for (const n of names) { const an = E.detectAnalyte(n); cfg[n] = S.labCfg[n] || { include: !E.specimenOf(n) && (an !== '' || !anyKnown), analyte: an, out: '', min: null, max: null }; }
+    for (const n of names) { const an = E.detectAnalyte(n); cfg[n] = S.labCfg[n] || { include: nameSuggest(n).keep, analyte: an, out: '', min: null, max: null }; }
     S.labCfg = cfg;
-    S.labNames = names;
-    S.labUnits = units;
-    S.labCounts = counts;
     renderLabList();
   }
-  function unitCell(n, c) {
-    const a = c.analyte ? AN(c.analyte) : null;
-    const um = S.labUnits.get(n) || new Map();
-    // Labs second pass, fix B: a missing, unrecognised or not-convertible unit is left out unless resolved here with a reason
-    const fixes = c.unitFix || {};
-    const problem = (u, r, k, shown) => {
-      const f = fixes[u];
-      const what = r.how === 'missing' ? 'blank, not assumed, left out' : r.how === 'notconv' ? `${shown} has no conversion, left out` : `${shown} not recognised, left out`;
-      const opts = a ? [a.unit, ...Object.keys(a.conv)] : null;
-      const done = f && f.unit != null && String(f.reason || '').trim();
-      const ctl = opts ? `<select data-f="ufu" data-u="${esc(u)}" aria-label="Resolve unit ${esc(u || 'blank')} for ${esc(n)}"><option value="">Resolve as…</option>${opts.map((o) => `<option value="${esc(o)}"${f && f.unit === o ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select>`
-        : `<input type="text" class="w" data-f="ufu" data-u="${esc(u)}" placeholder="unit to use" value="${esc((f && f.unit) || '')}" aria-label="Resolve unit ${esc(u || 'blank')} for ${esc(n)}">`;
-      return `<span class="${done ? '' : 'bad'}">${done ? `${shown} resolved by you as ${esc(f.unit || 'no unit')}` : what}</span> ${k}<br><span class="ufix">${ctl} <input type="text" data-f="ufr" data-u="${esc(u)}" placeholder="reason (required)" value="${esc((f && f.reason) || '')}" aria-label="Reason for resolving unit ${esc(u || 'blank')} for ${esc(n)}"></span>`;
-    };
-    const parts = [...um.entries()].sort((x, y) => y[1] - x[1]).map(([u, k]) => {
-      const r = E.resolveUnit(u, a);
-      const shown = u ? `"${esc(u)}"` : '(blank)';
-      if (!a) return r.how === 'missing' || r.how === 'unknown' ? problem(u, r, k, shown) : `${shown} ${k}`;
-      if (r.how === 'nounit') return `${shown} ${k}`;
-      if (r.how === 'same') return u === r.unit ? `${esc(r.unit)} ${k}` : `${shown} read as ${esc(r.unit)} ${k}`;
-      if (r.how === 'convert') return `${shown} → ${esc(a.unit)} ${k}`;
-      if (r.how === 'spelling') return `${shown} read as ${esc(a.unit)} ${k}`;
-      if (r.how === 'spelling+convert') return `${shown} read as ${esc(r.unit)} → ${esc(a.unit)} ${k}`;
-      return problem(u, r, k, shown);
-    });
-    // every problem unit stays visible so it can be resolved; only plain units collapse after four
-    const prob = parts.filter((x) => /class="ufix"/.test(x)), ok = parts.filter((x) => !/class="ufix"/.test(x));
-    return [...prob, ...ok.slice(0, 4)].join('<br>') + (ok.length > 4 ? `<br>+${ok.length - 4} more` : '');
+  function renderNames() {
+    const names = S.labNames, cfg = S.labCfg;
+    const aOpts = (sel) => `<option value="">Not recognised</option>` + E.ANALYTES.map((a) => `<option value="${a.id}"${a.id === sel ? ' selected' : ''}>${esc(a.name)} (${esc(a.unit)})</option>`).join('');
+    const nk = names.filter((n) => cfg[n].include).length;
+    $('nameSum').textContent = (S.blankVal ? `${S.blankVal} row${S.blankVal === 1 ? '' : 's'} with a blank value ${S.blankVal === 1 ? 'was' : 'were'} removed first. ` : '') + `${names.length} lab name${names.length === 1 ? '' : 's'} found; keeping ${nk}, leaving out ${names.length - nk}${names.length - nk ? ` (${names.filter((n) => !cfg[n].include).reduce((t, n) => t + S.labCounts.get(n), 0)} rows)` : ''}.`;
+    $('nameList').innerHTML = `<thead><tr><th>Name in the export</th><th>Rows</th><th>TAL reads it as</th><th>Your choice</th></tr></thead><tbody>` +
+      names.map((n, i) => {
+        const c = cfg[n]; const sg = nameSuggest(n); const sp = E.specimenOf(n);
+        const sugTxt = sg.keep === c.include ? `TAL's suggestion${sg.why ? ': ' + sg.why : ''}` : `TAL suggests ${sg.keep ? 'keep' : 'leave out'}${sg.why ? ': ' + sg.why : ''}`;
+        return `<tr data-i="${i}" class="${c.include ? '' : 'out'}"><td class="wrap-c">${esc(n || '(blank)')}${sp ? `<span class="pill ${sp === 'other fluid' ? 'fluid' : esc(sp)}">${esc(sp)}</span>` : ''}</td><td>${S.labCounts.get(n)}</td>` +
+          `<td><select data-f="analyte" aria-label="Lab type for ${esc(n)}">${aOpts(c.analyte)}</select></td>` +
+          `<td><select data-f="keep" aria-label="Keep or leave out ${esc(n)}"><option value="1"${c.include ? ' selected' : ''}>Keep</option><option value="0"${c.include ? '' : ' selected'}>Leave out</option></select><span class="src">${esc(sugTxt)}</span></td></tr>`;
+      }).join('') + '</tbody>';
+  }
+  function renderUnits() {
+    const Ls = unitGroups();
+    let open = 0;
+    const html = Ls.map((L) => {
+      const a = L.a;
+      const stdSel = !a && L.list.filter((g) => g.key !== '').length > 1
+        ? ` <label class="small">Standard unit: <select data-f="std" data-lab="${esc(L.lab)}">${L.list.filter((g) => g.key !== '').map((g) => `<option value="${esc(g.key)}"${g.key === L.stdKey ? ' selected' : ''}>${esc(g.label)}</option>`).join('')}</select></label>` : '';
+      const rows = L.list.map((g) => {
+        const sg = unitSuggest(L, g); const ch = chosenAct(L, g);
+        if (!ch.act) open++;
+        const to = L.std || 'no unit';
+        const opts = [['', 'Choose…'], ['default', `Keep as ${to}${g.key === L.stdKey || g.how === 'nounit' ? '' : ' (number not changed)'}`]];
+        if (g.convert) opts.push(['convert', `Convert to ${to} (${g.convert.text.replace(/ \(.*\)$/, '')})`]);
+        opts.push(['exclude', 'Leave out']);
+        const spell = [...g.spell.entries()].sort((x, y) => y[1] - x[1]).map(([u, k]) => `${u ? '"' + esc(u) + '"' : '(blank)'} ${k}`).join(', ');
+        let what = '';
+        if (ch.act === 'convert' && g.convert) what = `${g.ex != null ? `${fmtN(g.ex)} ${esc(g.label)} → ${fmtN(g.convert.example(g.ex))} ${esc(to)}. ` : ''}Source: ${esc(g.convert.src)}`;
+        else if (ch.act === 'default') what = g.key === L.stdKey || g.how === 'nounit' ? 'Used as it is.' : `The number is kept and read as ${esc(to)}${g.ex != null ? ` (${fmtN(g.ex)} stays ${fmtN(g.ex)} ${esc(to)})` : ''}. Marked for review.`;
+        else if (ch.act === 'exclude') what = `${g.rows} row${g.rows === 1 ? '' : 's'} left out, counted in the report.`;
+        const note = ch.mine ? (sg.act && sg.act !== ch.act ? `Your choice (TAL suggested ${ACT_LABEL[sg.act].toLowerCase()}: ${esc(sg.why)})` : 'Your choice') : sg.act ? `TAL's suggestion: ${esc(sg.why)}` : `<span class="bad">${esc(sg.why)}</span>`;
+        return `<tr data-lab="${esc(L.lab)}" data-key="${esc(g.key)}" class="${ch.act ? '' : 'need'}"><td class="wrap-c"><b>${esc(g.label)}</b>${g.spell.size > 1 || (g.key && [...g.spell.keys()][0] !== g.label) ? `<br><span class="mute small">${spell}</span>` : ''}</td><td>${g.rows}</td>` +
+          `<td><select data-f="uact" aria-label="Choice for unit ${esc(g.label)} of ${esc(L.lab)}">${opts.map(([v, t]) => `<option value="${v}"${v === ch.act ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select><span class="src">${note}</span></td><td class="wrap-c small">${what}</td></tr>`;
+      }).join('');
+      return `<div class="ulab"><h4>${esc(L.lab)} <span class="mute small">${a ? `standard unit ${esc(a.unit)}` : 'not a lab TAL knows'}${L.names.length > 1 ? ` · from ${L.names.length} names` : ''}</span>${stdSel}</h4><div class="scroll"><table class="labs stack units-t"><thead><tr><th>Unit in the file</th><th>Rows</th><th>Your choice</th><th>What happens</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+    }).join('');
+    $('unitList').innerHTML = Ls.length ? html : '<p class="note">Keep at least one lab name above.</p>';
+    $('unitSum').innerHTML = open ? `<span class="bad">${open} unit${open === 1 ? '' : 's'} still need${open === 1 ? 's' : ''} your choice before cleaning can run.</span>` : Ls.length ? '<span class="ok">Every unit has a choice.</span>' : '';
+    S.unitOpen = open;
   }
   function renderLabList() {
     const names = S.labNames, cfg = S.labCfg;
-    const anyKnown = S.lab.map.lab >= 0 && names.some((n) => E.detectAnalyte(n));
-    const aOpts = (sel) => `<option value="">Not recognised</option>` + E.ANALYTES.map((a) => `<option value="${a.id}"${a.id === sel ? ' selected' : ''}>${esc(a.name)} (${esc(a.unit)})</option>`).join('');
     const plaus = $('plaus').checked;
-    $('labList').innerHTML = `<thead><tr><th>Use</th><th>Name in the export</th><th>Rows</th><th>Recognised as</th><th>Units found</th><th>Plausibility limits (catch impossible values)</th><th>Name in your output</th></tr></thead><tbody>` +
+    renderNames();
+    renderUnits();
+    $('labList').innerHTML = `<thead><tr><th>Name in the export</th><th>Plausibility limits (catch impossible values)</th><th>Name in your output</th></tr></thead><tbody>` +
       names.map((n, i) => {
-        const c = cfg[n]; const sp = E.specimenOf(n); const a = c.analyte ? AN(c.analyte) : null;
+        const c = cfg[n]; if (!c.include) return '';
+        const a = c.analyte ? AN(c.analyte) : null;
         const lim = a ? S.rules[a.id] || {} : {};
         const dLo = a && plaus ? lim.min ?? a.min : '', dHi = a && plaus ? lim.max ?? a.max : '';
         const u = a ? a.unit : '';
         const src = a ? (plaus ? (/^judgement/i.test(a.src) ? 'Built-in limit: judgement, wide limit to catch errors' : 'Built-in limit, source: ' + a.src) : 'Built-in limits are off') : 'No built-in limit for this lab; type one to use it';
         const own = c.min != null || c.max != null;
-        return `<tr data-i="${i}"><td><input type="checkbox" data-f="include" aria-label="Use ${esc(n)}"${c.include ? ' checked' : ''}></td>` +
-          `<td class="wrap-c">${esc(n || '(blank)')}${sp ? `<span class="pill ${sp === 'other fluid' ? 'fluid' : esc(sp)}">${esc(sp)}</span>` : !c.analyte && anyKnown ? '<span class="pill fluid">not recognised</span>' : ''}</td>` +
-          `<td>${S.labCounts.get(n)}</td><td><select data-f="analyte" aria-label="Lab type for ${esc(n)}">${aOpts(c.analyte)}</select></td>` +
-          `<td><div class="units">${unitCell(n, c)}</div></td>` +
+        return `<tr data-i="${i}"><td class="wrap-c">${esc(n || '(blank)')}</td>` +
           `<td class="rng"><span class="row" style="gap:6px;flex-wrap:nowrap"><input class="w" type="number" step="any" data-f="min" placeholder="${esc(fmtN(dLo)) || 'lowest'}" value="${esc(fmtN(c.min))}" aria-label="Lowest value to keep for ${esc(n)}"><span>to</span><input class="w" type="number" step="any" data-f="max" placeholder="${esc(fmtN(dHi)) || 'highest'}" value="${esc(fmtN(c.max))}" aria-label="Highest value to keep for ${esc(n)}"><span class="mute small">${esc(u)}</span></span><span class="src">${own ? 'Your limit' + (a && plaus ? ` (built-in ${fmtN(dLo)} to ${fmtN(dHi)})` : '') : esc(src)}</span></td>` +
           `<td><input type="text" data-f="out" aria-label="Output name for ${esc(n)}" value="${esc(outName(c, n))}"></td></tr>`;
       }).join('') + '</tbody>';
-    setChip(2, names.some((n) => cfg[n].include) ? 'done' : 'warn');
+    setChip(2, names.some((n) => cfg[n].include) && !S.unitOpen ? 'done' : 'warn');
     renderLabWin();
     changed();
   }
-  $('labList').addEventListener('change', (e) => {
+  function nameChange(e) {
     const tr = e.target.closest('tr[data-i]'); if (!tr) return;
     const n = S.labNames[+tr.dataset.i]; const c = S.labCfg[n]; const f = e.target.dataset.f;
-    if (f === 'include') { c.include = e.target.checked; setChip(2, Object.values(S.labCfg).some((x) => x.include) ? 'done' : 'warn'); renderLabWin(); }
-    if (f === 'ufu' || f === 'ufr') {
-      const u = e.target.dataset.u ?? '';
-      c.unitFix = { ...(c.unitFix || {}) };
-      const cur = { ...(c.unitFix[u] || {}) };
-      if (f === 'ufu') cur.unit = e.target.value.trim(); else cur.reason = e.target.value.trim();
-      if (!cur.unit && !cur.reason) delete c.unitFix[u]; else c.unitFix[u] = cur;
-      if (f === 'ufu' || cur.unit) renderLabList(); else changed();
-      return;
+    if (f === 'keep') { c.include = e.target.value === '1'; renderLabList(); return; }
+    if (f === 'analyte') { S.mapHistory = [...(S.mapHistory || []), { name: n, from: c.analyte ? AN(c.analyte).name : 'not recognised', to: e.target.value ? AN(e.target.value).name : 'not recognised', at: new Date().toISOString() }]; const oldName = outName(c, n); c.analyte = e.target.value; if (!c.out || c.out === oldName) c.out = ''; c.min = null; c.max = null; renderLabList(); return; }
+    if (f === 'out') {
+      const old = outName(c, n); c.out = e.target.value.trim(); const nw = outName(c, n);
+      // unit choices belong to the lab in the output; carry them to the new name when no other kept name still uses the old one
+      if (old !== nw && S.unitCh[old] && !S.labNames.some((m) => m !== n && S.labCfg[m].include && outName(S.labCfg[m], m) === old)) { S.unitCh[nw] = { ...S.unitCh[old], ...(S.unitCh[nw] || {}) }; delete S.unitCh[old]; }
+      renderLabList(); return;
     }
-    if (f === 'analyte') { const oldName = c.analyte ? AN(c.analyte).name : n; S.mapHistory = [...(S.mapHistory || []), { name: n, from: c.analyte ? AN(c.analyte).name : 'not recognised', to: e.target.value ? AN(e.target.value).name : 'not recognised', at: new Date().toISOString() }]; const inp = tr.querySelector('[data-f=out]'); c.analyte = e.target.value; if (!c.out || inp.value === oldName) c.out = ''; c.min = null; c.max = null; renderLabList(); return; }
-    if (f === 'out') { c.out = e.target.value.trim(); renderLabWin(); }
     if (f === 'min' || f === 'max') { const v = e.target.value.trim(); c[f] = v === '' || isNaN(+v) ? null : +v; renderLabList(); return; }
-    changed();
+  }
+  // the full list of conversions TAL can use, with factors and sources (Dec 19 2026)
+  $('convTable').innerHTML = `<thead><tr><th>Lab</th><th>Standard unit</th><th>From</th><th>Factor</th><th>Example</th><th>Source</th></tr></thead><tbody>` +
+    E.conversionTable().map((r) => `<tr><td>${esc(r.lab)}</td><td>${esc(r.std)}</td><td class="wrap-c">${esc(r.from)}</td><td>${esc(r.factor)}</td><td class="wrap-c small">${esc(r.example)}</td><td class="wrap-c small">${esc(r.src)}</td></tr>`).join('') + '</tbody>';
+  $('nameList').addEventListener('change', nameChange);
+  $('labList').addEventListener('change', nameChange);
+  $('unitList').addEventListener('change', (e) => {
+    const f = e.target.dataset.f;
+    if (f === 'std') { S.labStd[e.target.dataset.lab] = e.target.value; renderLabList(); return; }
+    if (f !== 'uact') return;
+    const tr = e.target.closest('tr[data-lab]'); if (!tr) return;
+    const lab = tr.dataset.lab, key = tr.dataset.key;
+    S.unitCh[lab] = { ...(S.unitCh[lab] || {}) };
+    if (e.target.value) S.unitCh[lab][key] = e.target.value; else delete S.unitCh[lab][key];
+    renderLabList();
   });
+  // the choices the engine gets: every unit group of every kept lab, with your choice or TAL's suggestion
+  function unitChoicesCfg() {
+    const out = {};
+    for (const L of unitGroups()) {
+      const units = {};
+      for (const g of L.list) { const ch = chosenAct(L, g); if (ch.act) units[g.key] = ch.act; }
+      out[L.lab] = { units, ...(L.a ? {} : { defaultUnit: L.std }) };
+    }
+    return out;
+  }
   $('plaus').addEventListener('change', () => { if (S.lab) renderLabList(); });
   // a different window for some labs, keyed by output name, since that is how labs are grouped
   function outNames() { return [...new Set((S.labNames || []).filter((n) => S.labCfg[n].include).map((n) => outName(S.labCfg[n], n)))]; }
@@ -459,12 +563,15 @@
     const amode = amodeVal();
     const lm = S.lab.map;
     if (lm.mrn < 0 || lm.value < 0 || lm.date < 0) return { err: 'In step 1, pick the MRN, result value and result date columns.', step: 1 };
-    if (!Object.values(S.labCfg).some((c) => c.include)) return { err: 'In step 2, tick at least one lab.', step: 2 };
+    if (!Object.values(S.labCfg).some((c) => c.include)) return { err: 'In step 2, keep at least one lab name.', step: 2 };
+    renderUnits();
+    if (S.unitOpen) return { err: `In step 2, choose what to do with ${S.unitOpen} unit${S.unitOpen === 1 ? '' : 's'} marked "Choose…". Cleaning runs once every unit has a choice.`, step: 2 };
     const cfg = {
       labRows: labRows(), labHeader: S.lab.header, labRowOffset: labOffset(), labMap: S.lab.map, labs: S.labCfg, singleLabName: $('singleName').value.trim() || 'Lab', dateOrder: dateOrder(), dateOrders: { ...S.dateAns },
       anchorMode: amode, before: Math.max(0, +$('before').value || 0), after: Math.max(0, +$('after').value || 0), labWin: labWindows(), pick: $('pick').value, prefer: $('prefer').value,
       calendar: $('calendar').checked, dup: { exact: $('dedupe').checked, perDay: $('perDay').checked, keep: $('dayKeep').value }, conflict: $('conflict').value, multi: $('multi').value, plausibility: $('plaus').checked, censored: $('censored').value, rules: S.rules,
       censAgg: $('censAgg').value, restore: S.restore || [], mapHistory: S.mapHistory || [],
+      unitChoices: unitChoicesCfg(), unitReview: true, nameReview: true, keepLeftOut: $('keepOut').checked,
       kbase: $('kbase').value, kLook: $('kLook').value.trim() === '' ? null : Math.max(0, +$('kLook').value || 0),
       extra: { on: $('extra').checked, days: Math.max(1, +$('fuDays').value || 7) },
       deid: { on: $('deid').checked, prefix: $('prefix').value.trim(), digits: Math.min(8, Math.max(2, +$('digits').value || 4)), shift: $('shift').checked, shiftMax: Math.max(1, +$('shiftMax').value || 30), key: S.key ? S.key.rows : null },
@@ -554,14 +661,17 @@
     const refBad = R.recs.filter((r) => r.refBad).length;
     $('exBars').innerHTML = `<h3>Left out by cleaning, and why</h3>${ex.length ? ex.map(([k, n]) => bar(k, n, 0, true, Math.max(4, Math.round((n / mx) * 100)))).join('') : '<p class="note">Nothing was left out.</p>'}${conv ? `<p class="note" style="margin-top:10px">${conv} values were converted to a common unit.</p>` : ''}${refBad ? `<p class="note">${refBad === 1 ? '1 row has a reference range that doesn\'t' : refBad + ' rows have reference ranges that don\'t'} fit the unit. They're in the Flagged rows sheet.</p>` : ''}`;
     $('saveKey').hidden = !R.deid;
-    $('saveNote').textContent = 'The workbook has ' + (R.mode === 'none' ? 'the clean results, ' : `one row per ${word()}, every matched value with its date and flags, the missing-data report, coverage by lab, `) + 'every cleaned row, the flagged rows, a methods paragraph, a data dictionary and a log of every rule applied. Headers are frozen and every sheet has filters.';
+    $('saveNote').textContent = 'The workbook has ' + (R.mode === 'none' ? 'the clean results, ' : `one row per ${word()} that has a value, every matched value with its date and flags, the missing-data report, coverage by lab and by window size, results per MRN, `) + 'the plausibility limits used, every kept row, the flagged rows, a methods paragraph, a data dictionary and a log of every rule applied. Headers are frozen and every sheet has filters.';
     $('log').innerHTML = R.log.map((l) => `<li>${esc(l)}</li>`).join('') + `<li>Run at ${esc(S.runStamp)}.</li>`;
     $('saveMsg').textContent = '';
     $('covWrap').hidden = R.mode === 'none';
     renderMissing(R);
+    renderMrnCov(R);
+    renderPlaus(R);
     $('t-pt').hidden = R.mode === 'none';
     if (R.mode === 'none' && $('t-pt').getAttribute('aria-selected') === 'true') selectTab('t-over');
     drawCoverage();
+    if (R.mode !== 'none') renderWinTable(R);
     buildPtList();
     S.tables = E.tables(R);
     const cur = $('tabSel').value;
@@ -577,7 +687,7 @@
     const box = $('revBox'); if (!box) return;
     const S0 = R.summary || { counts: {}, labels: {} };
     const show = E.REVIEW_KEYS.filter((k) => ['imported', 'accepted', 'review', 'excluded'].includes(k.key) || S0.counts[k.key]);
-    box.innerHTML = `<h3 style="margin-top:0">Check before saving</h3><p class="note">Every row stays in the workbook. Accepted rows are used as they are; rows that need review are used, but check the reason; excluded rows are never used in numbers. Press a number to see its rows.</p>` +
+    box.innerHTML = `<h3 style="margin-top:0">Check before saving</h3><p class="note">Every row is counted here. ${R.keepLeftOut ? 'The saved workbook keeps every row, the left-out ones too.' : 'The saved workbook holds only the rows that were kept; tick "Also save the left-out rows" in step 2 to keep the others for checking.'} Accepted rows are used as they are; rows that need review are used, but check the reason; excluded rows are never used in numbers. Press a number to see its rows.</p>` +
       `<div class="revgrid">${show.map((k) => `<button type="button" class="btn alt revbtn" data-rk="${k.key}"${S.revKey === k.key ? ' aria-pressed="true"' : ''}><b>${S0.counts[k.key] ?? 0}</b> ${esc(k.label)}</button>`).join('')}</div>` +
       ((R.idAttn || []).length ? `<p class="note"><b>Patient IDs needing attention:</b> ${R.idAttn.map((g) => `${esc(g.why)} (${g.count || g.ids.length}${R.deid ? '' : ': ' + esc(g.ids.slice(0, 6).join(', ')) + ((g.count || g.ids.length) > 6 ? ', …' : '')})`).join('; ')}</p>` : '') +
       `<div id="revRows"></div>`;
@@ -588,7 +698,7 @@
     const rows = E.reviewRows(R, key);
     const cap = 300;
     const idOf = (r) => (R.deid ? R.pid(r.mrn) : r.mrn);
-    el.innerHTML = `<h4>${esc((E.REVIEW_KEYS.find((k) => k.key === key) || {}).label || '')}: ${rows.length} rows${rows.length > cap ? ` (first ${cap} shown; all are in the All rows cleaned sheet, filter by Status or Reason)` : ''}</h4>` +
+    el.innerHTML = `<h4>${esc((E.REVIEW_KEYS.find((k) => k.key === key) || {}).label || '')}: ${rows.length} rows${rows.length > cap ? ` (first ${cap} shown; all are in the Clean rows detail sheet)` : ''}</h4>` +
       `<div class="scroll"><table class="stack"><thead><tr><th>Row</th><th>${R.deid ? 'Study ID' : 'Patient ID'}</th><th>Lab</th><th>Original value</th><th>Original unit</th><th>Clean value</th><th>Status</th><th>Reason</th><th></th></tr></thead><tbody>` +
       rows.slice(0, cap).map((r) => {
         const canRestore = r.excluded === 'outside plausibility limit';
@@ -610,6 +720,34 @@
     const ub = e.target.closest('[data-unrestore]');
     if (ub && S.res) { S.restore = (S.restore || []).filter((x) => String(x.row) !== ub.dataset.unrestore); doRun(); }
   });
+  // Selim, Dec 18 2026 round 2: per MRN, how many results the lab file has, after cleaning, and inside the window
+  function renderMrnCov(R) {
+    const M = R.mrnCov;
+    $('mrnWrap').hidden = !M;
+    if (!M) return;
+    const L1 = R.labs.length === 1;
+    const t = R.labs.map((l) => { const x = M.tot[l]; return `${L1 ? '' : esc(l) + ': '}${x.anyRaw} have a result in the lab file, ${x.anyClean} after cleaning, ${x.anyWin} inside the window`; }).join('; ');
+    $('mrnNote').textContent = `${M.nAnchorMrn} MRN${M.nAnchorMrn === 1 ? '' : 's'} in the anchor dates. ${t}. ${M.notInLab} ${M.notInLab === 1 ? 'is' : 'are'} not in the lab file at all, and ${M.labOnly} MRN${M.labOnly === 1 ? '' : 's'} in the lab file ${M.labOnly === 1 ? 'has' : 'have'} no anchor date. Results are counted once per date and value. The MRN coverage sheet in the workbook lists every MRN.`;
+    const only = $('mrnZero').checked;
+    const rows = M.rows.filter((r) => !only || (r.inAnchor && R.labs.every((l) => !r.per[l].win)));
+    const cap = 200;
+    const head = R.labs.flatMap((l) => (L1 ? ['In the lab file', 'After cleaning', 'Inside the window'] : [`${l}: lab file`, `${l}: clean`, `${l}: window`]));
+    $('mrnTable').innerHTML = `<thead><tr><th>${R.deid ? 'Study ID' : 'MRN'}</th><th>Anchor file</th><th>Lab file</th>${head.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>` +
+      rows.slice(0, cap).map((r) => `<tr><td>${esc(r.id)}</td><td>${r.inAnchor ? 'Yes' : 'No'}</td><td>${r.inLab ? 'Yes' : '<span class="bad">No</span>'}</td>${R.labs.map((l) => `<td>${r.per[l].raw}</td><td>${r.per[l].clean}</td><td>${r.per[l].win || (r.inAnchor ? '<span class="bad">0</span>' : 0)}</td>`).join('')}</tr>`).join('') + '</tbody>';
+    $('mrnMore').textContent = rows.length > cap ? `Showing the first ${cap} of ${rows.length}. All are in the MRN coverage sheet.` : '';
+  }
+  $('mrnZero').addEventListener('change', () => { if (S.res) renderMrnCov(S.res); });
+  function renderPlaus(R) {
+    const P = E.plausRows(R);
+    $('plWrap').hidden = !P.length;
+    $('plTable').innerHTML = `<thead><tr><th>Lab</th><th>Range kept</th><th>Used</th><th>Where it comes from</th><th>Rows removed</th></tr></thead><tbody>` +
+      P.map((r) => `<tr><td>${esc(r.lab)}</td><td>${r.lo ?? '…'} to ${r.hi ?? '…'} ${esc(r.unit)}</td><td>${r.used ? 'Yes' : 'No, built-in limits are off'}</td><td class="wrap-c small">${esc(r.src)}</td><td>${r.removed}${r.removed ? ` (${r.below} below, ${r.above} above)` : ''}${r.restored ? `; ${r.restored} restored by you` : ''}</td></tr>`).join('') + '</tbody>';
+  }
+  function renderWinTable(R) {
+    const W = E.windowCoverage(R);
+    $('winTable').innerHTML = `<thead><tr><th>Window</th>${R.labs.map((l) => `<th>${esc(l)}</th>`).join('')}</tr></thead><tbody>` +
+      W.rows.map((r) => `<tr${r.mine ? ' class="tot"' : ''}><td>${esc(r.label)}</td>${R.labs.map((l) => `<td>${r.per[l].n} (${r.per[l].pct === '' ? '0' : r.per[l].pct}%)</td>`).join('')}</tr>`).join('') + '</tbody>';
+  }
   function renderMissing(R) {
     const M = R.missing;
     $('missWrap').hidden = !M;
@@ -817,7 +955,8 @@
     const hdr = labRows()[S.lab.header] || [];
     const named = (h, i) => (i >= 0 ? String(h[i] ?? '') : null);
     const r = {
-      app: 'lab-cleaner', version: 4, mode: S.mode, saved: S.runStamp || '',
+      app: 'lab-cleaner', version: 5, mode: S.mode, saved: S.runStamp || '',
+      unitChoices: S.unitCh || {}, labStd: S.labStd || {}, keepLeftOut: $('keepOut').checked,
       labColumns: Object.fromEntries(LAB_KEYS.map(([k]) => [k, named(hdr, S.lab.map[k])])), dateOrder: dateOrder(), dateOrders: { ...S.dateAns },
       labs: Object.fromEntries((S.labNames || []).map((n) => [n, S.labCfg[n]])),
       anchor: { mode: document.querySelector('input[name=amode]:checked').value, multi: $('multi').value, fixedDate: $('fixedDate').value, fixedLabel: $('fixedLabel').value },
@@ -865,6 +1004,23 @@
         // setups from version 2 kept a window per lab on the lab itself
         if (c.before != null || c.after != null) S.labWin[outName(S.labCfg[n], n)] = { before: c.before ?? null, after: c.after ?? null };
       }
+      // version 5 (unit review): your unit choices per lab. An older setup's unit resolutions ("read this unit as X, reason")
+      // become "Keep" when X is the lab's standard unit; any other resolution is left for you to choose again.
+      S.unitCh = {}; S.labStd = r.labStd && typeof r.labStd === 'object' ? { ...r.labStd } : {};
+      const VA = new Set(['default', 'convert', 'exclude']);
+      for (const [lab, m] of Object.entries(r.unitChoices && typeof r.unitChoices === 'object' ? r.unitChoices : {})) S.unitCh[lab] = Object.fromEntries(Object.entries(m || {}).filter(([, v]) => VA.has(v)));
+      let oldFix = 0;
+      for (const [n, c] of Object.entries(S.labCfg)) {
+        if (!c.unitFix) continue;
+        const a = c.analyte ? AN(c.analyte) : null; const lab = outName(c, n);
+        for (const [u, f] of Object.entries(c.unitFix)) {
+          if (!f || !String(f.reason || '').trim()) continue;
+          const key = E.unitGroup(u, a).key;
+          if (a && f.unit && E.normUnit(f.unit) === a.unit && !(S.unitCh[lab] || {})[key]) { S.unitCh[lab] = { ...(S.unitCh[lab] || {}), [key]: 'default' }; oldFix++; }
+          else notes.push(`the unit resolution for ${u ? '"' + u + '"' : 'blank units'} of ${n} (choose it again in step 2)`);
+        }
+      }
+      setVal('keepOut', !!r.keepLeftOut);
       buildLabList();
       if (A.mode === 'sheet' && A.sheet && anchorBook() && anchorBook().sheets[A.sheet]) {
         $('aSheetSel').value = A.sheet; selectAnchorSheet();

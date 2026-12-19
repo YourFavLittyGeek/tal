@@ -221,10 +221,24 @@ table.miss td .btn{min-height:36px;padding:6px 12px;font-size:13px}
   </section>
 
   <section class="step" id="s2" data-page="2" hidden>
-    <div class="step-h"><span class="num">2</span><div><h2>Clean</h2><p class="mute small">Values that can't be real are left out (never deleted from your file) and units are made the same for each lab. Check the list, then go on. Type your own lowest or highest to change a plausibility limit. Plausibility limits only catch impossible values; they are not reference intervals or diagnostic cut-offs. A row with a blank or unknown unit is left out unless you resolve the unit here, with a reason.</p></div></div>
+    <div class="step-h"><span class="num">2</span><div><h2>Clean</h2><p class="mute small">Three short checks. First pick which lab names belong in this file. Then choose what to do with each unit. Last, check the plausibility limits. Rows you leave out are counted in the report, but the saved Excel file holds only the clean rows you kept.</p></div></div>
+    <h3>1. Which lab names belong in this file</h3>
+    <p class="note">One lab is often written several ways (Hb, Hemoglobin, Hgb external). Keep every name that is your lab. Leave out names that got in by mistake, such as Hb% or MCV in a hemoglobin file.</p>
+    <div class="check" id="nameSum"></div>
+    <div class="scroll"><table class="labs stack" id="nameList"></table></div>
+    <h3 style="margin-top:16px">2. Units for each kept lab</h3>
+    <p class="note">For each unit, choose Keep (the number stays as it is and is read as the lab's standard unit), Convert (TAL does the math: exactly for units of the same kind, such as mg/dL and g/dL, and otherwise only with a factor that has a published source), or Leave out. Cleaning runs once every unit has a choice.</p>
+    <div class="check" id="unitSum"></div>
+    <div id="unitList"></div>
+    <details id="convList" style="margin-top:8px"><summary>All units and conversion factors TAL uses, with sources</summary>
+      <p class="note">Convert is offered only from this list. Mass (mg, g) is never converted to an amount (mmol) without a listed factor, because that needs a molar mass. The same list is saved in the Conversion factors sheet.</p>
+      <div class="scroll"><table class="labs stack" id="convTable"></table></div>
+    </details>
+    <h3 style="margin-top:16px">3. Plausibility limits and output names</h3>
     <label class="chk"><input type="checkbox" id="plaus" checked> Use the built-in plausibility limits (limits you type always apply)</label>
     <div class="scroll"><table class="labs stack" id="labList"></table></div>
-    <p class="note" style="margin-top:10px">Urine, CSF and other fluid tests start unticked, because their units and ranges differ from blood. Give two names the same output name to merge them, for example "PLATELET COUNT" and "Platelets". Ranges marked "judgement" are wide limits for catching errors, not clinical cut-offs.</p>
+    <p class="note" style="margin-top:10px">Plausibility limits only catch impossible values; they are not reference intervals or diagnostic cut-offs. Ranges marked "judgement" are wide limits for catching errors. Give two names the same output name to merge them.</p>
+    <label class="chk"><input type="checkbox" id="keepOut"> Also save the left-out rows in the Excel file, for checking (off by default)</label>
     <div class="grid" style="margin-top:14px"><label class="f"><b>Results like "&lt;0.2" or "&gt;8.0"</b><select id="censored"><option value="keep">Keep the number and mark it</option><option value="half">Use half the limit for "&lt;" values</option><option value="exclude">Leave them out</option></select></label>
       <label class="f"><b>Means and medians that would include them</b><select id="censAgg"><option value="block">Don't compute (blank, with the reason)</option><option value="asset">Compute with the value at the limit (named in the output)</option></select></label></div>
     <p class="note">A result like "&lt;0.2" is not an exact number. It stays in every table with its qualifier. By default TAL won't average it with other values.</p>
@@ -434,6 +448,18 @@ table.miss td .btn{min-height:36px;padding:6px 12px;font-size:13px}
         <p class="note" id="covNote"></p>
         <svg id="covSvg" role="img" aria-label="Share of anchors with a result for each window size"></svg>
         <div class="legend" id="covLegend"></div>
+        <div class="scroll"><table class="miss stack" id="winTable" style="margin-top:10px"></table></div>
+      </div>
+      <div id="mrnWrap">
+        <h3 style="margin-top:4px">Results per MRN</h3>
+        <p class="note" id="mrnNote"></p>
+        <label class="chk"><input type="checkbox" id="mrnZero"> Only MRNs with no result inside the window</label>
+        <div class="scroll"><table class="miss stack" id="mrnTable"></table></div>
+        <p class="note" id="mrnMore"></p>
+      </div>
+      <div id="plWrap">
+        <h3 style="margin-top:4px">Plausibility limits used</h3>
+        <div class="scroll"><table class="miss stack" id="plTable"></table></div>
       </div>
       <div id="missWrap">
         <h3 style="margin-top:4px">Missing data</h3>

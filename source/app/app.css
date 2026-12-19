@@ -259,6 +259,7 @@ html[data-rt-theme=light] #labView{--ink:#1d1d1f;--mute:#6e6e73;--line:rgba(0,0,
 #labView .btn.alt{background:transparent!important;color:var(--ink)!important}
 #labView .lede,#labView ol.log{color:var(--ink2)!important}
 #labView .labs .bad{color:var(--orange)!important}
+#labView .ulab{margin:10px 0 14px}#labView .ulab h4{margin:0 0 6px;font-size:15px}#labView .labs tr.out td{opacity:.55}#labView .labs tr.out td:last-child{opacity:1}#labView .labs tr.need td{background:rgba(255,159,10,.12)}#labView .labs .src{display:block;font-size:12px;color:var(--mute)}
 #labView h1{font-weight:700!important;letter-spacing:-.02em}
 #labView .chart,#labView #viz,#labView .tl{--ink:#f3f8fd;--mute:#a8c2db;--line:#24527f;--sky:#8fd3ff;--pink:#ff5c8a;--ok:#7be0b0;--warn:#ffcf70;--deep:#071b31;--bg:#0a2540;background:#0b1d33!important;color:#f3f8fd}
 #labView .rail{z-index:10}

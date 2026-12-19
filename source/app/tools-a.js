@@ -21,15 +21,27 @@
   ];
   const labRun = (t, P, extra) => {
     const map = { mrn: RT.ci(t, P.lmrn), lab: RT.ci(t, P.llab), value: RT.ci(t, P.lval), unit: RT.ci(t, P.lunit), range: RT.ci(t, P.lrange), date: RT.ci(t, P.ldate) };
-    return E.run({ labRows: [t.cols, ...t.rows], labHeader: 0, labMap: map, singleLabName: 'Lab', dateOrder: RT.dateOrder, dateOrders: RT.labDateOrders(), plausibility: P.plaus !== false, censored: P.cens || 'keep', censAgg: P.censagg === 'asset' ? 'asset' : 'block', unitFix: parseUnitFix(P.unitfix), restore: parseRestore(P.restore), random: Math.random, deid: { on: false }, ...extra });
+    return E.run({ labRows: [t.cols, ...t.rows], labHeader: 0, labMap: map, singleLabName: 'Lab', dateOrder: RT.dateOrder, dateOrders: RT.labDateOrders(), plausibility: P.plaus !== false, censored: P.cens || 'keep', censAgg: P.censagg === 'asset' ? 'asset' : 'block', unitFix: parseUnitFix(P.unitfix), unitChoices: parseUnitChoice(P.unitchoice), keepLeftOut: !!P.keepout, restore: parseRestore(P.restore), random: Math.random, deid: { on: false }, ...extra });
   };
   // Labs second pass: unit resolutions and restorations typed one per line, parts separated by "|"
   //   unit:    Lab name | unit in the file (empty for a blank unit) | unit to use | reason
   //   restore: source row number | reason
   const lines = (x) => String(x || '').split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
   const parseUnitFix = (x) => lines(x).map((l) => { const [lab, from, unit, ...why] = l.split('|').map((p) => p.trim()); return { lab: lab || '', from: from || '', unit: unit || '', reason: why.join(' | ').trim() }; }).filter((f) => f.lab);
+  // unit review (Dec 2026): Lab name | unit in the file (empty for blank) | keep, convert or exclude
+  const ACT = { keep: 'default', default: 'default', standard: 'default', convert: 'convert', exclude: 'exclude', 'leave out': 'exclude', out: 'exclude' };
+  const parseUnitChoice = (x) => {
+    const out = {};
+    for (const l of lines(x)) {
+      const [lab, unit, act] = l.split('|').map((p) => p.trim());
+      const a = ACT[String(act || '').toLowerCase()];
+      if (!lab || !a) continue;
+      (out[lab] || (out[lab] = { units: {} })).units[E.unitGroup(unit || '', null).key] = a;
+    }
+    return Object.keys(out).length ? out : undefined;
+  };
   const parseRestore = (x) => lines(x).map((l) => { const [row, ...why] = l.split('|').map((p) => p.trim()); return { row, reason: why.join(' | ').trim() }; }).filter((f) => f.row);
-  const reviewTiles = (res) => { const c = (res.summary || {}).counts || {}; return RT.tiles([[c.accepted ?? 0, 'accepted'], [c.review ?? 0, 'need review'], [c.excluded ?? 0, 'excluded from the numbers'], [(c.missingUnit ?? 0) + (c.unknownUnit ?? 0) + (c.notConv ?? 0), 'unit problems']]); };
+  const reviewTiles = (res) => { const c = (res.summary || {}).counts || {}; return RT.tiles([[c.accepted ?? 0, 'accepted'], [c.review ?? 0, 'need review'], [c.excluded ?? 0, 'excluded from the numbers'], [(c.missingUnit ?? 0) + (c.unknownUnit ?? 0) + (c.notConv ?? 0) + (c.unitOut ?? 0) + (c.unitNone ?? 0), 'unit problems or units left out']]); };
   const sheetOf = (T, name) => { const s = T.find((x) => x.name === name); return s ? RT.fromAoa([s.head, ...s.rows]) : null; };
   // joins a separate "<" / ">" column back onto the value so the engine reads it (keeps chained Labs steps from losing it)
   const withQual = (t, P) => {
@@ -47,6 +59,8 @@
       { key: 'cens', label: 'Values like "<0.2"', type: 'select', def: 'keep', options: [['keep', 'Keep the number'], ['half', 'Use half the limit'], ['exclude', 'Leave them out']] },
       { key: 'censagg', label: 'Means and medians with values like "<0.2"', type: 'select', def: 'block', options: [['block', 'Do not compute (leave blank with the reason)'], ['asset', 'Compute with the value at the limit (named in the output)']], help: 'A "<" or ">" value is not an exact number.' },
       { key: 'unitfix', label: 'Units you resolve (optional)', type: 'textarea', def: '', help: 'One per line: Lab name | unit in the file (empty if blank) | unit to use | reason. Rows with a missing or unknown unit are left out unless you resolve them here, with a reason.' },
+      { key: 'unitchoice', label: 'Your choice for each unit (optional)', type: 'textarea', def: '', help: 'One per line: Lab name | unit in the file (empty if blank) | keep, convert or exclude. Keep = treat the number as the lab\'s standard unit; convert = use the listed conversion factor (only where TAL has one with a source); exclude = leave those rows out. Units not listed are read as before.' },
+      { key: 'keepout', label: 'Also save the left-out rows (for checking)', type: 'bool', def: false, help: 'Off: the saved file holds only the rows that were kept; left-out rows are still counted in the Review summary.' },
       { key: 'restore', label: 'Values to restore after a plausibility limit (optional)', type: 'textarea', def: '', help: 'One per line: source row number | reason. Only for values left out by a plausibility limit; they are marked for review.' },
       { key: 'fixdate', label: 'One anchor date for everyone (if no anchor table)', type: 'date', def: '', ifNoIn: 'other', help: 'For example 2024-01-31. Leave empty to clean only.' },
       { key: 'dup', label: 'Repeats (clean only)', type: 'select', def: 'none', ifNoIn: 'other', options: [['none', 'Keep all'], ['exact', 'Remove exact repeats'], ['day', 'One result per patient, lab and day (first)']] },
@@ -66,7 +80,7 @@
         const out = sheetOf(T, 'Clean results');
         const left = Object.entries(res.exCounts || {}).sort((x, y) => y[1] - x[1]);
         return {
-          table: out, extras: ['All rows cleaned', 'Flagged rows', 'Review summary', 'Provenance'].map((n) => ({ name: n, table: sheetOf(T, n) })).filter((x) => x.table),
+          table: out, extras: ['All rows cleaned', 'Clean rows detail', 'Flagged rows', 'Plausibility limits', 'Lab names', 'Unit choices', 'Review summary', 'Provenance'].map((n) => ({ name: n, table: sheetOf(T, n) })).filter((x) => x.table),
           report: [RT.tiles([[res.recs.length, 'rows read'], [out.rows.length, 'rows kept'], [res.recs.length - out.rows.length, 'rows left out'], [res.labs.length, 'labs']]), reviewTiles(res), left.length ? RT.bars('Rows left out, by reason', left.map(([k, n]) => [k, n])) : RT.note('No rows were left out.')],
           log: res.log,
         };
@@ -78,12 +92,12 @@
         extra = { anchorMode: 'sheet', anchorRows: [A.cols, ...A.rows], anchorHeader: 0, anchorMap: { mrn: RT.ci(A, P.amrn), dates: [{ col: RT.ci(A, P.adate), name: P.adate }], label: -1 }, multi: P.multi || 'first', ...win };
       } else extra = { anchorMode: 'fixed', fixedDate: fixed, fixedLabel: 'Fixed date', ...win };
       const res = labRun(t, P, extra);
-      const T = E.tables(res, {});
+      const T = E.tables(res, { keepBlank: true });
       // the wide sheet is "One row per anchor date" when every anchor date is kept (multi = each)
       const out = sheetOf(T, 'One row per patient') || sheetOf(T, 'One row per anchor date');
       const miss = res.missing;
       return {
-        table: out, extras: ['Matched values', 'Missing data', 'Coverage by lab', 'All rows cleaned', 'Review summary', 'Provenance'].map((n) => ({ name: n, table: sheetOf(T, n) })).filter((x) => x.table),
+        table: out, extras: ['Matched values', 'Missing data', 'Coverage by lab', 'Window coverage', 'MRN coverage', 'Plausibility limits', 'All rows cleaned', 'Clean rows detail', 'Lab names', 'Unit choices', 'Review summary', 'Provenance'].map((n) => ({ name: n, table: sheetOf(T, n) })).filter((x) => x.table),
         report: [RT.tiles([[out.rows.length, A ? 'rows (patients or anchor dates)' : 'patients'], [res.labs.length, 'labs'], [miss ? RT.round((miss.na / Math.max(1, miss.cells)) * 100, 1) + '%' : '', 'cells missing'], [`${win.before} / ${win.after}`, 'days before / after']]),
           reviewTiles(res), miss ? RT.bars('% missing per lab', miss.per.map((x) => [x.lab, RT.round((x.na / Math.max(1, x.total)) * 100, 1)]), '%') : RT.note('')],
         log: res.log,
