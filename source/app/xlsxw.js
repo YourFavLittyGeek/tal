@@ -71,7 +71,7 @@
     const widths = head.map((h, j) => {
       if (meta.width && meta.wrap) return meta.width;
       let w = Math.min(28, String(h).length + 2);
-      for (const r of rows.slice(0, 300)) { const c = conv ? conv(r[j]) : r[j]; const l = c && typeof c === 'object' ? (c.t ? 17 : 11) : String(c ?? '').length + 1; if (l > w) w = l; }
+      for (const r of rows.slice(0, 300)) { const c = conv ? conv(r[j], j) : r[j]; const l = c && typeof c === 'object' ? (c.t ? 17 : 11) : String(c ?? '').length + 1; if (l > w) w = l; }
       return Math.min(meta.wrap ? 80 : 50, Math.max(8, w));
     });
     out.push('<cols>' + widths.map((w, j) => `<col min="${j + 1}" max="${j + 1}" width="${w}" customWidth="1"/>`).join('') + '</cols><sheetData>');
@@ -95,7 +95,7 @@
         if (meta.wrap) s = ST.wrap;
         if (j === meta.flagCol && r[j]) s = ST.flag;
         if (j === meta.abnCol && (r[j] === 'H' || r[j] === 'L')) s = ST.abn;
-        line += cell((colRefs[j] || col(j)) + n, conv ? conv(r[j]) : r[j], s);
+        line += cell((colRefs[j] || col(j)) + n, conv ? conv(r[j], j) : r[j], s);
       }
       out.push(line + '</row>');
       if (out.length >= 4000) { yield out.join(''); out = []; if (onRows) await onRows(4000); }

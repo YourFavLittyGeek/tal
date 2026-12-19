@@ -79,6 +79,29 @@
     const v1 = { cols: ['MRN', 'Age', 'Sex', 'Outcome'], rows: mrns.slice(0, 12).map((m, i) => [m, C.rows[i][1], C.rows[i][2], C.rows[i][14]]) };
     const v2 = RT.copy(v1); v2.rows[2][1] = v2.rows[2][1] + 1; v2.rows[5][3] = v2.rows[5][3] ? 0 : 1; v2.rows.splice(8, 1); v2.rows.push([mrns[20], 61, 'F', 0]); v2.cols.push('Site'); v2.rows.forEach((r) => r.push('A'));
     tables['Cohort v1'] = v1; tables['Cohort v2'] = v2;
+    // made-up encounters for the Last encounter finder (Dec 19 2026): long date-times in several styles, blanks, year 9999
+    // placeholders, future visits (2030 and later) and a few unreadable dates. Own random numbers, so the tables above do not change.
+    { let b = 4421; const r2 = () => { b |= 0; b = (b + 0x6d2b79f5) | 0; let x = Math.imul(b ^ (b >>> 15), 1 | b); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
+      const i2 = (lo, hi) => lo + Math.floor(r2() * (hi - lo + 1)), p2 = (arr) => arr[Math.floor(r2() * arr.length)];
+      const kinds = ['Office visit', 'Telephone', 'ED visit', 'MRI', 'Lab draw', 'Video visit'];
+      const styles = [
+        (d, h, mi) => `${d.m}/${d.d}/${d.y} ${((h + 11) % 12) + 1}:${String(mi).padStart(2, '0')}:00 ${h < 12 ? 'AM' : 'PM'}`,
+        (d, h, mi) => `${d.y}-${String(d.m).padStart(2, '0')}-${String(d.d).padStart(2, '0')}T${String(h).padStart(2, '0')}:${String(mi).padStart(2, '0')}`,
+        (d, h, mi) => `${d.y}-${String(d.m).padStart(2, '0')}-${String(d.d).padStart(2, '0')} ${String(h).padStart(2, '0')}:${String(mi).padStart(2, '0')}:00`,
+        (d) => `${String(d.d).padStart(2, '0')}-${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.m - 1]}-${d.y}`,
+        (d, h, mi) => Math.round((Date.UTC(d.y, d.m - 1, d.d) / DAY + 25569 + (h * 60 + mi) / 1440) * 1000) / 1000,
+        (d) => `${d.y}${String(d.m).padStart(2, '0')}${String(d.d).padStart(2, '0')}`,
+      ];
+      const ENC = { cols: ['MRN', 'Encounter Date', 'Encounter Type'], rows: [] };
+      mrns.slice(0, 24).forEach((m, k) => {
+        const nEnc = i2(1, 6);
+        for (let j = 0; j < nEnc; j++) { const ms = Date.UTC(2019, 0, 1) + i2(0, 2400) * DAY, x = new Date(ms); ENC.rows.push([m, p2(styles)({ y: x.getUTCFullYear(), m: x.getUTCMonth() + 1, d: x.getUTCDate() }, i2(7, 18), i2(0, 59)), p2(kinds)]); }
+        if (k % 4 === 0) ENC.rows.push([m, p2(['12/31/9999', '9999-12-31 00:00:00', '12/31/9999 12:00:00 AM']), 'Scheduled visit']);
+        if (k % 5 === 1) ENC.rows.push([m, `0${i2(1, 9)}/1${i2(0, 9)}/203${i2(0, 4)} 09:30 AM`, 'Scheduled visit']);
+        if (k % 7 === 2) ENC.rows.push([m, '', p2(kinds)]);
+      });
+      ENC.rows.push([mrns[24], '12/31/9999', 'Scheduled visit'], [mrns[24], '', 'Telephone'], [mrns[25], 'pending', 'Office visit'], [mrns[3], 'see note', 'Telephone'], ['', '2024-05-02 10:00', 'Office visit']);
+      tables['Encounters'] = ENC; }
     return { tables, start: 'Lab export' };
   };
   RT.SAMPLE_TEXT = {

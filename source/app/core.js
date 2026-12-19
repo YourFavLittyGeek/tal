@@ -171,9 +171,10 @@
 
   /* ---------- saving ---------- */
   const ISO_RE = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?$/;
-  const isoCell = (v) => { if (typeof v === 'string' && v.length >= 10 && v.length <= 16) { const m = ISO_RE.exec(v); if (m) return { d: Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0)), t: !!m[4] }; } return v; };
+  const isoCell = (v) => { if (typeof v === 'string' && v.length >= 10 && v.length <= 16) { const m = ISO_RE.exec(v); if (m && (+m[1] > 1900 || (+m[1] === 1900 && +m[2] >= 3))) return { d: Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0)), t: !!m[4] }; } return v; }; // dates before 1900-03-01 stay text: Excel can't show years before 1900 (LF-5) and counts a false 1900-02-29 (LG-2)
   // no copy of the rows: date text is turned into Excel dates while the file is written
-  RT.toSheet = (name, t) => ({ name: String(name).replace(/[\\/?*[\]:]/g, ' ').slice(0, 31) || 'Sheet', head: t.cols, rows: t.rows, conv: isoCell, meta: { freezeCols: 1 } });
+  // t.textCols (optional, Dec 19 2026): column indexes saved exactly as written, never turned into Excel dates (for "as written" columns)
+  RT.toSheet = (name, t) => ({ name: String(name).replace(/[\\/?*[\]:]/g, ' ').slice(0, 31) || 'Sheet', head: t.cols, rows: t.rows, conv: t.textCols && t.textCols.length ? (v, j) => (t.textCols.includes(j) ? v : isoCell(v)) : isoCell, meta: { freezeCols: 1 } });
   RT.toXlsx = async (named, opts) => { const seen = []; return root.XlsxW.build(named.map(({ name, table }) => { const s = RT.toSheet(name, table); s.name = RT.uniq(s.name, seen).slice(0, 31); seen.push(s.name); return s; }), opts); };
   RT.toCsv = (t) => { const q = (v) => { const s = RT.str(v); return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; }; return '﻿' + [t.cols, ...t.rows].map((r) => r.map(q).join(',')).join('\r\n'); };
   RT.save = async (filename, data, mime) => {

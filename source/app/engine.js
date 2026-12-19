@@ -16,7 +16,7 @@
     let s = String(v).trim();
     if (!s) return null;
     if (/^\d+(\.\d+)?$/.test(s)) { const n = +s; return n > 20000 && n < 80000 ? serialToMs(n) : null; }
-    let h = 0, mi = 0, se = 0, m, y, mo, d;
+    let h = 0, mi = 0, se = 0, m, y, mo, d, yd = 4; // yd: how many digits the year was written with
     const t = s.match(/(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?\s*([ap]\.?\s?m\.?)?/i);
     if (t) {
       h = +t[1]; mi = +t[2]; se = +(t[3] || 0);
@@ -26,16 +26,19 @@
     }
     if ((m = s.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})/))) { y = +m[1]; mo = +m[2]; d = +m[3]; }
     else if ((m = s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})\b/))) {
-      const a = +m[1], b = +m[2]; y = +m[3];
+      const a = +m[1], b = +m[2]; y = +m[3]; yd = m[3].length;
       if (order === 'dmy') { d = a; mo = b; } else if (order === 'mdy') { mo = a; d = b; }
       else { mo = a; d = b; if (mo > 12 && d <= 12) { mo = b; d = a; } }
     }
-    else if ((m = s.match(/^(\d{1,2})[-\s]([a-z]{3})[a-z]*\.?[-\s,]+(\d{2,4})\b/i))) { d = +m[1]; mo = MON[m[2].toLowerCase()]; y = +m[3]; }
+    else if ((m = s.match(/^(\d{1,2})[-\s]([a-z]{3})[a-z]*\.?[-\s,]+(\d{2,4})\b/i))) { d = +m[1]; mo = MON[m[2].toLowerCase()]; y = +m[3]; yd = m[3].length; }
     else if ((m = s.match(/^([a-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})\b/i))) { mo = MON[m[1].toLowerCase()]; d = +m[2]; y = +m[3]; }
     else return null;
-    if (y < 100) y += y < 50 ? 2000 : 1900;
+    // Dec 19 2026 (Last encounter audit LE-3): only a year written with one or two digits (3/14/25) gets 2000 or 1900 added;
+    // a four-digit year like 0001 stays year 1 (a placeholder), not 2001.
+    if (yd <= 2 && y < 100) y += y < 50 ? 2000 : 1900;
     if (!mo || mo > 12 || d < 1 || d > 31) return null;
-    const ms = Date.UTC(y, mo - 1, d, h, mi, se);
+    let ms = Date.UTC(y, mo - 1, d, h, mi, se);
+    if (y < 100) { const x = new Date(0); x.setUTCFullYear(y, mo - 1, d); x.setUTCHours(h, mi, se, 0); ms = x.getTime(); } // Date.UTC reads years 0-99 as 1900-1999
     if (new Date(ms).getUTCDate() !== d) return null;
     return ms;
   }
@@ -56,7 +59,7 @@
   function fmtDate(ms, withTime) {
     if (ms == null) return '';
     const x = new Date(ms);
-    const s = `${x.getUTCFullYear()}-${pad(x.getUTCMonth() + 1)}-${pad(x.getUTCDate())}`;
+    const s = `${String(x.getUTCFullYear()).padStart(4, '0')}-${pad(x.getUTCMonth() + 1)}-${pad(x.getUTCDate())}`;
     return withTime && ms % DAY ? `${s} ${pad(x.getUTCHours())}:${pad(x.getUTCMinutes())}` : s;
   }
 

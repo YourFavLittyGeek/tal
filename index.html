@@ -1199,7 +1199,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     let s = String(v).trim();
     if (!s) return null;
     if (/^\d+(\.\d+)?$/.test(s)) { const n = +s; return n > 20000 && n < 80000 ? serialToMs(n) : null; }
-    let h = 0, mi = 0, se = 0, m, y, mo, d;
+    let h = 0, mi = 0, se = 0, m, y, mo, d, yd = 4; // yd: how many digits the year was written with
     const t = s.match(/(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?\s*([ap]\.?\s?m\.?)?/i);
     if (t) {
       h = +t[1]; mi = +t[2]; se = +(t[3] || 0);
@@ -1209,16 +1209,19 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     }
     if ((m = s.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})/))) { y = +m[1]; mo = +m[2]; d = +m[3]; }
     else if ((m = s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})\b/))) {
-      const a = +m[1], b = +m[2]; y = +m[3];
+      const a = +m[1], b = +m[2]; y = +m[3]; yd = m[3].length;
       if (order === 'dmy') { d = a; mo = b; } else if (order === 'mdy') { mo = a; d = b; }
       else { mo = a; d = b; if (mo > 12 && d <= 12) { mo = b; d = a; } }
     }
-    else if ((m = s.match(/^(\d{1,2})[-\s]([a-z]{3})[a-z]*\.?[-\s,]+(\d{2,4})\b/i))) { d = +m[1]; mo = MON[m[2].toLowerCase()]; y = +m[3]; }
+    else if ((m = s.match(/^(\d{1,2})[-\s]([a-z]{3})[a-z]*\.?[-\s,]+(\d{2,4})\b/i))) { d = +m[1]; mo = MON[m[2].toLowerCase()]; y = +m[3]; yd = m[3].length; }
     else if ((m = s.match(/^([a-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})\b/i))) { mo = MON[m[1].toLowerCase()]; d = +m[2]; y = +m[3]; }
     else return null;
-    if (y < 100) y += y < 50 ? 2000 : 1900;
+    // Dec 19 2026 (Last encounter audit LE-3): only a year written with one or two digits (3/14/25) gets 2000 or 1900 added;
+    // a four-digit year like 0001 stays year 1 (a placeholder), not 2001.
+    if (yd <= 2 && y < 100) y += y < 50 ? 2000 : 1900;
     if (!mo || mo > 12 || d < 1 || d > 31) return null;
-    const ms = Date.UTC(y, mo - 1, d, h, mi, se);
+    let ms = Date.UTC(y, mo - 1, d, h, mi, se);
+    if (y < 100) { const x = new Date(0); x.setUTCFullYear(y, mo - 1, d); x.setUTCHours(h, mi, se, 0); ms = x.getTime(); } // Date.UTC reads years 0-99 as 1900-1999
     if (new Date(ms).getUTCDate() !== d) return null;
     return ms;
   }
@@ -1239,7 +1242,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
   function fmtDate(ms, withTime) {
     if (ms == null) return '';
     const x = new Date(ms);
-    const s = `${x.getUTCFullYear()}-${pad(x.getUTCMonth() + 1)}-${pad(x.getUTCDate())}`;
+    const s = `${String(x.getUTCFullYear()).padStart(4, '0')}-${pad(x.getUTCMonth() + 1)}-${pad(x.getUTCDate())}`;
     return withTime && ms % DAY ? `${s} ${pad(x.getUTCHours())}:${pad(x.getUTCMinutes())}` : s;
   }
 
@@ -2915,7 +2918,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     const widths = head.map((h, j) => {
       if (meta.width && meta.wrap) return meta.width;
       let w = Math.min(28, String(h).length + 2);
-      for (const r of rows.slice(0, 300)) { const c = conv ? conv(r[j]) : r[j]; const l = c && typeof c === 'object' ? (c.t ? 17 : 11) : String(c ?? '').length + 1; if (l > w) w = l; }
+      for (const r of rows.slice(0, 300)) { const c = conv ? conv(r[j], j) : r[j]; const l = c && typeof c === 'object' ? (c.t ? 17 : 11) : String(c ?? '').length + 1; if (l > w) w = l; }
       return Math.min(meta.wrap ? 80 : 50, Math.max(8, w));
     });
     out.push('<cols>' + widths.map((w, j) => `<col min="${j + 1}" max="${j + 1}" width="${w}" customWidth="1"/>`).join('') + '</cols><sheetData>');
@@ -2939,7 +2942,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
         if (meta.wrap) s = ST.wrap;
         if (j === meta.flagCol && r[j]) s = ST.flag;
         if (j === meta.abnCol && (r[j] === 'H' || r[j] === 'L')) s = ST.abn;
-        line += cell((colRefs[j] || col(j)) + n, conv ? conv(r[j]) : r[j], s);
+        line += cell((colRefs[j] || col(j)) + n, conv ? conv(r[j], j) : r[j], s);
       }
       out.push(line + '</row>');
       if (out.length >= 4000) { yield out.join(''); out = []; if (onRows) await onRows(4000); }
@@ -3465,9 +3468,10 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
 
   /* ---------- saving ---------- */
   const ISO_RE = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?$/;
-  const isoCell = (v) => { if (typeof v === 'string' && v.length >= 10 && v.length <= 16) { const m = ISO_RE.exec(v); if (m) return { d: Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0)), t: !!m[4] }; } return v; };
+  const isoCell = (v) => { if (typeof v === 'string' && v.length >= 10 && v.length <= 16) { const m = ISO_RE.exec(v); if (m && (+m[1] > 1900 || (+m[1] === 1900 && +m[2] >= 3))) return { d: Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0)), t: !!m[4] }; } return v; }; // dates before 1900-03-01 stay text: Excel can't show years before 1900 (LF-5) and counts a false 1900-02-29 (LG-2)
   // no copy of the rows: date text is turned into Excel dates while the file is written
-  RT.toSheet = (name, t) => ({ name: String(name).replace(/[\\/?*[\]:]/g, ' ').slice(0, 31) || 'Sheet', head: t.cols, rows: t.rows, conv: isoCell, meta: { freezeCols: 1 } });
+  // t.textCols (optional, Dec 19 2026): column indexes saved exactly as written, never turned into Excel dates (for "as written" columns)
+  RT.toSheet = (name, t) => ({ name: String(name).replace(/[\\/?*[\]:]/g, ' ').slice(0, 31) || 'Sheet', head: t.cols, rows: t.rows, conv: t.textCols && t.textCols.length ? (v, j) => (t.textCols.includes(j) ? v : isoCell(v)) : isoCell, meta: { freezeCols: 1 } });
   RT.toXlsx = async (named, opts) => { const seen = []; return root.XlsxW.build(named.map(({ name, table }) => { const s = RT.toSheet(name, table); s.name = RT.uniq(s.name, seen).slice(0, 31); seen.push(s.name); return s; }), opts); };
   RT.toCsv = (t) => { const q = (v) => { const s = RT.str(v); return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; }; return '﻿' + [t.cols, ...t.rows].map((r) => r.map(q).join(',')).join('\r\n'); };
   RT.save = async (filename, data, mime) => {
@@ -5603,7 +5607,7 @@ fingolimod|S1P modulator|Multiple sclerosis|Gilenya`;
     inputs: [{ key: 'main', label: 'Cohort (one row per patient)' }, { key: 'other', label: 'Exposure periods (MRN, start, stop)' }],
     params: [{ key: 'mrn', label: 'Cohort: patient ID', type: 'col', guess: MRN, need: true }, { key: 'start', label: 'Cohort: follow-up start (index date)', type: 'col', guess: /index|start|baseline|anchor/i, need: true },
       { key: 'end', label: 'Cohort: follow-up end date', type: 'col', guess: /end|last|censor|exit/i, need: true }, { key: 'ev', label: 'Cohort: event column (1/0 or Yes/No)', type: 'col', need: true },
-      { key: 'mrn2', label: 'Exposure: patient ID', type: 'col', of: 'other', guess: MRN, need: true }, { key: 'xs', label: 'Exposure: start date', type: 'col', of: 'other', guess: /start|begin|from/i, need: true }, { key: 'xe', label: 'Exposure: stop date (blank = still on)', type: 'col', of: 'other', guess: /stop|end|to\b/i },
+      { key: 'mrn2', label: 'Exposure: patient ID', type: 'col', of: 'other', guess: MRN, need: true }, { key: 'xs', label: 'Exposure: start date', type: 'col', of: 'other', guess: /start|begin|from/i, not: /^days\b/i, need: true }, { key: 'xe', label: 'Exposure: stop date (blank = still on)', type: 'col', of: 'other', guess: /stop|end|to\b/i, not: /^days\b/i },
       { key: 'keep', label: 'Copy the other cohort columns to every period', type: 'bool', def: true }],
     run(I, P) {
       const C = I.main, X = I.other, cm = RT.ci(C, P.mrn), cs = RT.ci(C, P.start), ce = RT.ci(C, P.end), cv = RT.ci(C, P.ev);
@@ -5701,6 +5705,256 @@ fingolimod|S1P modulator|Multiple sclerosis|Gilenya`;
       const allM = new Set(t.rows.map((r) => RT.mrn(r[im])).filter(Boolean));
       return { table: RT.table(['MRN', 'Index date', 'Matched on', 'Qualifying events', 'First qualifying', 'Last qualifying'], rows),
         report: [RT.tiles([[allM.size, 'patients in the table'], [rows.length, 'with an index date'], [ev.length, 'matching events'], [badDate, 'matches with no usable date'], [blankEv, 'matches with a blank patient ID (not used)']]), RT.note(N > 1 ? `Index = the first of ${N} qualifying events within ${W} days, counting ${byDay ? 'separate days only' : 'every matching row'}${P.which === 'last' ? '; "last" gives the first event of the last qualifying run' : ''}. Open choices, not yet decided: whether to count separate days, and whether the index should be the first or the confirming event.` : ''), RT.note(sameDayOnly ? `${sameDayOnly} patient${sameDayOnly > 1 ? 's' : ''} met the ${N}-event rule only through events on the same day. Choose "Separate days only" if your definition needs separate encounters.` : ''), ...(P.how === 'code' && terms.some((x) => typeof x !== 'string') ? [RT.note(`Code ranges read as: ${RT.codeText(terms.filter((x) => typeof x !== 'string'))} (every code from the first to the last, inclusive).`)] : [])] };
+    },
+  });
+  /* Last encounter finder (Dec 19 2026, Selim's design): cleans long date-times to short dates (YYYYMMDD or YYYYDDMM),
+     removes blank dates first, then unreadable dates, placeholder dates (year 9999, years before 1900) and dates after today,
+     and keeps each MRN's latest remaining encounter, on or before today or on or before the MRN's anchor date.
+     Dates are compared by calendar day. Audit fixes LE-1 to LE-15 (Dec 19 2026, Selim's "Fix all 15") are marked LE-n. */
+  const LE_WEEKDAY = /^(mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?,?\s+/i;
+  const LE_MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+  const leYmd = (y, mo, d, h = 0, mi = 0, se = 0) => {
+    if (!(y >= 1) || mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || se > 59) return null;
+    const x = new Date(0); x.setUTCFullYear(y, mo - 1, d); x.setUTCHours(h, mi, se, 0); return x.getUTCDate() === d && x.getUTCMonth() === mo - 1 ? x.getTime() : null;
+  };
+  // 8 digits: YYYYMMDD, or YYYYDDMM when the file says so (LE-14)
+  const leCompact = (s, in8) => { const y = +s.slice(0, 4), a = +s.slice(4, 6), b = +s.slice(6, 8); return in8 === 'ydm' ? leYmd(y, b, a) : leYmd(y, a, b); };
+  // a written wall-clock time plus a zone (Z, UTC, GMT, +05, +0530, -05:00) to this computer's local day and time.
+  // LF-2: placeholder dates (written year 9999, or up to 1900) are not shifted. LG-1: an offset over 14 hours is not a zone;
+  // the date is then read as written and counted (info.badZone), never made unreadable.
+  const leZone = (at, tok, opt) => {
+    const z = String(tok).toUpperCase().replace(/^(UTC|GMT)\s?(?=[+-])/, ''); let off = 0;
+    if (z !== 'Z' && z !== 'UTC' && z !== 'GMT') { const q = /^([+-])(\d{1,2})(?::?(\d{2}))?$/.exec(z); const hh = q ? +q[2] : 99, mm = q ? +(q[3] || 0) : 99; if (!q || mm > 59 || hh * 60 + mm > 14 * 60) { if (opt.info) opt.info.badZone = (opt.info.badZone || 0) + 1; return at; } off = (q[1] === '-' ? -1 : 1) * (hh * 60 + mm); }
+    const wy = new Date(at).getUTCFullYear(); if (wy >= 9999 || wy <= 1900) return at;
+    const real = new Date(at - off * 60000); if (opt.info) opt.info.tz = (opt.info.tz || 0) + 1;
+    return leYmd(real.getFullYear(), real.getMonth() + 1, real.getDate(), real.getHours(), real.getMinutes(), real.getSeconds());
+  };
+  // LI-1: does "-hh", "-hhmm" or "-hh:mm" read as a time of day later than hh:mm (so it could be the end of a time range)?
+  const leLater = (tok, h, mi) => { const q = /^[+-](\d{1,2})(?::?(\d{2}))?$/.exec(tok); if (!q) return false; const eh = +q[1], em = +(q[2] || 0); return eh <= 23 && em <= 59 && eh * 60 + em > h * 60 + mi; };
+  // one cell to a naive ms value (wall-clock day and time), or null. opt: { order, in8, info } where info.tz counts converted time zones.
+  const leParse = (v, order, opt = {}) => {
+    if (v == null) return null;
+    if (typeof v === 'object' && !(v instanceof Date) && 'd' in v) return v.d;
+    if (v instanceof Date) return E.parseDate(v, order);
+    let s;
+    if (typeof v === 'number') { if (!isFinite(v)) return null; s = Number.isInteger(v) ? String(v) : null; if (s == null) return v >= 20000 && v <= 2958465.9999 ? E.serialToMs(v) : null; }
+    else s = String(v).replace(/\s+/g, ' ').trim().replace(LE_WEEKDAY, ''); // LH-5: runs of spaces collapsed first
+    let m;
+    // 8 digits, then an optional time (with or without a separator): 20250314, 20250314 1042, 202503141042, 20250314104200 (LE-10)
+    if ((m = /^(\d{8})(?:[T\s]*(\d{2}):?(\d{2})(?::?(\d{2}))?)?$/.exec(s))) {
+      const base = leCompact(m[1], opt.in8); if (base == null) { if (opt.in8 === 'ydm' && opt.info && leCompact(m[1], 'ymd') != null) opt.info.only8 = (opt.info.only8 || 0) + 1; return null; } if (m[2] == null) return base; // LF-8
+      const h = +m[2], mi = +m[3], se = +(m[4] || 0); return h > 23 || mi > 59 || se > 59 ? null : base + ((h * 60 + mi) * 60 + se) * 1000;
+    }
+    // LG-5: an 8-digit date and compact time with a zone (HL7 style)
+    // LH-3: a space or "T" may sit between date and time; hour-only precision (2025031423-0500); a 2-digit offset (-05)
+    if ((m = /^(\d{8})[T\s]?(\d{2})(\d{2})?(\d{2})?(?:[.,]\d+)?\s*(Z|[+-]\d{2}(?::?\d{2})?)$/i.exec(s))) {
+      const base = leCompact(m[1], opt.in8); const h = +m[2], mi = +(m[3] || 0), se = +(m[4] || 0);
+      if (base == null) { if (opt.in8 === 'ydm' && opt.info && leCompact(m[1], 'ymd') != null) opt.info.only8 = (opt.info.only8 || 0) + 1; return null; }
+      if (h > 23 || mi > 59 || se > 59) return null;
+      const startMs = base + ((h * 60 + mi) * 60 + se) * 1000;
+      // LI-1: "20250314 1200-1300" or "20250314 12-13" (a space, then a later "-" time) may be a time range: read as written and counted
+      if (/^\d{8}\s/.test(s) && m[4] == null && m[5][0] === '-' && leLater(m[5], h, mi)) /* LJ-2: with seconds it is a zone */ { if (opt.info) opt.info.ambZone = (opt.info.ambZone || 0) + 1; return startMs; }
+      // LK-1: the same spaced form with a 4-digit "-hhmm" that can't be a later time ("20250314 2300-0100") is a zone, counted like LJ-3
+      const via4h = /^\d{8}\s/.test(s) && m[4] == null && /^-\d{4}$/.test(m[5]);
+      const tz0h = opt.info ? opt.info.tz || 0 : 0; const outh = leZone(startMs, m[5], opt);
+      if (via4h && opt.info && (opt.info.tz || 0) > tz0h) opt.info.tz4 = (opt.info.tz4 || 0) + 1;
+      return outh;
+    }
+    // other digits only. Number cells: an Excel date number from 20000 (1954) to 2958465 (9999-12-31). Digit text (LF-3): only
+    // 5 digits with no leading zero, or exactly 2958465, since 6-digit text is usually MMDDYY or YYMMDD, not an Excel date.
+    if (/^\d+(\.\d+)?$/.test(s)) {
+      const ip = s.split('.')[0], n = +s;
+      if (typeof v === 'number' || /^[1-9]\d{4}$/.test(ip) || ip === '2958465') return n >= 20000 && n <= 2958465.9999 ? E.serialToMs(n) : null;
+      if (ip.length === 6 && opt.info) opt.info.six = (opt.info.six || 0) + 1;
+      return null;
+    }
+    // a stated time zone after a time, in every date style (LE-4, LF-6): Z, UTC, GMT, GMT-0400, and a number offset (+05, +05:00, -0400).
+    // LG-1: a number offset counts only after a "T" date-time, after seconds, or after a space; "14:00-15:00" is a time range, not a zone.
+    if (!opt.noZone && (m = /^(.*\d{1,2}:\d{2}(?::\d{2})?(?:[.,]\d+)?\s*(?:[ap]\.?\s?m\.?)?)(\s*)(Z|UTC|GMT|(?:UTC|GMT)\s?[+-]\d{1,2}(?::?\d{2})?|[+-]\d{1,2}(?::?\d{2})?)(?:\s*\([^)]*\))?$/i.exec(s)) && /\d/.test(m[1])) {
+      const tok = m[3], bare = /^[+-]/.test(tok);
+      // LH-1: "+05:30", "+05" and 4-digit "-0500" can't be the end of a time range, so they are always zones; so is an offset after
+      // AM/PM or after a compact "YYYYMMDDT" date. Only "-h", "-hh" or "-hh:mm" straight after hh:mm stays open (a range or a zone).
+      // LI-1 (Dec 19, last round): after AM/PM, "-h", "-hh" and "-hh:mm" stay open as well (his rule for "-05:00" after a time);
+      // "+h"/"+hh" with no minutes straight after a time stays open too (could be "plus 2 hours"); a 4-digit "-hhmm" straight after
+      // hh:mm stays open only when it reads as a later time the same day (09:00-1000), not when it can't be a range end (23:30-0500).
+      const st = /(\d{1,2}):(\d{2})(?::\d{2})?(?:[.,]\d+)?\s*([ap])?\.?\s?(m)?\.?$/i.exec(m[1]); let sh = st ? +st[1] : 0; const smi = st ? +st[2] : 0;
+      if (st && st[3] && st[4]) { const pm = /p/i.test(st[3]); sh = sh === 12 ? (pm ? 12 : 0) : pm ? sh + 12 : sh; }
+      const spaced = m[2].length > 0 || /\s$/.test(m[1]), secs = /:\d{2}:\d{2}(?:[.,]\d+)?\s*(?:[ap]\.?\s?m\.?)?$/i.test(m[1]), isoT = /^\d{4}-\d{1,2}-\d{1,2}T\d/i.test(s) || /^\d{8}T/i.test(s);
+      const via4 = bare && !spaced && !secs && !isoT && /^-\d{4}$/.test(tok) && !leLater(tok, sh, smi); // LJ-3: counted, since an overnight range (20:00-0800) looks the same
+      const zoneOk = !bare || spaced || secs || isoT || /^\+\d{1,2}:?\d{2}$/.test(tok) || /^\+(0\d|1[0-4])$/.test(tok) || via4; // LJ-1: two-digit +hh (00-14) is a zone; one-digit +h stays open
+      const inner = {}; const at = leParse(m[1].trim().replace(/,(\d+)$/, '.$1'), order, { ...opt, noZone: true, info: inner });
+      if (opt.info && inner.only8) opt.info.only8 = (opt.info.only8 || 0) + inner.only8; // LI-3: the YYYYDDMM hint on this path too
+      if (at == null) return null;
+      if (!zoneOk) { if (opt.info) opt.info.ambZone = (opt.info.ambZone || 0) + 1; return at; } // LI-2: counted only once the date reads
+      const tz0 = opt.info ? opt.info.tz || 0 : 0; const out = leZone(at, tok, opt);
+      if (via4 && opt.info && (opt.info.tz || 0) > tz0) opt.info.tz4 = (opt.info.tz4 || 0) + 1;
+      return out;
+    }
+    // month-name orders the shared reader does not take (LE-10): Mar-14-2025, 2025-Mar-14, 14/Mar/2025
+    const rest = s.replace(/[T\s]+\d{1,2}:\d{2}(:\d{2})?(\.\d+)?\s*([ap]\.?\s?m\.?)?$/i, '');
+    const mon = (w) => LE_MON[String(w).slice(0, 3).toLowerCase()];
+    if ((m = /^([a-z]{3,9})\.?[-\/.](\d{1,2})[-\/.](\d{4})$/i.exec(rest)) && mon(m[1])) return E.parseDate(`${m[2]} ${m[1].slice(0, 3)} ${m[3]}${s.slice(rest.length)}`, order);
+    if ((m = /^(\d{4})[-\/.\s]([a-z]{3,9})\.?[-\/.\s](\d{1,2})$/i.exec(rest)) && mon(m[2])) return E.parseDate(`${m[3]} ${m[2].slice(0, 3)} ${m[1]}${s.slice(rest.length)}`, order);
+    if ((m = /^(\d{1,2})[\/.]([a-z]{3,9})\.?[\/.](\d{2,4})$/i.exec(rest)) && mon(m[2])) return E.parseDate(`${m[1]} ${m[2].slice(0, 3)} ${m[3]}${s.slice(rest.length)}`, order);
+    return E.parseDate(s, order);
+  };
+  const le2 = (n) => String(n).padStart(2, '0');
+  const leShort = (ms, fmt) => { if (ms == null) return ''; const x = new Date(ms); const y = String(x.getUTCFullYear()).padStart(4, '0'), m = le2(x.getUTCMonth() + 1), d = le2(x.getUTCDate()); return fmt === 'ydm' ? y + d + m : y + m + d; };
+  const leToday = (P) => {
+    if (P.today != null && String(P.today).trim() !== '') { const ms = leParse(String(P.today).trim(), 'mdy'); if (ms == null) throw new Error(`"${P.today}" is not a date. Use a date like 2026-12-19 for "Today's date", or leave it empty.`); return RT.dayOf(ms); }
+    const n = new Date(); return Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()); // the computer's own calendar day
+  };
+  const lePl = (n, one, many) => `${n} ${n === 1 ? one : many || one + 's'}`;
+  RT.leParse = leParse; RT.leShort = leShort;
+  RT.tool({
+    id: 'lastenc', group: 'cohort', name: 'Last encounter finder', icon: 'calendar',
+    desc: 'Finds each patient\'s last real encounter. Cleans long dates and times to short dates (YYYYMMDD or YYYYDDMM), removes blank dates, placeholder dates (year 9999, years before 1900) and dates after today (future encounters), then keeps the latest date on or before today, or on or before each patient\'s anchor date.',
+    inputs: [{ key: 'main', label: 'Encounters (MRN and encounter date)' }, { key: 'other', label: 'Anchor dates (only for "on or before the anchor date": MRN and date)', need: false }],
+    params: [
+      { key: 'mrn', label: 'Patient ID (MRN)', type: 'col', guess: [MRN, MRN2], need: true },
+      // LE-6: a visit or contact word counts only beside a date word, so "Visit Type" is not taken for the date
+      { key: 'edate', label: 'Encounter date', type: 'col', guess: [/encounter.*(date|time|dt)|(date|time|dt).*encounter/i, /(visit|contact|appt|appointment|admi|seen|service).*(date|time|dt)|(date|time|dt).*(visit|contact|appt|appointment|admi|seen|service)/i, /date|time/i], not: /birth|dob|death|died/i, need: true },
+      { key: 'fmt', label: 'Short date format', type: 'select', def: 'ymd', options: [['ymd', 'YYYYMMDD (2025-03-14 becomes 20250314)'], ['ydm', 'YYYYDDMM (2025-03-14 becomes 20251403)']] },
+      // LE-5: the default follows the Data page setting
+      { key: 'order', label: 'Dates like 03/04/2025', type: 'select', def: 'data', options: [['data', 'Use the Data page setting (month first if it is set to work it out)'], ['mdy', 'Month first (US): March 4, 2025'], ['dmy', 'Day first: 3 April 2025'], ['auto', 'Find it from the values (TAL asks when it cannot tell)']], help: 'TAL cannot tell 03/04/2025 apart on its own. Dates written year first (2025-03-04) or with a month name are read the same either way.' },
+      { key: 'in8', label: '8-digit dates in the file (like 20250304)', type: 'select', def: 'ymd', options: [['ymd', 'YYYYMMDD (year, month, day)'], ['ydm', 'YYYYDDMM (year, day, month)']], help: 'Only for dates written as 8 digits, for example a file this tool saved earlier in YYYYDDMM.' },
+      { key: 'iso', label: 'Also add the date as YYYY-MM-DD (so other TAL tools and pipeline steps can read it)', type: 'bool', def: true },
+      { key: 'mode', label: 'Last encounter', type: 'select', def: 'today', options: [['today', 'On or before today'], ['anchor', 'On or before each patient\'s anchor date (needs the anchor table)']] },
+      { key: 'today', label: 'Today\'s date (leave empty for this computer\'s date)', type: 'date', def: '', help: 'Dates after this day are future encounters and are removed. Fill it in to repeat a run exactly later.' },
+      { key: 'amrn', label: 'Anchor table: patient ID', type: 'col', of: 'other', guess: [MRN, MRN2], ifIn: 'other' },
+      { key: 'adate', label: 'Anchor table: anchor date', type: 'col', of: 'other', guess: [/anchor|index/i, /date|mri|scan|start/i], not: /birth|dob|death|died/i, ifIn: 'other' }, // LE-7
+      { key: 'aday', label: 'An encounter on the anchor day itself', type: 'select', def: 'counts', ifIn: 'other', options: [['counts', 'Counts (on or before the anchor date)'], ['not', 'Does not count (before the anchor date only)']] },
+    ],
+    run(I, P) {
+      const t = I.main, A = I.other, im = RT.ci(t, P.mrn), id = RT.ci(t, P.edate);
+      if (im === id) throw new Error('Patient ID and Encounter date are the same column. Choose two different columns.');
+      const anchorMode = P.mode === 'anchor';
+      if (anchorMode && !A) throw new Error('Choose the anchor date table, or set "Last encounter" to "On or before today".');
+      const today = leToday(P), fmt = P.fmt === 'ydm' ? 'ydm' : 'ymd', FMT = fmt === 'ydm' ? 'YYYYDDMM' : 'YYYYMMDD', in8 = P.in8 === 'ydm' ? 'ydm' : 'ymd';
+      const G = RT.dateOrder === 'dmy' || RT.dateOrder === 'mdy' ? RT.dateOrder : null;
+      const saved = (tb, j) => { const a = RT.dateAnswers && RT.dateAnswers[tb.cols[j]]; return a === 'dmy' || a === 'mdy' ? a : null; }; // LF-4
+      const orderOf = (tb, j) => (P.order === 'dmy' || P.order === 'mdy' ? P.order : P.order === 'auto' ? RT.colDateOrder(tb, j) || 'mdy' : G || saved(tb, j) || 'mdy');
+      const howOf = (tb, j) => (P.order === 'dmy' || P.order === 'mdy' ? 'this tool\'s setting' : P.order === 'auto' ? 'found from the values' : G ? 'the Data page setting' : saved(tb, j) ? 'your saved answer for this column' : 'the default, since the Data page is set to work it out');
+      const orderHow = howOf(t, id); let aOrdRow = null; // LG-3
+      const ord = orderOf(t, id), info = { tz: 0, six: 0, only8: 0, badZone: 0, ambZone: 0, tz4: 0 }, popt = { in8, info }, ainfo = { tz: 0, six: 0, only8: 0, badZone: 0, ambZone: 0, tz4: 0 }, apopt = { in8, info: ainfo };
+      const R = { blank: 'Blank date', blankId: 'Blank patient ID', unread: 'Unreadable date', y9999: 'Year 9999 (placeholder date)', pre1900: 'Year before 1900 (placeholder date)', future: 'After today (future encounter)', afterA: 'After the anchor date (not counted)', onA: 'On the anchor day (anchor day does not count)', noA: 'Patient has no anchor date (not counted)' };
+      const PH = { blank: (k) => lePl(k, 'blank date'), unread: (k) => lePl(k, 'unreadable date'), y9999: (k) => lePl(k, 'year 9999 date'), pre1900: (k) => lePl(k, 'date before 1900', 'dates before 1900'), future: (k) => lePl(k, 'future date'), afterA: (k) => `${lePl(k, 'date')} after the anchor date`, onA: (k) => `${lePl(k, 'date')} on the anchor day`, noA: (k) => `${lePl(k, 'encounter')} not counted` };
+      const n = { blank: 0, blankId: 0, unread: 0, y9999: 0, pre1900: 0, future: 0, afterA: 0, onA: 0, noA: 0, kept: 0 };
+      const removed = [], cleaned = [], per = new Map(), seen = [], seenSet = new Set(), why = new Map();
+      const mark = (m) => { if (m && !seenSet.has(m)) { seenSet.add(m); seen.push(m); } };
+      const yearOf = (ms) => new Date(ms).getUTCFullYear();
+      let dayFirstHint = 0;
+      // anchors first, so encounter rows can be marked against them
+      let anchors = null, aRows = 0, aBad = 0, aSeveral = 0, aPh = 0, aBlankId = 0, aFuture = 0; const aSeen = [], aSet = new Set();
+      if (anchorMode) {
+        if (!P.amrn) throw new Error('Choose the column for "Anchor table: patient ID".');
+        if (!P.adate) throw new Error('Choose the column for "Anchor table: anchor date".');
+        const am = RT.ci(A, P.amrn), ad = RT.ci(A, P.adate); if (am < 0 || ad < 0) throw new Error('Choose the anchor table columns again.');
+        const aord = orderOf(A, ad); aOrdRow = `${RT.orderWord(aord)} (${howOf(A, ad)})`; anchors = new Map(); const days = new Map();
+        for (const r of A.rows) {
+          aRows++; const m = RT.mrn(r[am]); if (!m) { aBlankId++; continue; }
+          if (!aSet.has(m)) { aSet.add(m); aSeen.push(m); }
+          const ms = RT.blank(r[ad]) ? null : leParse(r[ad], aord, apopt); if (ms == null) { aBad++; continue; }
+          const y = yearOf(ms); if (y === 9999 || y < 1900) { aPh++; continue; }
+          const d = RT.dayOf(ms); (days.get(m) || days.set(m, new Set()).get(m)).add(d);
+          if (!anchors.has(m) || d < anchors.get(m)) anchors.set(m, d); // several anchor dates: the earliest is used (as in Labs)
+        }
+        for (const s of days.values()) if (s.size > 1) aSeveral++; // LE-13: the same day twice is one anchor date
+        for (const d of anchors.values()) if (d > today) aFuture++; // LE-9
+      }
+      const incl = P.aday !== 'not', V4 = ' (time zone from a 4-digit offset: check)';
+      t.rows.forEach((r, i) => {
+        const row = i + 2, raw = r[id], m = RT.mrn(r[im]), shown = RT.str(raw); let v4 = false; // LK-2: rows read through a 4-digit offset are marked
+        const out = (key, short) => { n[key]++; removed.push([row, m, shown, short || '', R[key]]); cleaned.push([row, m, shown, short || '', v4 ? `${R[key]}${V4}` : R[key]]); if (m) { const w = why.get(m) || {}; w[key] = (w[key] || 0) + 1; why.set(m, w); } };
+        if (RT.blank(raw)) { mark(m); return out('blank'); } // blank dates come out first, before anything else
+        if (!m) return out('blankId');
+        mark(m);
+        const t4 = info.tz4; const ms = leParse(raw, ord, popt); v4 = info.tz4 > t4;
+        if (ms == null) { if (ord === 'mdy' && typeof raw === 'string' && /^\s*(1[3-9]|2\d|3[01])[-\/.](0?[1-9]|1[0-2])[-\/.]\d{2,4}/.test(raw)) dayFirstHint++; return out('unread'); }
+        const short = leShort(ms, fmt), d = RT.dayOf(ms), y = yearOf(ms);
+        if (y === 9999) return out('y9999', short);
+        if (y < 1900) return out('pre1900', short); // LE-3: 0001-01-01 and other years before 1900 are placeholders; 1900-01-01 stays a real date
+        if (d > today) return out('future', short);
+        if (anchorMode) {
+          if (!anchors.has(m)) return out('noA', short);
+          const a = anchors.get(m);
+          if (d > a) return out('afterA', short);
+          if (d === a && !incl) return out('onA', short);
+        }
+        n.kept++; cleaned.push([row, m, shown, short, v4 ? `Kept${V4}` : 'Kept']);
+        // LE-1: a running last date, count and set of days per patient (no spread of a long list)
+        const e = per.get(m); if (e) { if (d > e.last) e.last = d; e.n++; e.days.add(d); } else per.set(m, { last: d, n: 1, days: new Set([d]) });
+      });
+      if (anchorMode) for (const m of aSeen) mark(m);
+      // LE-2: the YYYY-MM-DD columns come first, so later TAL tools pick a column they can read; short columns do not start with "Last"
+      const cols = ['MRN'];
+      if (anchorMode && P.iso) cols.push('Anchor date (YYYY-MM-DD)');
+      if (P.iso) cols.push('Last encounter date (YYYY-MM-DD)'); // LF-1: the readable column holds the word "date"; the short ones do not
+      if (anchorMode) cols.push(`Anchor, short (${FMT})`);
+      cols.push(`Last encounter, short (${FMT})`);
+      if (anchorMode) cols.push('Days from last encounter to anchor');
+      cols.push(anchorMode ? 'Encounters counted (on or before anchor)' : 'Encounters counted', 'Encounter days', 'Note');
+      const rows = [], noDate = []; let withDate = 0, noAnchorM = 0, noRows = 0;
+      const reasonText = (m) => Object.entries(why.get(m) || {}).filter(([k]) => PH[k]).map(([k, c]) => PH[k](c)).join(', ');
+      for (const m of seen) {
+        const e = per.get(m), a = anchors ? anchors.get(m) : null;
+        const r = [m];
+        if (anchorMode && P.iso) r.push(a == null ? '' : RT.iso(a));
+        if (P.iso) r.push(e ? RT.iso(e.last) : '');
+        if (anchorMode) r.push(a == null ? '' : leShort(a, fmt));
+        r.push(e ? leShort(e.last, fmt) : '');
+        if (anchorMode) r.push(e ? RT.days(e.last, a) : '');
+        let note = '';
+        if (e) withDate++;
+        else {
+          if (anchorMode && a == null) { noAnchorM++; note = 'No usable anchor date'; }
+          else if (anchorMode && !why.has(m)) { noRows++; note = 'No encounter rows'; }
+          else note = anchorMode ? `No valid encounter ${incl ? 'on or before' : 'before'} the anchor date` : 'No valid encounter date';
+          const rs = reasonText(m); if (rs) note += `: ${rs}`; // LE-12
+          noDate.push([m, note]);
+        }
+        r.push(e ? e.n : 0, e ? e.days.size : 0, note); rows.push(r);
+      }
+      const nRead = t.rows.length, nMrn = seen.length;
+      const summary = [['Rows read', nRead], ['Blank dates (removed first)', n.blank], ['Blank patient ID', n.blankId], ['Unreadable dates', n.unread], ['Year 9999 (placeholder dates)', n.y9999], ['Year before 1900 (placeholder dates)', n.pre1900], ['After today (future encounters)', n.future]];
+      if (anchorMode) summary.push(['After the anchor date', n.afterA], ['On the anchor day (not counted)', n.onA], ['Encounters of patients with no anchor date', n.noA]);
+      summary.push(['Encounter rows used', n.kept], ['Patients (MRNs)', nMrn], ['Patients with a last encounter', withDate], ['Patients with no valid date', nMrn - withDate - noAnchorM - noRows]);
+      if (anchorMode) summary.push(['Patients with no usable anchor date', noAnchorM], ['Patients in the anchor table with no encounter rows', noRows], ['Anchor rows read', aRows], ['Anchor rows with a blank or unreadable date', aBad], ['Anchor rows with a placeholder date (year 9999 or before 1900)', aPh], ['Anchor rows with a blank patient ID', aBlankId], ['Patients with several anchor dates (earliest used)', aSeveral], ['Anchor dates after today (used)', aFuture]);
+      const ZONE = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'unknown'; } catch (e) { return 'unknown'; } })(); // LF-8
+      summary.push([(anchorMode ? 'Encounter dates' : 'Dates') + ' with a time zone (changed to this computer\'s local day)', info.tz], ...(anchorMode ? [['Anchor dates with a time zone (changed the same way)', ainfo.tz]] : []), [(anchorMode ? 'Encounter dates' : 'Dates') + ' with an offset that is not a real time zone (read as written)', info.badZone], ...(anchorMode ? [['Anchor dates with an offset that is not a real time zone (read as written)', ainfo.badZone]] : []), [(anchorMode ? 'Encounter dates' : 'Dates') + ' with a time then -hh:mm or +h, a range or a zone (read as written)', info.ambZone], ...(anchorMode ? [['Anchor dates with a time then -hh:mm or +h, a range or a zone (read as written)', ainfo.ambZone]] : []), [(anchorMode ? 'Encounter dates' : 'Dates') + ' read as a time zone from a 4-digit offset straight after a time (like 23:30-0500; also in the time zone row)', info.tz4], ...(anchorMode ? [['Anchor dates read as a time zone from a 4-digit offset straight after a time (also in the time zone row)', ainfo.tz4]] : []), ['This computer\'s time zone', ZONE], ['Today\'s date used', RT.iso(today)], ['Short date format', FMT], ['Dates like 03/04/2025 read', `${RT.orderWord(ord)} (${orderHow})`], ...(aOrdRow ? [['Anchor dates like 03/04/2025 read', aOrdRow]] : []), ['8-digit dates in the file read as', in8 === 'ydm' ? 'YYYYDDMM' : 'YYYYMMDD']);
+      const byReason = Object.keys(R).filter((k) => n[k]).map((k) => [R[k], n[k]]);
+      const notes = [
+        `Order of steps: blank dates are removed first; then rows with a blank patient ID, unreadable dates, placeholder dates (year 9999 or a year before 1900; 1900-01-01 is kept as a real date) and dates after today (${RT.iso(today)}); then each patient's latest remaining date is kept${anchorMode ? `, counting only encounters ${incl ? 'on or before' : 'before'} the patient's anchor date` : ', on or before today'}. Dates are compared by calendar day; times are dropped.`,
+        `Short dates are written as ${FMT}${fmt === 'ydm' ? ' (year, day, month)' : ''}${P.iso ? ', with a YYYY-MM-DD column for other TAL tools' : ''}. Dates like 03/04/2025 were read ${RT.orderWord(ord)} (${orderHow}). 8-digit dates like ${in8 === 'ydm' ? '20251403' : '20250314'} are read as ${in8 === 'ydm' ? 'YYYYDDMM' : 'YYYYMMDD'}; other numbers from 20000 to 2958465 as Excel dates; two-digit years as 2000 to 2049 or 1950 to 1999.`,
+        'Row in table counts the header as row 1 and skips blank rows, so it can differ from the row number in Excel when the sheet has title or blank rows.', // LE-11
+      ];
+      if (!P.iso) notes.push(`Other TAL tools cannot read ${FMT} dates. Turn on the YYYY-MM-DD column if a later pipeline step needs the date.`); // LE-2
+      if (fmt === 'ydm') notes.push('TAL reads 8-digit dates as YYYYMMDD unless you choose otherwise. If you load this YYYYDDMM file again, set "8-digit dates in the file" to YYYYDDMM.'); // LE-14
+      const where = (k) => [[info[k], 'encounter'], [ainfo[k], 'anchor']].filter(([c]) => c); // LG-4: say which table the values are in
+      const inTables = (k, f) => where(k).map(([c, w]) => f(c, w)).join(' ');
+      if (info.tz + ainfo.tz) notes.push(`${inTables('tz', (c, w) => `${lePl(c, `${w} date`)} had a time zone (like Z or -05:00) and ${c === 1 ? 'was' : 'were'} changed to this computer's local day and time (${ZONE}) before the day was taken.`)} Another computer in another time zone can give a different day for these rows.`); // LE-4, LF-8
+      if (info.tz4 + ainfo.tz4) notes.push(`${inTables('tz4', (c, w) => `${lePl(c, `${w} date`)} had a time followed straight away by a 4-digit offset (like 23:30-0500) and ${c === 1 ? 'was' : 'were'} read as a time zone.`)} If your file writes overnight time ranges this way (like 20:00-0800), check ${[...(info.tz4 ? [`the ${info.tz4 === 1 ? 'row' : 'rows'} marked "time zone from a 4-digit offset" in the Status column of Cleaned encounters`] : []), ...(ainfo.tz4 ? [`${ainfo.tz4 === 1 ? 'this anchor date' : 'these anchor dates'} in your anchor table`] : [])].join(' and ')}, since the day may have moved.`); // LJ-3, LK-2: each table pointed to where its rows are
+      if (info.badZone + ainfo.badZone) notes.push(inTables('badZone', (c, w) => `${lePl(c, `${w} date`)} had an offset that is not a real time zone (over 14 hours, or minutes over 59), so ${c === 1 ? 'it was' : 'they were'} read as written and then checked like any other date.`)); // LG-1, LH-2
+      if (info.ambZone + ainfo.ambZone) { const k = info.ambZone + ainfo.ambZone, list = where('ambZone').map(([c, w]) => lePl(c, `${w} date`)).join(' and '); // LI-3: explained once
+        notes.push(`${list} ${k === 1 ? 'has' : 'have'} a time followed by a dash or plus sign and another time or offset (like 09:00-10:00, 9:00 AM-05:00 or 22:00+2), which could be a time range or a time zone. TAL took the day as written, then checked ${k === 1 ? 'it' : 'them'} like any other date. Write a time zone as -0500 after a time like 23:30, with seconds (09:00:00-05:00) or after a space if it is one.`); } // LH-1, LI-2
+      if (info.only8 + ainfo.only8) notes.push(`${inTables('only8', (c, w) => `${lePl(c, `${w} date`)} written as 8 digits could not be read as YYYYDDMM but would be valid as YYYYMMDD.`)} If the file writes dates as YYYYMMDD, set "8-digit dates in the file" to YYYYMMDD.`); // LF-8, LG-4
+      if (info.six + ainfo.six) notes.push(inTables('six', (c, w) => `${lePl(c, `${w} date`)} ${c === 1 ? 'is' : 'are'} written as 6 digits (like 031425) and ${c === 1 ? 'was' : 'were'} not read, since 6 digits could be MMDDYY or YYMMDD. Write ${c === 1 ? 'it' : 'them'} with separators or a 4-digit year.`)); // LF-3, LG-4
+      if (A && !anchorMode) notes.push('The anchor table was not used, because "Last encounter" is set to "On or before today". Choose "On or before each patient\'s anchor date" to use it.'); // LE-8
+      if (anchorMode) notes.push(`Patients with several anchor dates use the earliest (${lePl(aSeveral, 'patient')}). Days from last encounter to anchor = anchor date minus last encounter date${incl ? ' (0 = same day)' : ''}.`);
+      if (aFuture) notes.push(`${lePl(aFuture, 'patient')} ${aFuture === 1 ? 'has an anchor date' : 'have anchor dates'} after today; ${aFuture === 1 ? 'it was' : 'they were'} used as written. Check ${aFuture === 1 ? 'it' : 'them'} if anchors should be in the past.`); // LE-9
+      if (dayFirstHint) notes.push(`${dayFirstHint} unreadable date${dayFirstHint > 1 ? 's look' : ' looks'} day first (for example 14/03/2025). If the file writes dates day first, set "Dates like 03/04/2025" to "Day first".`);
+      if (n.unread) notes.push(`${lePl(n.unread, 'date')} could not be read; see "Removed rows".`);
+      const asWritten = (tb) => { tb.textCols = [2]; return tb; }; // LE-15: "Date as written" stays text in .xlsx
+      const extras = [
+        { name: 'Removed rows', table: asWritten(RT.table(['Row in table', 'MRN', 'Date as written', `Short date (${FMT})`, 'Reason'], removed)) },
+        { name: 'Summary', table: RT.table(['Measure', 'Value'], summary) },
+        { name: 'Cleaned encounters', table: asWritten(RT.table(['Row in table', 'MRN', 'Date as written', `Short date (${FMT})`, 'Status'], cleaned.sort((x, y) => x[0] - y[0]))) },
+      ];
+      if (noDate.length) extras.push({ name: 'Patients with no last encounter', table: RT.table(['MRN', 'Why'], noDate) });
+      const tiles = [[nRead, 'rows read'], [n.blank, 'blank dates'], [n.unread, 'unreadable'], [n.y9999 + n.pre1900, 'placeholder dates (year 9999 or before 1900)'], [n.future, 'future'], [withDate, 'patients with a last encounter'], [nMrn - withDate, anchorMode ? 'patients with no date or no anchor' : 'patients with no valid date']];
+      return { table: RT.table(cols, rows), extras,
+        report: [RT.tiles(tiles), byReason.length ? RT.bars('Rows removed or not counted, by reason', byReason) : RT.note('No rows were removed.'), ...notes.map((x) => RT.note(x))],
+        log: [`Read ${nRead} encounter rows; ${n.kept} used; ${removed.length} removed or not counted.`] };
     },
   });
   RT.tool({
@@ -7595,6 +7849,29 @@ fingolimod|S1P modulator|Multiple sclerosis|Gilenya`;
     const v1 = { cols: ['MRN', 'Age', 'Sex', 'Outcome'], rows: mrns.slice(0, 12).map((m, i) => [m, C.rows[i][1], C.rows[i][2], C.rows[i][14]]) };
     const v2 = RT.copy(v1); v2.rows[2][1] = v2.rows[2][1] + 1; v2.rows[5][3] = v2.rows[5][3] ? 0 : 1; v2.rows.splice(8, 1); v2.rows.push([mrns[20], 61, 'F', 0]); v2.cols.push('Site'); v2.rows.forEach((r) => r.push('A'));
     tables['Cohort v1'] = v1; tables['Cohort v2'] = v2;
+    // made-up encounters for the Last encounter finder (Dec 19 2026): long date-times in several styles, blanks, year 9999
+    // placeholders, future visits (2030 and later) and a few unreadable dates. Own random numbers, so the tables above do not change.
+    { let b = 4421; const r2 = () => { b |= 0; b = (b + 0x6d2b79f5) | 0; let x = Math.imul(b ^ (b >>> 15), 1 | b); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
+      const i2 = (lo, hi) => lo + Math.floor(r2() * (hi - lo + 1)), p2 = (arr) => arr[Math.floor(r2() * arr.length)];
+      const kinds = ['Office visit', 'Telephone', 'ED visit', 'MRI', 'Lab draw', 'Video visit'];
+      const styles = [
+        (d, h, mi) => `${d.m}/${d.d}/${d.y} ${((h + 11) % 12) + 1}:${String(mi).padStart(2, '0')}:00 ${h < 12 ? 'AM' : 'PM'}`,
+        (d, h, mi) => `${d.y}-${String(d.m).padStart(2, '0')}-${String(d.d).padStart(2, '0')}T${String(h).padStart(2, '0')}:${String(mi).padStart(2, '0')}`,
+        (d, h, mi) => `${d.y}-${String(d.m).padStart(2, '0')}-${String(d.d).padStart(2, '0')} ${String(h).padStart(2, '0')}:${String(mi).padStart(2, '0')}:00`,
+        (d) => `${String(d.d).padStart(2, '0')}-${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.m - 1]}-${d.y}`,
+        (d, h, mi) => Math.round((Date.UTC(d.y, d.m - 1, d.d) / DAY + 25569 + (h * 60 + mi) / 1440) * 1000) / 1000,
+        (d) => `${d.y}${String(d.m).padStart(2, '0')}${String(d.d).padStart(2, '0')}`,
+      ];
+      const ENC = { cols: ['MRN', 'Encounter Date', 'Encounter Type'], rows: [] };
+      mrns.slice(0, 24).forEach((m, k) => {
+        const nEnc = i2(1, 6);
+        for (let j = 0; j < nEnc; j++) { const ms = Date.UTC(2019, 0, 1) + i2(0, 2400) * DAY, x = new Date(ms); ENC.rows.push([m, p2(styles)({ y: x.getUTCFullYear(), m: x.getUTCMonth() + 1, d: x.getUTCDate() }, i2(7, 18), i2(0, 59)), p2(kinds)]); }
+        if (k % 4 === 0) ENC.rows.push([m, p2(['12/31/9999', '9999-12-31 00:00:00', '12/31/9999 12:00:00 AM']), 'Scheduled visit']);
+        if (k % 5 === 1) ENC.rows.push([m, `0${i2(1, 9)}/1${i2(0, 9)}/203${i2(0, 4)} 09:30 AM`, 'Scheduled visit']);
+        if (k % 7 === 2) ENC.rows.push([m, '', p2(kinds)]);
+      });
+      ENC.rows.push([mrns[24], '12/31/9999', 'Scheduled visit'], [mrns[24], '', 'Telephone'], [mrns[25], 'pending', 'Office visit'], [mrns[3], 'see note', 'Telephone'], ['', '2024-05-02 10:00', 'Office visit']);
+      tables['Encounters'] = ENC; }
     return { tables, start: 'Lab export' };
   };
   RT.SAMPLE_TEXT = {
@@ -10444,7 +10721,7 @@ fingolimod|S1P modulator|Multiple sclerosis|Gilenya`;
   }
   function defaultInput(tool, inp) {
     const names = tableNames(); if (!names.length) return inp.need === false ? '' : '';
-    const pref = { labs: inp.key === 'main' ? ['Lab export'] : ['MRI dates'], merge: inp.key === 'main' ? ['Cohort'] : ['PHQ-9 survey'], diff: inp.key === 'main' ? ['Cohort v2'] : ['Cohort v1'], tvsplit: inp.key === 'main' ? ['Cohort'] : ['Medications'], index: ['Diagnoses'], exposure: inp.key === 'main' ? ['Cohort'] : ['Medications'], tte: inp.key === 'main' ? ['Cohort'] : [], pdc: ['Pharmacy fills'], recode: ['Cohort'], harmonize: ['Cohort'], logic: ['Cohort'], dupes: ['Patient registry'], medsnorm: ['Medications'], phenotype: ['Cohort'], comorb: inp.key === 'main' ? ['Diagnoses'] : ['Cohort'], riskscores: ['Cohort'], scales: ['PHQ-9 survey'], textmine: ['MRI reports'], testchoose: ['Cohort'], psm: ['Cohort'], sens: ['Cohort'], redcap: ['Cohort'], statsexport: ['Cohort'], deid: inp.key === 'main' ? ['MRI reports'] : [] }[tool.id] || [];
+    const pref = { labs: inp.key === 'main' ? ['Lab export'] : ['MRI dates'], merge: inp.key === 'main' ? ['Cohort'] : ['PHQ-9 survey'], diff: inp.key === 'main' ? ['Cohort v2'] : ['Cohort v1'], tvsplit: inp.key === 'main' ? ['Cohort'] : ['Medications'], index: ['Diagnoses'], exposure: inp.key === 'main' ? ['Cohort'] : ['Medications'], tte: inp.key === 'main' ? ['Cohort'] : [], pdc: ['Pharmacy fills'], recode: ['Cohort'], harmonize: ['Cohort'], logic: ['Cohort'], dupes: ['Patient registry'], medsnorm: ['Medications'], phenotype: ['Cohort'], comorb: inp.key === 'main' ? ['Diagnoses'] : ['Cohort'], riskscores: ['Cohort'], scales: ['PHQ-9 survey'], textmine: ['MRI reports'], testchoose: ['Cohort'], psm: ['Cohort'], sens: ['Cohort'], redcap: ['Cohort'], statsexport: ['Cohort'], deid: inp.key === 'main' ? ['MRI reports'] : [], lastenc: inp.key === 'main' ? ['Encounters'] : [] }[tool.id] || [];
     for (const p of pref) if (S.ws.tables[p]) return p;
     if (inp.need === false) return '';
     return inp.key === 'main' ? (S.dataSel && S.ws.tables[S.dataSel] ? S.dataSel : names[names.length - 1]) : names.find((n) => n !== S.toolState[tool.id]?.inputs.main) || (tool.id === 'merge' ? '' : names[0]); // Sheet merger: never pre-choose the first table as the second
