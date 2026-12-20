@@ -274,7 +274,7 @@
   }
   function defaultInput(tool, inp) {
     const names = tableNames(); if (!names.length) return inp.need === false ? '' : '';
-    const pref = { labs: inp.key === 'main' ? ['Lab export'] : ['MRI dates'], merge: inp.key === 'main' ? ['Cohort'] : ['PHQ-9 survey'], diff: inp.key === 'main' ? ['Cohort v2'] : ['Cohort v1'], tvsplit: inp.key === 'main' ? ['Cohort'] : ['Medications'], index: ['Diagnoses'], exposure: inp.key === 'main' ? ['Cohort'] : ['Medications'], tte: inp.key === 'main' ? ['Cohort'] : [], pdc: ['Pharmacy fills'], recode: ['Cohort'], harmonize: ['Cohort'], logic: ['Cohort'], dupes: ['Patient registry'], medsnorm: ['Medications'], phenotype: ['Cohort'], comorb: inp.key === 'main' ? ['Diagnoses'] : ['Cohort'], riskscores: ['Cohort'], scales: ['PHQ-9 survey'], textmine: ['MRI reports'], testchoose: ['Cohort'], psm: ['Cohort'], sens: ['Cohort'], redcap: ['Cohort'], statsexport: ['Cohort'], deid: inp.key === 'main' ? ['MRI reports'] : [], lastenc: inp.key === 'main' ? ['Encounters'] : [] }[tool.id] || [];
+    const pref = { labs: inp.key === 'main' ? ['Lab export'] : ['MRI dates'], merge: inp.key === 'main' ? ['Cohort'] : ['PHQ-9 survey'], diff: inp.key === 'main' ? ['Cohort v2'] : ['Cohort v1'], tvsplit: inp.key === 'main' ? ['Cohort'] : ['Medications'], index: ['Diagnoses'], exposure: inp.key === 'main' ? ['Stroke events', 'Cohort'] : inp.key === 'other' ? ['Medication orders', 'Medications'] : ['Encounters'], tte: inp.key === 'main' ? ['Cohort'] : [], pdc: ['Pharmacy fills'], recode: ['Cohort'], harmonize: ['Cohort'], logic: ['Cohort'], dupes: ['Patient registry'], medsnorm: ['Medications'], phenotype: ['Cohort'], comorb: inp.key === 'main' ? ['Diagnoses'] : ['Cohort'], riskscores: ['Cohort'], scales: ['PHQ-9 survey'], textmine: ['MRI reports'], testchoose: ['Cohort'], psm: ['Cohort'], sens: ['Cohort'], redcap: ['Cohort'], statsexport: ['Cohort'], deid: inp.key === 'main' ? ['MRI reports'] : [], lastenc: inp.key === 'main' ? ['Encounters'] : [] }[tool.id] || [];
     for (const p of pref) if (S.ws.tables[p]) return p;
     if (inp.need === false) return '';
     return inp.key === 'main' ? (S.dataSel && S.ws.tables[S.dataSel] ? S.dataSel : names[names.length - 1]) : names.find((n) => n !== S.toolState[tool.id]?.inputs.main) || (tool.id === 'merge' ? '' : names[0]); // Sheet merger: never pre-choose the first table as the second
@@ -739,6 +739,24 @@
   }
   const setMap = (params, col, from, to) => { const m = (Array.isArray(params.map) ? params.map : []).filter((r) => !(String(r.col).toLowerCase() === String(col).toLowerCase() && String(r.from) === String(from))); m.push({ col, from, to }); params.map = m; };
   /* ---------------- results ---------------- */
+  // Drug at event (Dec 2026): a keep-or-exclude list in the results; Apply writes the choices that differ from the default into the tool's setting and runs again
+  function chooseHtml(b) {
+    const max = 400, rows = b.rows.slice(0, max);
+    return `<div class="rt-choose" data-choosep="${esc(b.param)}"><h3 class="rt-h3" style="margin-top:0">${esc(b.title)}</h3>${b.help ? `<p class="small muted" style="margin:0 0 6px">${esc(b.help)}</p>` : ''}
+      <div class="rt-tw"><table class="rt-t"><thead><tr><th>Choice</th>${b.heads.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.length ? rows.map((r) => `<tr><td><select data-choosek="${esc(r.key)}" data-choosed="${esc(r.def || 'keep')}" aria-label="Keep or exclude ${esc(r.key)}"><option value="keep" ${r.choice === 'keep' ? 'selected' : ''}>Keep</option><option value="exclude" ${r.choice === 'exclude' ? 'selected' : ''}>Exclude</option></select></td>${r.cells.map((c) => `<td>${esc(c == null ? '' : typeof c === 'number' ? fmtN(c) : c)}</td>`).join('')}</tr>`).join('') : `<tr><td colspan="${b.heads.length + 1}" class="muted">Nothing matched.</td></tr>`}</tbody></table></div>
+      ${b.rows.length > max ? `<p class="muted small" style="margin:6px 0 0">Showing the first ${max} of ${fmtN(b.rows.length)}. Type the rest in the setting, one per line: value | keep or exclude.</p>` : ''}
+      ${rows.length ? `<div class="rt-row" style="margin-top:8px"><button class="rt-btn sm pri" data-chooseapply="${esc(b.param)}">${ic('play')}Apply choices and run again</button></div>` : ''}</div>`;
+  }
+  function chooseApply(box, card, key) {
+    const norm = (k) => String(k).toLowerCase().replace(/\s+/g, ' ').trim();
+    const cur = (where) => { const st = where === 'tool' ? tState(S.tool) : P.steps[stepIndex(P.sel)]; return st && st.params ? String(st.params[key] || '') : ''; };
+    const lines = new Map(); for (const l of cur(box.dataset.where).split(/\r?\n/)) { const t = l.trim(); const k = t.lastIndexOf('|'); if (t && k > 0) lines.set(norm(t.slice(0, k)), t); }
+    card.querySelectorAll('select[data-choosek]').forEach((sel) => { const k = sel.dataset.choosek; if (sel.value === sel.dataset.choosed) lines.delete(norm(k)); else lines.set(norm(k), `${k.replace(/\s+/g, ' ').trim()} | ${sel.value}`); }); // DA-12: a name with a line break stays on one line
+    const text = [...lines.values()].join('\n');
+    if (box.dataset.where === 'tool') { const st = tState(S.tool); st.params = { ...st.params, ...readForm($('rt-toolform'), RT.byId[S.tool]), [key]: text }; render(); runToolPage(true); return; }
+    if (box.dataset.where === 'step') { saveStepForm(); const i = stepIndex(P.sel); if (i < 0) return; P.steps[i].params[key] = text; stale(i); refreshFlow(); runPipe(i); return; }
+    toast('Open this step in the pipeline to change it.');
+  }
   function drawResult(box, out, where, title) {
     if (!box) return;
     if (out.error) { box.innerHTML = `<div class="rt-card"><p class="rt-err" style="margin:0">${esc(out.error)}</p></div>`; return; }
@@ -752,7 +770,7 @@
       <div class="rt-row" style="margin-top:12px"><button class="rt-btn" data-act="saveout" data-where="${where}">${ic('save')}Save all as .xlsx</button><button class="rt-btn" data-act="savecsv" data-where="${where}">${ic('save')}Save shown table as .csv</button><button class="rt-btn" data-act="keep" data-where="${where}">${ic('table')}Keep shown table in Data</button><span class="rt-sp"></span><span class="small muted" id="rt-savemsg"></span></div>` : ''}</div>`;
     const pick = () => { const k = box.dataset.tab || 'main'; const t = k === 'main' ? out.table : out.extras[+k.slice(1)]?.table; const nf = k === 'main' && out.inCols ? out.inCols : null; const el = box.querySelector('#rt-rtable'); if (el) el.innerHTML = tableHtml(t, 150, nf); };
     box.querySelectorAll('[data-rtab]').forEach((b) => b.onclick = () => { box.dataset.tab = b.dataset.rtab; box.querySelectorAll('[data-rtab]').forEach((x) => x.setAttribute('aria-selected', String(x === b))); pick(); });
-    box._out = out; box._title = title; box.dataset.where = where; if (out.report.some((x) => x && x.type === 'groups')) { const mo = box.querySelector('[data-hmissout]'); const b = out.report.find((x) => x.type === 'groups'); if (mo) mo.value = b.cols[hSel(b)].missingOut || 'blank'; } if (where === 'peek') box.querySelectorAll('[data-mapto],[data-maptpl],[data-mapload],[data-mapreset],.rt-tpl input,.rt-tpl select,.rt-tpl button,.rt-hg button,.rt-hg input,.rt-hg select,.rt-hpick input,.rt-hpick button').forEach((x) => { x.disabled = true; }); pick();
+    box._out = out; box._title = title; box.dataset.where = where; if (out.report.some((x) => x && x.type === 'groups')) { const mo = box.querySelector('[data-hmissout]'); const b = out.report.find((x) => x.type === 'groups'); if (mo) mo.value = b.cols[hSel(b)].missingOut || 'blank'; } if (where === 'peek') box.querySelectorAll('[data-mapto],[data-maptpl],[data-mapload],[data-mapreset],.rt-tpl input,.rt-tpl select,.rt-tpl button,.rt-hg button,.rt-hg input,.rt-hg select,.rt-hpick input,.rt-hpick button,.rt-choose select,.rt-choose button').forEach((x) => { x.disabled = true; }); pick();
   }
   const shownTable = (box) => { const out = box._out, k = box.dataset.tab || 'main'; return k === 'main' ? [out.tableName || 'Result', out.table] : [out.extras[+k.slice(1)].name, out.extras[+k.slice(1)].table]; };
   function repHtml(b) {
@@ -766,6 +784,7 @@
     if (b.type === 'pick') return `<div class="rt-pickbox"><span class="muted small">Recommended test</span><b>${esc(b.main)}</b><div class="small">${esc(b.why || '')}</div><div class="small muted" style="margin-top:4px">Alternative: ${esc(b.alt || '')}</div></div>`;
     if (b.type === 'mapedit') return mapEditHtml(b);
     if (b.type === 'groups') return hGroupsHtml(b);
+    if (b.type === 'choose') return chooseHtml(b);
     if (b.type === 'hpick') return hPickHtml(b);
     if (b.type === 'files') return `<div class="rt-row">${b.files.map((f, i) => `<button class="rt-btn" data-file="${i}">${ic('save')}${esc(f.label || f.name)}</button>`).join('')}</div>`;
     if (b.type === 'km') return chartBox(b.title, kmSvg(b));
@@ -827,7 +846,7 @@
   const stepTool = (s) => RT.byId[s.tool];
   function addStep(toolId, at) {
     const t = RT.byId[toolId]; if (!t || !t.pipe) return;
-    const s = { id: uid(), tool: toolId, params: {}, inputs: {}, off: false };
+    const s = { id: uid(), tool: toolId, params: toolId === 'exposure' ? { rules: 'new' } : {}, inputs: {}, off: false };
     for (const i of t.inputs) if (i.key !== 'main') s.inputs[i.key] = defaultInput(t, i) || '';
     const k = at == null ? P.steps.length : at; P.steps.splice(k, 0, s); P.results = P.results.slice(0, k); P.sel = s.id; P.peek = null; P.adding = null;
     return s;
@@ -946,7 +965,7 @@
   }
   const PIPE_TEMPLATES = [
     { name: 'Labs around the MRI date, then a cohort file', start: 'Lab export', steps: [{ tool: 'labs', inputs: { other: 'MRI dates' }, params: { before: 90, after: 30 } }, { tool: 'merge', inputs: { other: 'Cohort' }, params: { how: 'left' } }, { tool: 'riskscores', params: { female: 'F, Female', male: 'M, Male' } }, { tool: 'statsexport', params: { base: 'labs_cohort' } }] },
-    { name: 'Cohort: comorbidity, drugs and follow-up time', start: 'Cohort', steps: [{ tool: 'harmonize', params: { cols: ['Smoking status', 'Race', 'Diabetes', 'Heart failure', 'Sex'] } }, { tool: 'exposure', inputs: { other: 'Medications' } }, { tool: 'tte', params: { edate: '' } }, { tool: 'logic' }] },
+    { name: 'Cohort: comorbidity, drugs and follow-up time', start: 'Cohort', steps: [{ tool: 'harmonize', params: { cols: ['Smoking status', 'Race', 'Diabetes', 'Heart failure', 'Sex'] } }, { tool: 'exposure', params: { drugs: 'apixaban\nrivaroxaban\ndabigatran\nedoxaban\nwarfarin', label: 'DOAC or warfarin' }, inputs: { other: 'Medications' } }, { tool: 'tte', params: { edate: '' } }, { tool: 'logic' }] },
     { name: 'MRI reports: findings, then de-identify', start: 'MRI reports', steps: [{ tool: 'textmine' }, { tool: 'deid', params: { shift: true, scrub: ['Report Text'] } }] },
     { name: 'Matched analysis with sensitivity checks', start: 'Cohort', steps: [{ tool: 'harmonize', params: { cols: ['Diabetes', 'Heart failure', 'Sex'] } }, { tool: 'psm', params: { trt: 'Anticoagulant', covs: ['Age', 'Sex', 'Hypertension', 'Diabetes'] } }, { tool: 'sens', params: { out: 'ICH at follow-up', exp: 'Anticoagulant', covs: ['Age', 'Hypertension'], vars: [{ label: 'Unadjusted', kind: 'nocov' }, { label: 'Without implausible ages', kind: 'exclge', col: 'Age', value: '120' }, { label: 'Poor outcome (mRS 3 or more)', kind: 'ocut', col: 'mRS 90 days', value: '3' }] } }] },
   ];
@@ -966,6 +985,8 @@
   function loadPipeJson(text) {
     const j = JSON.parse(text); if (j.kind !== 'research-toolkit-pipeline' || !Array.isArray(j.steps)) throw new Error('This file is not a saved pipeline.');
     const OLD = { recode: 'harmonize', 'harmonize-v1': 'harmonize' };
+    // DA-8: an Exposure windows step saved with no settings used the older defaults; it keeps the older rules (Drug at event saves "rules" or "drugs")
+    for (const x of j.steps) if (x && x.tool === 'exposure' && x.params && typeof x.params === 'object' && x.params.drugs === undefined && x.params.rules === undefined && x.params.look === undefined) x.params.look = 90; else if (x && x.tool === 'exposure' && !x.params) x.params = { look: 90 };
     const steps = j.steps.filter((x) => x && (OLD[x.tool] || (RT.byId[x.tool] && RT.byId[x.tool].pipe))).map((x) => { const p0 = x.params && typeof x.params === 'object' ? x.params : {}; return { id: uid(), tool: OLD[x.tool] || RT.byId[x.tool].id, off: !!x.off, params: OLD[x.tool] ? { ...p0, legacyTool: x.tool } : p0, inputs: x.inputs && typeof x.inputs === 'object' ? { ...x.inputs } : {} }; });
     for (const s of steps) for (const [k, v] of Object.entries(s.inputs)) { if (typeof v !== 'string') { delete s.inputs[k]; continue; } const m = v.match(/^@(step|extra):(\d+)(?::(.*))?$/); if (m) { const ref = steps[+m[2] - 1]; s.inputs[k] = ref ? (m[1] === 'step' ? '@step:' + ref.id : `@extra:${ref.id}:${m[3]}`) : ''; } }
     P.steps = steps; P.results = []; P.name = String(j.name || 'Loaded pipeline').slice(0, 80); P.sel = steps[0] ? steps[0].id : null; P.peek = null;
@@ -997,6 +1018,7 @@
   document.addEventListener('click', async (e) => {
     const el = e.target.closest('button,[data-act],[data-go],[data-sel],[data-grp],[data-dsel],[data-peek]'); if (!el) return;
     const d = el.dataset;
+    if (d.chooseapply) { const box = el.closest('#rt-res,#rt-pres'), card = el.closest('[data-choosep]'); if (box && card) chooseApply(box, card, d.chooseapply); return; }
     if (d.addstep) { e.stopPropagation(); addStep(d.addstep); S.view = 'pipeline'; render(); toast(`Added ${RT.byId[d.addstep].name} to the pipeline.`); return; }
     if (d.go && el.tagName !== 'H4') { go(d.go); return; }
     if (d.grp) { S.navOpen[d.grp] = el.getAttribute('aria-expanded') === 'false'; renderSide(); return; }

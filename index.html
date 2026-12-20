@@ -5957,21 +5957,210 @@ fingolimod|S1P modulator|Multiple sclerosis|Gilenya`;
         log: [`Read ${nRead} encounter rows; ${n.kept} used; ${removed.length} removed or not counted.`] };
     },
   });
-  RT.tool({
-    id: 'exposure', group: 'cohort', name: 'Exposure windows', icon: 'pill',
-    desc: 'Says whether each patient was on a drug at the anchor date, or at any time in a look-back window before it, with days since start and since stop.',
-    inputs: [{ key: 'main', label: 'Patients with anchor dates' }, { key: 'other', label: 'Medications (MRN, drug, start, stop)' }],
-    params: [{ key: 'mrn', label: 'Patients: ID', type: 'col', guess: MRN, need: true }, { key: 'anchor', label: 'Patients: anchor date', type: 'col', guess: /index|anchor|date|start|mri|scan/i, need: true },
-      { key: 'mrn2', label: 'Medications: ID', type: 'col', of: 'other', guess: MRN, need: true }, { key: 'drug', label: 'Medications: drug name', type: 'col', of: 'other', guess: /drug|med|name|generic/i, need: true },
-      { key: 'xs', label: 'Medications: start date', type: 'col', of: 'other', guess: /start|begin|order|fill|disp/i, need: true }, { key: 'xe', label: 'Medications: stop date', type: 'col', of: 'other', guess: /stop|end|discontinu/i },
-      { key: 'supply', label: 'Medications: days supply (if no stop date)', type: 'col', of: 'other', guess: /suppl/i },
-      { key: 'filter', label: 'Drugs to look for (blank = all), one per line', type: 'textarea', def: 'apixaban\nrivaroxaban\ndabigatran\nedoxaban\nwarfarin', help: 'Brand names are matched too (Eliquis = apixaban).' },
-      { key: 'by', label: 'Columns', type: 'select', def: 'class', options: [['any', 'One: any of these drugs'], ['class', 'One per drug class'], ['drug', 'One per drug']] },
-      { key: 'look', label: 'Look-back window (days before anchor, 0 or more)', type: 'num', def: 90 }, { key: 'grace', label: 'Grace days after a stop date', type: 'num', def: 0 },
-      { key: 'nostop', label: 'No stop date and no supply', type: 'select', def: 'ongoing', options: [['ongoing', 'Treat as still on'], ['30', 'Assume 30 days'], ['90', 'Assume 90 days']] }],
-    run(I, P) {
-      const A = I.main, M = I.other, norm = medNormalizer('');
-      if (P.look === '' || P.look == null || !isFinite(+P.look) || +P.look < 0) throw new Error('Fill in the look-back window as a number of days, 0 or more.'); // E14
+  /* ================= Drug at event (Dec 20 2026; upgrades Exposure windows, keeps the id 'exposure') ================= */
+  // Products and brands whose ingredients the shared drug list does not give (combinations, aspirin products, estrogens).
+  // name | ingredient + ingredient. A starter list: names not here are still matched by ingredient words in the name.
+  const DE_PRODUCTS = `aspirin|aspirin
+asa|aspirin
+acetylsalicylic acid|aspirin
+ecotrin|aspirin
+bayer aspirin|aspirin
+durlaza|aspirin
+vazalore|aspirin
+bufferin|aspirin
+ascriptin|aspirin
+easprin|aspirin
+zorprin|aspirin
+st joseph aspirin|aspirin
+excedrin|aspirin+acetaminophen+caffeine
+excedrin pm|acetaminophen+diphenhydramine
+excedrin tension headache|acetaminophen+caffeine
+excedrin aspirin free|acetaminophen+caffeine
+goody s|aspirin+acetaminophen+caffeine
+goodys|aspirin+acetaminophen+caffeine
+bc powder|aspirin+caffeine
+anacin|aspirin+caffeine
+anacin aspirin free|acetaminophen
+aggrenox|aspirin+dipyridamole
+yosprala|aspirin+omeprazole
+fiorinal|aspirin+butalbital+caffeine
+percodan|aspirin+oxycodone
+alka seltzer|aspirin+sodium bicarbonate+citric acid
+alka seltzer original|aspirin+sodium bicarbonate+citric acid
+alka seltzer plus|alka-seltzer plus (check the product)
+alka seltzer heartburn|sodium bicarbonate+citric acid
+alka seltzer gold|sodium bicarbonate+citric acid+potassium bicarbonate
+5 asa|mesalamine
+mesalamine|mesalamine
+non aspirin|aspirin-free product
+aspirin free|aspirin-free product
+no aspirin|aspirin-free product
+estradiol|estradiol
+estradiol valerate|estradiol
+estradiol cypionate|estradiol
+estradiol acetate|estradiol
+estrace|estradiol
+estrogel|estradiol
+divigel|estradiol
+elestrin|estradiol
+evamist|estradiol
+vivelle|estradiol
+vivelle dot|estradiol
+climara|estradiol
+alora|estradiol
+minivelle|estradiol
+menostar|estradiol
+dotti|estradiol
+lyllana|estradiol
+estraderm|estradiol
+vagifem|estradiol
+yuvafem|estradiol
+imvexxy|estradiol
+estring|estradiol
+femring|estradiol
+delestrogen|estradiol
+depo estradiol|estradiol
+conjugated estrogens|conjugated estrogens
+premarin|conjugated estrogens
+synthetic conjugated estrogens|conjugated estrogens
+estrogens conjugated|conjugated estrogens
+estrogens conjugated synthetic|conjugated estrogens
+estrogens esterified|esterified estrogens
+estrogen conjugated|conjugated estrogens
+estrogen esterified|esterified estrogens
+conjugated estrogen|conjugated estrogens
+esterified estrogen|esterified estrogens
+cenestin|conjugated estrogens
+enjuvia|conjugated estrogens
+esterified estrogens|esterified estrogens
+menest|esterified estrogens
+estratest|esterified estrogens+methyltestosterone
+estropipate|estropipate
+ogen|estropipate
+estriol|estriol
+estetrol|estetrol
+mestranol|mestranol
+ethinyl estradiol|ethinyl estradiol
+prempro|conjugated estrogens+medroxyprogesterone
+premphase|conjugated estrogens+medroxyprogesterone
+duavee|conjugated estrogens+bazedoxifene
+activella|estradiol+norethindrone
+mimvey|estradiol+norethindrone
+amabelz|estradiol+norethindrone
+combipatch|estradiol+norethindrone
+climara pro|estradiol+levonorgestrel
+angeliq|estradiol+drospirenone
+prefest|estradiol+norgestimate
+bijuva|estradiol+progesterone
+natazia|estradiol+dienogest
+femhrt|ethinyl estradiol+norethindrone
+jinteli|ethinyl estradiol+norethindrone
+fyavolv|ethinyl estradiol+norethindrone
+yaz|ethinyl estradiol+drospirenone
+yasmin|ethinyl estradiol+drospirenone
+ocella|ethinyl estradiol+drospirenone
+gianvi|ethinyl estradiol+drospirenone
+loryna|ethinyl estradiol+drospirenone
+syeda|ethinyl estradiol+drospirenone
+beyaz|ethinyl estradiol+drospirenone
+safyral|ethinyl estradiol+drospirenone
+loestrin|ethinyl estradiol+norethindrone
+lo loestrin|ethinyl estradiol+norethindrone
+microgestin|ethinyl estradiol+norethindrone
+junel|ethinyl estradiol+norethindrone
+blisovi|ethinyl estradiol+norethindrone
+larin|ethinyl estradiol+norethindrone
+taytulla|ethinyl estradiol+norethindrone
+minastrin|ethinyl estradiol+norethindrone
+sprintec|ethinyl estradiol+norgestimate
+tri sprintec|ethinyl estradiol+norgestimate
+tri lo sprintec|ethinyl estradiol+norgestimate
+ortho tri cyclen|ethinyl estradiol+norgestimate
+ortho cyclen|ethinyl estradiol+norgestimate
+mononessa|ethinyl estradiol+norgestimate
+estarylla|ethinyl estradiol+norgestimate
+mili|ethinyl estradiol+norgestimate
+seasonique|ethinyl estradiol+levonorgestrel
+seasonale|ethinyl estradiol+levonorgestrel
+levora|ethinyl estradiol+levonorgestrel
+portia|ethinyl estradiol+levonorgestrel
+aviane|ethinyl estradiol+levonorgestrel
+lutera|ethinyl estradiol+levonorgestrel
+alesse|ethinyl estradiol+levonorgestrel
+nordette|ethinyl estradiol+levonorgestrel
+amethyst|ethinyl estradiol+levonorgestrel
+jolessa|ethinyl estradiol+levonorgestrel
+quasense|ethinyl estradiol+levonorgestrel
+camrese|ethinyl estradiol+levonorgestrel
+twirla|ethinyl estradiol+levonorgestrel
+apri|ethinyl estradiol+desogestrel
+desogen|ethinyl estradiol+desogestrel
+kariva|ethinyl estradiol+desogestrel
+mircette|ethinyl estradiol+desogestrel
+ortho cept|ethinyl estradiol+desogestrel
+reclipsen|ethinyl estradiol+desogestrel
+enskyce|ethinyl estradiol+desogestrel
+nuvaring|ethinyl estradiol+etonogestrel
+eluryng|ethinyl estradiol+etonogestrel
+annovera|ethinyl estradiol+segesterone
+xulane|ethinyl estradiol+norelgestromin
+ortho evra|ethinyl estradiol+norelgestromin
+zafemy|ethinyl estradiol+norelgestromin
+cryselle|ethinyl estradiol+norgestrel
+low ogestrel|ethinyl estradiol+norgestrel
+nextstellis|estetrol+drospirenone`;
+  // a word that stands for a group of ingredients
+  const DE_GROUPS = { estrogen: ['estradiol', 'conjugated estrogens', 'esterified estrogens', 'estropipate', 'estriol', 'estetrol', 'mestranol', 'ethinyl estradiol'] };
+  DE_GROUPS.estrogens = DE_GROUPS.estrogen;
+  const DE_CONTRA = new Set(['ethinyl estradiol', 'mestranol', 'estetrol']); // estrogens used mainly in hormonal contraceptives
+  const deNorm = (v) => RT.lc(v).replace(/[®™]/g, ' ').replace(/[^\p{L}0-9]+/gu, ' ').replace(/\s+/g, ' ').trim();
+  const deKey = (v) => RT.lc(v).replace(/\s+/g, ' ').trim(); // keys for keep/exclude choices
+  const DE_PROD = new Map(); for (const l of DE_PRODUCTS.split('\n')) { const [k, v] = l.split('|'); DE_PROD.set(deNorm(k), v.split('+')); }
+  const DE_PKEYS = [...DE_PROD.keys()].sort((a, b) => b.length - a.length);
+  const deWord = (hay, w) => (' ' + hay + ' ').includes(' ' + w + ' ');
+  // ingredients in a drug name: listed products first (longest first, each piece of text used once), then the shared drug list
+  const deLast = (a, f) => { for (let i = a.length - 1; i >= 0; i--) if (f(a[i])) return a[i]; return undefined; };
+  const DE_ASPFREE = /\b(aspirin free|non aspirin|no aspirin)\b/;
+  const deRead = (raw, norm) => { // one reading of a name: listed products (longest first, each piece of text used once), then the shared drug list
+    const out = new Set(); let s = ' ' + deNorm(raw) + ' ', took = false;
+    for (const k of DE_PKEYS) { const w = ' ' + k + ' '; let at; while ((at = s.indexOf(w)) >= 0) { took = true; for (const g of DE_PROD.get(k)) out.add(g); s = s.slice(0, at) + ' ' + '\u0001'.repeat(k.length) + ' ' + s.slice(at + w.length); } }
+    // DB-1: with no listed product the shared list reads the name as written (it needs the "-" or "/" of a combination);
+    // DA-2: after a listed product it reads only the rest ("5 ASA" stays mesalamine)
+    const rest = s.replace(/\u0001+/g, ' ').trim(), n = !took ? norm(raw) : rest ? norm(rest) : {};
+    const addN = (x) => { if (x && x.generic) { const parts = x.parts || x.generic.split(/\s*[/+]\s*/); for (const p of parts) if (p) out.add(p.trim()); } };
+    addN(n);
+    // DC-1: three-part and comma-written combinations ("amlodipine-valsartan-hydrochlorothiazide", "Levodopa, Carbidopa"): each piece is read too
+    // (pieces of 4 letters or more, so "5-ASA" or "ER" are never read on their own)
+    const pieces = !took ? RT.str(raw).split(/\s*(?:[-\/+&,;]|\band\b)\s*/i) : rest.split(/\s+/);
+    if (pieces.length > 1) for (const pc of pieces) { const t = pc.trim(); if ((t.match(/\p{L}/gu) || []).length >= 4) addN(norm(t)); }
+    return out;
+  };
+  const deIngredients = (raw, norm) => {
+    let out = deRead(raw, norm);
+    // DA-1, DB-2: EHR lists often write a generic name inverted ("ESTROGENS, CONJUGATED 0.625 MG"); the swapped reading is used only when
+    // the name as written gives nothing, and it takes the whole text after the comma up to the strength
+    if (!out.size) { const inv = /^\s*([^,\d]+?)\s*,\s*([^,\d(]+)/.exec(RT.str(raw)); if (inv) out = deRead(`${inv[2].trim()} ${inv[1].trim()}`, norm); }
+    if (DE_ASPFREE.test(deNorm(raw))) { out.delete('aspirin'); out.add('aspirin-free product'); } // DB-3: "Aspirin Free Excedrin", "Bayer Aspirin Free"
+    return [...out];
+  };
+  const DE_TESTWORDS = /\b(test|tests|testing|assay|level|levels|receptor|receptors|panel|screen|screening|lab|serum|plasma|urine|measurement|antibody|antibodies|allergy|allergic|intolerance)\b/i;
+  const DE_ROUTEWORDS = [['vaginal', /\b(vag|vaginal|vaginally|pv|ovule|pessary|ring|estring|femring|vagifem|yuvafem|imvexxy)\b/i], ['topical', /\b(topical|cream|crm|ointment|lotion)\b/i], ['patch or gel (skin)', /\b(patch|transdermal|td|gel|spray|film|climara|vivelle|alora|minivelle|menostar|estraderm|divigel|estrogel|elestrin|evamist)\b/i], ['injection', /\b(inj|injection|injectable|im|iv|intravenous|intramuscular|depo)\b/i], ['eye, ear or nose', /\b(ophthalmic|ophth|otic|nasal|eye drops?)\b/i], ['inhaled', /\b(inhal\w*|nebul\w*|mdi)\b/i]];
+  const DE_STATUS_OUT = /cancel|in error|entered in error|error|not taking|never (taken|started|filled|received|took)|did not take|void|refused|declined|deleted|wrong patient|duplicate/i;
+  const DE_ACUTE = /\b(ed|er|emergency|inpatient|in patient|admission|admit|admitted|hospital|hospitalization|observation|obs|icu|acute)\b/i;
+  const DE_NOTACUTE = /\b(outpatient|out patient|clinic|office|telephone|video|telehealth)\b/i; // DB-7: whole words, so "Clinical" is not "clinic"
+  const DE_FOLLOW = /\b(clinic|office|telephone|phone|video|telehealth|follow ?up|infusion)\b/i; // DC-2: follow-up clinics, calls and infusions are never the event's own visit
+  const DE_STRONG = /\b(ed|er|emergency|observation|obs)\b/i; // DB-7: these win over "outpatient" ("Hospital Outpatient Observation") // DA-3: "Hospital Outpatient Visit" is not the event's own stay
+  const DE_REASON_OUT = /in error|entered in error|wrong patient|erroneous/i; // DA-5: a discontinue reason says why an order ended, so only errors drop the order
+  const deChoices = (x) => { const m = new Map(); for (const l of String(x || '').split(/\r?\n/)) { const s = l.trim(); if (!s || s.startsWith('#')) continue; const k = s.lastIndexOf('|'); if (k < 0) continue; const v = s.slice(0, k), a = s.slice(k + 1).trim().toLowerCase(); const act = /^(keep|yes|k|in|use)$/.test(a) ? 'keep' : /^(exclude|no|x|out|drop|leave out)$/.test(a) ? 'exclude' : null; if (act) m.set(v.trim() === '(blank)' ? '' : /:\s*\(blank\)\s*$/i.test(v) ? deKey(v.replace(/\(blank\)\s*$/i, '')) : deKey(v), act); } return m; }; // DA-7: "Route: (blank)" is the blank route
+  const deAnd = (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
+  const deNumIn = (v) => { if (typeof v === 'number') return isFinite(v) ? v : null; const m = /^\s*(\d+(?:\.\d+)?)\s*(?:d|days?)?\s*$/i.exec(RT.str(v)); return m ? +m[1] : null; };
+  const deIntIn = (v) => { if (typeof v === 'number') return isFinite(v) && v >= 0 && Math.floor(v) === v ? v : null; const m = /^\s*(\d+)(?:\.0+)?\s*$/.exec(RT.str(v)); return m ? +m[1] : null; };
+
+  // the older Exposure windows rules, kept so setups saved before Dec 20 2026 give the same answers
+  function legacyExposure(I, P) {
+    P = { filter: 'apixaban\nrivaroxaban\ndabigatran\nedoxaban\nwarfarin', by: 'class', nostop: 'ongoing', look: 90, ...Object.fromEntries(Object.entries(P).filter(([, v]) => v !== undefined)) };
+    const A = I.main, M = I.other, norm = medNormalizer('');
+    if (P.look === '' || P.look == null || !isFinite(+P.look) || +P.look < 0) throw new Error('Fill in the look-back window as a number of days, 0 or more.'); // E14
       const typed = RT.lines(String(P.filter || '').replace(/,/g, '\n'));
       const want = typed.map((w) => (norm(w).generic || w).toLowerCase()); const known = typed.map((w) => !!norm(w).generic);
       const im = RT.ci(M, P.mrn2), idr = RT.ci(M, P.drug), is = RT.ci(M, P.xs), ie = RT.ci(M, P.xe), isu = RT.ci(M, P.supply);
@@ -6027,8 +6216,370 @@ fingolimod|S1P modulator|Multiple sclerosis|Gilenya`;
       nts.push(`Dates are compared by calendar day. Grace days (${+P.grace || 0}) change Yes/No only; "days since stop" counts from the real stop date. Open choices, not yet decided: a drug started on the anchor day counts as on at the anchor; "in ${+P.look} days before" includes the anchor day and uses the grace days; no stop and no supply is "${P.nostop === 'ongoing' ? 'still on' : `${P.nostop} days`}".`);
       return { table: out, extras: notUsed.length ? [{ name: 'Medication rows not used', table: RT.table(['Medication row', 'Patient ID', 'Drug', 'Start', 'Stop', 'Days supply', 'Reason'], notUsed) }] : [],
         report: [labs.length ? RT.bars('Patients on the drug at the anchor date', labs.map((l) => [P.by === 'any' ? 'Any drug' : l, cnt[l] || 0])) : RT.note('No matching drugs were found. Check the drug list and column choices.'), ...nts.map((x) => RT.note(x))] };
+  }
+
+  RT.tool({
+    id: 'exposure', group: 'cohort', name: 'Drug at event', icon: 'pill',
+    desc: 'Says Yes, No or Unknown for whether each patient was on a drug of interest at their event date (for example estrogen at a stroke, or aspirin at a fibroid diagnosis). Cleans the medication rows first (blanks, dates, drug names, route, status), merges refills into periods, and counts every removed or changed row with its reason.',
+    inputs: [{ key: 'main', label: 'Event dates (MRN and event date; can be the medication table itself)' }, { key: 'other', label: 'Medications (MRN, drug, start and stop)' }, { key: 'enc', label: 'Encounters (optional: MRN and visit date, to tell No from Unknown)', need: false }],
+    params: [
+      { key: 'mrn', label: 'Event table: patient ID (MRN)', type: 'col', guess: [MRN, MRN2], need: true },
+      { key: 'anchor', label: 'Event table: event date', type: 'col', guess: [/event|stroke|diagnos|index|anchor|onset|admi/i, /date|time/i], not: /birth|dob|death|died|start|stop|end|order/i, need: true },
+      { key: 'mrn2', label: 'Medications: patient ID (MRN)', type: 'col', of: 'other', guess: [MRN, MRN2], need: true },
+      { key: 'drug', label: 'Medications: drug name', type: 'col', of: 'other', guess: [/^(drug|medication|med|medicine)( name)?$/i, /drug|medic|med.?name|generic|description/i], not: /date|route|form|status|class|reason|dose|suppl|refill/i, need: true },
+      { key: 'xs', label: 'Medications: start date', type: 'col', of: 'other', guess: [/start|begin/i, /order.?date|fill|disp/i], not: /review|reconcil/i, need: true },
+      { key: 'xe', label: 'Medications: stop date', type: 'col', of: 'other', guess: /stop|end|discontinu/i, not: /reason/i },
+      { key: 'drugs', label: 'Drug of interest: ingredients, brands or group words, one per line', type: 'textarea', def: 'aspirin', rows: 3, help: 'For example "aspirin", or "estrogen" for every estrogen (estradiol, conjugated estrogens, ethinyl estradiol and others). Brands and combinations are matched by ingredient, so Excedrin counts as aspirin. All the names you keep count as one drug.' },
+      { key: 'label', label: 'Name for the result columns (blank = the first line above)', type: 'text', def: '' },
+      { key: 'names', label: 'Drug names: keep or exclude (filled in by the Apply button)', type: 'textarea', def: '', rows: 3, help: 'One per line: name as written | keep or exclude. Names not listed use the default shown in "Drug names found".' },
+      { key: 'route', label: 'Medications: route (optional)', type: 'col', of: 'other', guess: /^route|route$/i },
+      { key: 'form', label: 'Medications: dose form (optional)', type: 'col', of: 'other', guess: /^(dose.?)?form$|dosage.?form|formulation/i },
+      { key: 'status', label: 'Medications: order status (optional)', type: 'col', of: 'other', guess: /status/i, not: /date/i },
+      { key: 'dcreason', label: 'Medications: discontinue reason (optional)', type: 'col', of: 'other', guess: /(discontinu|stop|cancel).*reason|reason/i },
+      { key: 'oclass', label: 'Medications: order class (optional: outpatient, inpatient, historical)', type: 'col', of: 'other', guess: /order.?class|class.*order|^class$|order.?type/i },
+      { key: 'cats', label: 'Route, form, status and class: keep or exclude (filled in by the Apply button)', type: 'textarea', def: '', rows: 3, help: 'One per line: Column: value | keep or exclude. Values not listed use the default shown in "Values found".' },
+      { key: 'review', label: 'Medications: reconciliation or last reviewed date (optional)', type: 'col', of: 'other', guess: /review|reconcil|verified/i },
+      { key: 'odate', label: 'Medications: order date and time (optional)', type: 'col', of: 'other', guess: /order.?(date|time|dt)|ordered/i, not: /class|type|status/i },
+      { key: 'enctype', label: 'Medications: encounter type (optional)', type: 'col', of: 'other', guess: /enc.*type|visit.?type|encounter.?class|patient.?class|setting/i },
+      { key: 'encdate', label: 'Medications: encounter date (optional)', type: 'col', of: 'other', guess: /(enc|encounter|visit|admi\w*|contact).*(date|time|dt)/i, not: /type|class/i },
+      { key: 'supply', label: 'Medications: days supply (optional)', type: 'col', of: 'other', guess: /suppl/i },
+      { key: 'refills', label: 'Medications: number of refills (optional)', type: 'col', of: 'other', guess: /refill/i },
+      { key: 'emrn', label: 'Encounters: patient ID (MRN)', type: 'col', of: 'enc', guess: [MRN, MRN2], ifIn: 'enc' },
+      { key: 'edate', label: 'Encounters: visit date', type: 'col', of: 'enc', guess: [/encounter.*(date|time)|(date|time).*encounter|visit.*date|contact.*date/i, /date|time/i], not: /birth|dob|death|died/i, ifIn: 'enc' },
+      { key: 'order', label: 'Dates like 03/04/2025', type: 'select', def: 'data', options: [['data', 'Use the Data page setting (month first if it is set to work it out)'], ['mdy', 'Month first (US): March 4, 2025'], ['dmy', 'Day first: 3 April 2025'], ['auto', 'Find it from the values (TAL asks when it cannot tell)']] },
+      { key: 'today', label: 'Today\'s date (leave empty for this computer\'s date)', type: 'date', def: '', help: 'A stop date after this day is treated as "no stop yet". Fill it in to repeat a run exactly later.' },
+      { key: 'sameday', label: 'A drug started on the event day', type: 'select', def: 'not', options: [['not', 'Does not count (it may have been given because of the event)'], ['counts', 'Counts as on the drug']] },
+      { key: 'blackout', label: 'Also ignore starts in the days just before the event (blackout days)', type: 'num', def: 1, help: '1 = a start the day before the event does not count. 0 = no blackout.' },
+      { key: 'acute', label: 'Orders from the event\'s own hospital or ED visit: ignore orders from such a visit up to this many days before the event', type: 'num', def: 1, help: 'Needs the encounter type column. Rows whose encounter type is ED, inpatient, admission or observation and whose encounter or order date is from this many days before the event onward are ignored for that event.' },
+      { key: 'grace', label: 'Grace days after a stop date', type: 'num', def: 0 },
+      { key: 'gap', label: 'Merge orders of the drug with gaps up to (days)', type: 'num', def: 30 },
+      { key: 'openend', label: 'Orders with no stop date (blank, year 9999 or after today)', type: 'select', def: 'supply', options: [['supply', 'End at days supply × (refills + 1) when given; otherwise still on'], ['on', 'Still on (ignore days supply)']] },
+      { key: 'maxopen', label: 'Longest an open order can last (days; blank = no limit)', type: 'num', def: '', help: 'For example 365: an order with no stop date and no supply ends 365 days after it started.' },
+      { key: 'loose', label: 'Loose version: any order in this many days before the event', type: 'num', def: 90 },
+      { key: 'unk', label: 'Unknown instead of No when', type: 'select', def: 'auto', options: [['auto', 'No record of any kind in the lookback (no encounter in the Encounters table, if chosen, and no medication row of any drug)'], ['never', 'Never (always Yes or No)']] },
+      { key: 'unkdays', label: 'Lookback for Unknown (days before the event)', type: 'num', def: 365 },
+      { key: 'unkcode', label: 'Unknown in the 1/0 columns', type: 'text', def: '', help: 'Blank by default. Type a value such as 9 or NA to use it instead.' },
+      { key: 'multi', label: 'More than one event date per patient', type: 'select', def: 'first', options: [['first', 'Use the earliest'], ['each', 'Every event as its own row']] },
+      { key: 'evcols', label: 'Columns of the event table in the result', type: 'select', def: 'auto', options: [['auto', 'All, unless the event table is the medication table (then MRN and event date only)'], ['all', 'All columns'], ['id', 'MRN and event date only']] },
+      { key: 'rules', label: 'Rules', type: 'select', def: 'auto', options: [['auto', 'Drug at event (setups saved with the older Exposure windows keep the older rules)'], ['new', 'Drug at event, always'], ['old', 'Older Exposure windows rules']] },
+      // older Exposure windows settings, read only by the older rules
+      { key: 'filter', label: 'Older rules: drugs', type: 'textarea', hide: true }, { key: 'by', label: 'Older rules: columns', type: 'text', hide: true },
+      { key: 'look', label: 'Older rules: look-back', type: 'num', hide: true }, { key: 'nostop', label: 'Older rules: no stop', type: 'text', hide: true },
+    ],
+    run(I, P) {
+      if (P.rules === 'old' || (P.rules !== 'new' && P.look !== undefined)) {
+        const o = legacyExposure(I, P);
+        o.report = [...(o.report || []), RT.note(P.rules === 'old' ? 'Older Exposure windows rules were chosen in "Rules".' : 'This setup was saved with the older Exposure windows tool, so it used the older rules (a drug started on the anchor day counts; one column set per drug or class). Set "Rules" to "Drug at event, always" to use the new rules.')];
+        return o;
+      }
+      return drugAtEvent(I, P);
     },
   });
+
+  function drugAtEvent(I, P) {
+    const A = I.main, M = I.other, X = I.enc || null, norm = medNormalizer('');
+    const numP = (v, label, min, blankOk) => { if ((v === '' || v == null) && blankOk) return null; const n = +v; if (v === '' || v == null || !isFinite(n) || n < min || Math.floor(n) !== n) throw new Error(`Fill in "${label}" as a whole number of days, ${min} or more${blankOk ? ', or leave it blank' : ''}.`); return n; };
+    const B = numP(P.blackout, 'blackout days', 0), AC = numP(P.acute, 'orders from the event\'s own visit', 0), GR = numP(P.grace, 'grace days', 0), GAP = numP(P.gap, 'merge gap', 0), LOOSE = numP(P.loose, 'loose version days', 0), UNKD = numP(P.unkdays, 'lookback for Unknown', 1), MAXO = numP(P.maxopen, 'longest an open order can last', 1, true);
+    const sameDay = P.sameday === 'counts';
+    const typed = RT.lines(String(P.drugs || '').replace(/[,;]/g, '\n')).map((x) => x.trim()).filter(Boolean);
+    if (!typed.length) throw new Error('Type the drug of interest (for example aspirin, or estrogen).');
+    const unkMode = P.unk === 'never' ? 'never' : 'any'; // DA-6: Unknown only with no record of any kind
+    const col = (t, name, label, opt) => { if (name == null || name === '') return -1; const j = RT.ci(t, name); if (j < 0 && !opt) throw new Error(`Column "${name}" (${label}) is not in the table. Choose it again.`); return j; };
+    const im = col(A, P.mrn, 'event table patient ID'), ia = col(A, P.anchor, 'event date');
+    if (im === ia) throw new Error('Patient ID and event date are the same column. Choose two different columns.');
+    const C = { mrn: col(M, P.mrn2), drug: col(M, P.drug), s: col(M, P.xs), e: col(M, P.xe), route: col(M, P.route), form: col(M, P.form), status: col(M, P.status), reason: col(M, P.dcreason), oclass: col(M, P.oclass), review: col(M, P.review), odate: col(M, P.odate), enctype: col(M, P.enctype), encdate: col(M, P.encdate), supply: col(M, P.supply), refills: col(M, P.refills) };
+    if (C.drug === C.s || C.mrn === C.drug || C.mrn === C.s) throw new Error('Medications: patient ID, drug name and start date must be three different columns.');
+    if (C.e >= 0 && C.e === C.s) throw new Error('Medications: start and stop date are the same column. Choose two different columns.');
+    const today = leToday(P), label = String(P.label || '').trim() || (typed[0].charAt(0).toUpperCase() + typed[0].slice(1));
+    // date order per column, as in the Last encounter finder
+    const G = RT.dateOrder === 'dmy' || RT.dateOrder === 'mdy' ? RT.dateOrder : null;
+    const saved = (tb, j) => { const a = RT.dateAnswers && RT.dateAnswers[tb.cols[j]]; return a === 'dmy' || a === 'mdy' ? a : null; };
+    const orderOf = (tb, j) => (j < 0 ? 'mdy' : P.order === 'dmy' || P.order === 'mdy' ? P.order : P.order === 'auto' ? RT.colDateOrder(tb, j) || 'mdy' : G || saved(tb, j) || 'mdy');
+    const howOf = (tb, j) => (P.order === 'dmy' || P.order === 'mdy' ? 'this tool\'s setting' : P.order === 'auto' ? 'found from the values' : G ? 'the Data page setting' : saved(tb, j) ? 'your saved answer for this column' : 'the default, since the Data page is set to work it out');
+    const info = { tz: 0, six: 0, only8: 0, badZone: 0, ambZone: 0, tz4: 0 }, popt = { in8: 'ymd', info };
+    const dateIn = (v, ord) => { if (RT.blank(v)) return { blank: true }; const ms = leParse(v, ord, popt); if (ms == null) return { bad: true }; const y = new Date(ms).getUTCFullYear(); return { ms, d: RT.dayOf(ms), y, ph: y >= 9999 || y < 1900 }; };
+    const ordM = {}; for (const k of ['s', 'e', 'review', 'odate', 'encdate']) ordM[k] = orderOf(M, C[k]);
+    const ordA = orderOf(A, ia);
+    const pl = (n, one, many) => lePl(n, one, many);
+
+    /* ---------- 1. drug names ---------- */
+    const tIng = new Set(), tWords = [], explicitContra = new Set(); const typedHit = typed.map(() => 0);
+    typed.forEach((w) => { const n = deNorm(w);
+      if (DE_GROUPS[n]) { DE_GROUPS[n].forEach((g) => tIng.add(g)); tWords.push(...(n === 'estrogen' || n === 'estrogens' ? ['estrogen', 'estrogens'] : [n])); return; } // DA-1: singular and plural group word
+      const ing = deIngredients(w, norm); if (ing.length) { ing.forEach((g) => { tIng.add(g); if (DE_CONTRA.has(g)) explicitContra.add(g); }); return; }
+      tWords.push(n); });
+    const nameChoice = deChoices(P.names);
+    const names = new Map(); // key -> { shown, n, ing, hit, def, note, choice }
+    const nameOf = (raw) => {
+      const k = deKey(raw); let o = names.get(k); if (o) return o;
+      const ing = deIngredients(raw, norm), nn = deNorm(raw), hitIng = ing.filter((g) => tIng.has(g)), hitWord = tWords.filter((w) => deWord(nn, w));
+      const hit = !!(hitIng.length || hitWord.length); const notes = []; let def = hit ? 'keep' : 'other';
+      if (hit && DE_TESTWORDS.test(nn)) { def = 'exclude'; notes.push('looks like a test or a reaction, not a drug: excluded by default'); }
+      if (!hit && ing.includes('aspirin-free product') && tIng.has('aspirin')) notes.push('aspirin-free product: not counted as aspirin');
+      if (!hit && ing.includes('mesalamine') && tIng.has('aspirin')) notes.push('5-ASA is mesalamine, not aspirin');
+      if (hit && def === 'keep' && hitIng.length && hitIng.every((g) => DE_CONTRA.has(g) && !explicitContra.has(g)) && !hitWord.length) { def = 'exclude'; notes.push('hormonal contraceptive (ethinyl estradiol or similar): excluded by default; choose Keep to count it'); }
+      const rw = DE_ROUTEWORDS.filter(([, re]) => re.test(nn)).map(([w]) => w); if (hit && rw.length) notes.push(`route in the name: ${rw.join(', ')}`);
+      if (hit && ing.length > 1) notes.push('combination product');
+      const ch = nameChoice.get(k); o = { shown: RT.str(raw).trim(), n: 0, ing, hit, def, choice: ch || (def === 'other' ? 'other' : def), set: !!ch, note: notes.join('; ') };
+      typed.forEach((w, j) => { const n2 = deNorm(w); if ((DE_GROUPS[n2] && (hitIng.some((g) => DE_GROUPS[n2].includes(g)) || hitWord.some((x) => DE_GROUPS[x] === DE_GROUPS[n2]))) || hitWord.includes(n2) || deIngredients(w, norm).some((g) => hitIng.includes(g))) o.tj = (o.tj || []).concat(j); });
+      names.set(k, o); return o;
+    };
+    // values found in route, form, status, class and discontinue reason columns
+    const catChoice0 = deChoices(P.cats), catChoice = new Map(); // DA-12: "Order Status: Active" (the column header) works like "Status: Active"
+    { const heads = []; for (const [k, lab] of [['route', 'Route'], ['form', 'Form'], ['status', 'Status'], ['oclass', 'Order class'], ['reason', 'Discontinue reason']]) if (C[k] >= 0) heads.push([deKey(M.cols[C[k]]) + ':', deKey(lab) + ':']);
+      for (const [key, act] of catChoice0) { const h = heads.find(([hd]) => key.startsWith(hd)); catChoice.set(h ? h[1] + key.slice(h[0].length) : key, act); } }
+    const CATS = [['route', 'Route'], ['form', 'Form'], ['status', 'Status'], ['oclass', 'Order class'], ['reason', 'Discontinue reason']].filter(([k]) => C[k] >= 0);
+    const cats = new Map(); // "Column: value" key -> { col, value, n, def, choice, note }
+    const catOf = (k, lab, raw) => {
+      const v = RT.str(raw).trim(), key = deKey(`${lab}: ${v}`); let o = cats.get(key); if (o) return o;
+      let def = 'keep', note = '';
+      if (k === 'status' && v && DE_STATUS_OUT.test(v)) { def = 'exclude'; note = 'cancelled, in error or not taken: excluded by default'; }
+      if (k === 'reason' && v && DE_REASON_OUT.test(v)) { def = 'exclude'; note = 'entered in error: excluded by default'; }
+      if (k === 'reason' && v && def === 'keep' && DE_STATUS_OUT.test(v)) note = 'says why the order ended; the time before it still counts';
+      if (k === 'oclass' && /histor/i.test(v)) note = 'historical: start may be the date it was entered; uses the review date when there is one';
+      if (k === 'route' && /vag|pv\b/i.test(v)) note = 'vaginal';
+      const ch = catChoice.get(key); o = { col: lab, value: v, n: 0, def, choice: ch || def, set: !!ch, note }; cats.set(key, o); return o;
+    };
+
+    /* ---------- 2. medication rows: blanks first, then names, categories, dates ---------- */
+    const R = { blankDrug: 'Blank drug name', blankId: 'Blank patient ID', blankStart: 'Blank start date', nameOut: 'Drug name excluded in the drug-name step', catOut: 'Excluded by a route, form, status, class or reason choice', badStart: 'Unreadable start date', phStart: 'Placeholder start date (year 9999 or before 1900)', futStart: 'Start date after today', badEnd: 'Unreadable stop date (never read as still on)', endBefore: 'Stop date before start date', badSupply: 'Unreadable days supply', badRefill: 'Unreadable number of refills' };
+    const CH = { open: 'No stop date: still on', open9999: 'Year 9999 stop date: read as no stop date', openPh: 'Stop date before 1900 (placeholder): read as no stop date', openFut: 'Stop date after today: read as no stop yet', supply: 'Open order ended by days supply × (refills + 1)', max: 'Open order ended at the longest allowed length', hist: 'Historical order: start moved back to the review date', histNoStart: 'Historical order with no start: review date used as start' };
+    const n = { rows: 0, other: 0, otherBlank: 0, used: 0 }; for (const k in R) n[k] = 0; for (const k in CH) n[k] = 0;
+    const removed = [], changed = [], per = new Map(), anyMed = new Map();
+    const shownRow = (r) => [RT.str(r[C.mrn]), RT.str(r[C.drug]), RT.str(r[C.s]), C.e >= 0 ? RT.str(r[C.e]) : ''];
+    const outBy = new Map(); const outM = (r, why) => { const m = RT.mrn(r[C.mrn]); if (m) { const w = outBy.get(m) || outBy.set(m, new Map()).get(m); w.set(why, (w.get(why) || 0) + 1); } };
+    const out = (row, r, key) => { n[key]++; removed.push([row, ...shownRow(r), R[key]]); if (key !== 'blankDrug') outM(r, R[key]); }; // DA-11: a blank name is not known to be the drug
+    const chg = (row, r, key, extra) => { n[key]++; changed.push([row, ...shownRow(r), CH[key] + (extra ? ` (${extra})` : '')]); };
+    // record days for the Unknown check: start, real stop, review and order dates of any medication row, any drug
+    const anySpan = new Map();
+    const recDays = (m, r) => { const L = anyMed.get(m) || anyMed.set(m, []).get(m); for (const k of ['s', 'e', 'review', 'odate']) if (C[k] >= 0) { const d = dateIn(r[C[k]], ordM[k]); if (d.d != null && !d.ph && d.d <= today) L.push(d.d); }
+      // DA-6: an order of any drug that runs through the lookback is a record too (open orders included)
+      const sd = dateIn(r[C.s], ordM.s); if (sd.d == null || sd.ph || sd.d > today) return; const ed = C.e >= 0 ? dateIn(r[C.e], ordM.e) : { blank: true };
+      if (ed.bad) return; let e = ed.d != null && !ed.ph && ed.d <= today && ed.y < 9999 ? ed.d : null;
+      if (e == null) { // DB-5: an open order of any drug ends the same way as in the answer (days supply x (refills + 1), or the longest length)
+        let su = null, rf = 0; if (P.openend !== 'on' && C.supply >= 0 && !RT.blank(r[C.supply])) { su = deNumIn(r[C.supply]); if (su != null && C.refills >= 0 && !RT.blank(r[C.refills])) rf = deIntIn(r[C.refills]); }
+        if (su === null && P.openend !== 'on' && C.supply >= 0 && !RT.blank(r[C.supply])) e = sd.d; // an unreadable supply is never read as still on: the start day alone is the record
+        else if (su != null && rf != null) e = sd.d + (Math.max(1, Math.round(su * (rf + 1))) - 1) * RT.DAY;
+        else if (su != null) e = sd.d;
+        else if (MAXO != null) e = sd.d + MAXO * RT.DAY; }
+      (anySpan.get(m) || anySpan.set(m, []).get(m)).push({ s: sd.d, e }); };
+    M.rows.forEach((r, i) => {
+      const row = i + 2; n.rows++;
+      const rawDrug = r[C.drug];
+      if (RT.blank(rawDrug)) { const m0 = RT.mrn(r[C.mrn]); if (m0) recDays(m0, r); return out(row, r, 'blankDrug'); } // blank cells come out first; DB-6: the row is still a record of the patient
+      const nm = nameOf(rawDrug); nm.n++;
+      const m = RT.mrn(r[C.mrn]);
+      if (nm.choice === 'other') { // another drug: not used for the answer; its dates may show the patient had records (Unknown check)
+        n.other++; if (!m) return;
+        recDays(m, r);
+        return;
+      }
+      if (!m) return out(row, r, 'blankId');
+      // the patient has a record even when this row is excluded later
+      const sd0 = dateIn(r[C.s], ordM.s); recDays(m, r);
+      if (nm.choice === 'exclude') return out(row, r, 'nameOut');
+      let catOutWhy = '', hist = false;
+      for (const [k, lab] of CATS) { const o = catOf(k, lab, r[C[k]]); o.n++; if (o.choice === 'exclude' && !catOutWhy) catOutWhy = `${lab}: ${o.value || '(blank)'}`; if (k === 'oclass' && /histor/i.test(o.value)) hist = true; }
+      if (catOutWhy) { n.catOut++; removed.push([row, ...shownRow(r), `${R.catOut} (${catOutWhy})`]); outM(r, catOutWhy); return; }
+      const rv = C.review >= 0 ? dateIn(r[C.review], ordM.review) : { blank: true };
+      let sd = sd0, sDay;
+      if (sd.blank) { if (hist && rv.d != null && !rv.ph) { sDay = rv.d; chg(row, r, 'histNoStart', RT.iso(rv.d)); } else return out(row, r, 'blankStart'); }
+      else if (sd.bad) return out(row, r, 'badStart');
+      else if (sd.ph) return out(row, r, 'phStart');
+      else sDay = sd.d;
+      if (sDay > today) return out(row, r, 'futStart');
+      if (hist && !sd.blank && rv.d != null && !rv.ph && rv.d < sDay) { chg(row, r, 'hist', `${RT.iso(sDay)} to ${RT.iso(rv.d)}`); sDay = rv.d; }
+      let eDay = null, open = false, endHow = 'stop date', openKind = null, openExtra = '';
+      if (C.e >= 0) {
+        const ed = dateIn(r[C.e], ordM.e);
+        if (ed.blank) { open = true; openKind = 'open'; }
+        else if (ed.bad) return out(row, r, 'badEnd');
+        else if (ed.y >= 9999) { open = true; openKind = 'open9999'; }
+        else if (ed.y < 1900) { open = true; openKind = 'openPh'; }
+        else if (ed.d > today) { open = true; openKind = 'openFut'; openExtra = RT.iso(ed.d); }
+        else if (ed.d < sDay) return out(row, r, 'endBefore');
+        else eDay = ed.d;
+      } else open = true;
+      if (open) {
+        let su = null, rf = 0;
+        if (P.openend !== 'on' && C.supply >= 0 && !RT.blank(r[C.supply])) { su = deNumIn(r[C.supply]); if (su == null) return out(row, r, 'badSupply'); if (C.refills >= 0 && !RT.blank(r[C.refills])) { rf = deIntIn(r[C.refills]); if (rf == null) return out(row, r, 'badRefill'); } }
+        const was = openKind ? ` (${CH[openKind].split(':')[0].toLowerCase()})` : '';
+        // DA-10: a 30-day supply covers the start day and the next 29 days
+        if (su != null) { const days = Math.max(1, Math.round(su * (rf + 1))); eDay = sDay + (days - 1) * RT.DAY; open = false; endHow = 'days supply'; chg(row, r, 'supply', `${su} × ${rf + 1} = ${days} days, last day ${RT.iso(eDay)}${was}`); }
+        else if (MAXO != null) { eDay = sDay + MAXO * RT.DAY; open = false; endHow = 'longest allowed length'; chg(row, r, 'max', `${pl(MAXO, 'day')}${was}`); }
+        else { endHow = 'open'; if (openKind) chg(row, r, openKind, openExtra); else n.open++; } // DA-9: counted as still on only when it stays open
+      }
+      const od = C.odate >= 0 ? dateIn(r[C.odate], ordM.odate) : {}, en = C.encdate >= 0 ? dateIn(r[C.encdate], ordM.encdate) : {};
+      const et = C.enctype >= 0 ? RT.str(r[C.enctype]) : '';
+      const acute = !!et && DE_ACUTE.test(et) && !DE_FOLLOW.test(et) && (DE_STRONG.test(et) || !DE_NOTACUTE.test(et)) && !hist; // DC-2: strong words win only over "outpatient" // DA-3: never a historical (home) medicine
+      const acuteDay = en.d != null && !en.ph ? en.d : od.d != null && !od.ph ? od.d : sDay;
+      n.used++;
+      (per.get(m) || per.set(m, []).get(m)).push({ row, s: sDay, e: eDay, open: eDay == null, endHow, hist, acute, acuteDay, name: nm.shown });
+    });
+
+    /* ---------- 3. encounters (for Unknown) ---------- */
+    let encs = null, encBad = 0, encRows = 0;
+    if (X && unkMode !== 'never') {
+      if (!P.emrn) throw new Error('Choose the column for "Encounters: patient ID (MRN)".');
+      if (!P.edate) throw new Error('Choose the column for "Encounters: visit date".');
+      const xm = col(X, P.emrn), xd = col(X, P.edate), ordX = orderOf(X, xd); encs = new Map();
+      for (const r of X.rows) { encRows++; const m = RT.mrn(r[xm]); const d = dateIn(r[xd], ordX); if (!m || d.d == null || d.ph || d.d > today) { encBad++; continue; } (encs.get(m) || encs.set(m, []).get(m)).push(d.d); }
+    }
+
+    /* ---------- 4. events ---------- */
+    const same = A === M || (A.cols.length === M.cols.length && A.cols.every((c, j) => c === M.cols[j]) && A.rows.length === M.rows.length);
+    const idOnly = P.evcols === 'id' || (P.evcols !== 'all' && same);
+    const ev = new Map(), evOrder = []; let evBlankId = 0, evBlankDate = 0, evBad = 0, evPh = 0, evRepeat = 0, evSeveral = 0, evFuture = 0;
+    A.rows.forEach((r, i) => {
+      const m = RT.mrn(r[im]); if (!m) { evBlankId++; return; }
+      const d = dateIn(r[ia], ordA);
+      let e = ev.get(m); if (!e) { e = { m, list: [], firstRow: r, why: '' }; ev.set(m, e); evOrder.push(m); }
+      if (d.blank) { evBlankDate++; if (!e.why) e.why = 'Blank event date'; return; }
+      if (d.bad) { evBad++; if (!e.why) e.why = 'Unreadable event date'; return; }
+      if (d.ph) { evPh++; if (!e.why) e.why = 'Placeholder event date (year 9999 or before 1900)'; return; }
+      if (d.d > today) evFuture++;
+      if (e.list.some((x) => x.d === d.d)) { evRepeat++; return; }
+      e.list.push({ d: d.d, r });
+    });
+    for (const e of ev.values()) { if (e.list.length > 1) evSeveral++; e.list.sort((x, y) => x.d - y.d); }
+
+    /* ---------- 5. answer for each event ---------- */
+    const merge = (list) => { // list sorted by start; gaps up to GAP uncovered days are joined (a start the day after a stop is no gap)
+      const out2 = [];
+      for (const x of list) {
+        const last = out2[out2.length - 1];
+        // the gap is the number of days with no order between them
+        if (last && (last.e == null || x.s - last.e - RT.DAY <= GAP * RT.DAY)) { last.e = last.e == null || x.e == null ? null : Math.max(last.e, x.e); last.n++; last.rows.push(x.row); last.mem.push(x); last.names.add(x.name); last.hist = last.hist || x.hist; last.how.add(x.endHow); }
+        else out2.push({ s: x.s, e: x.e, n: 1, rows: [x.row], mem: [x], names: new Set([x.name]), hist: x.hist, how: new Set([x.endHow]) });
+      }
+      return out2;
+    };
+    const cnt = { strict: { Yes: 0, No: 0, Unknown: 0, '': 0 }, loose: { Yes: 0, No: 0, Unknown: 0, '': 0 } }, whyN = new Map(), periodsOut = [], ignoredOut = [];
+    const code = (a) => (a === 'Yes' ? 1 : a === 'No' ? 0 : a === 'Unknown' ? (String(P.unkcode ?? '').trim() === '' ? '' : (isFinite(+P.unkcode) && String(P.unkcode).trim() !== '' ? +P.unkcode : String(P.unkcode).trim())) : '');
+    const answer = (m, E) => {
+      const rows = per.get(m) || [], cut = sameDay ? E : E - (1 + B) * RT.DAY, flags = [];
+      // DA-3: an order from an ED or inpatient visit dated within the set days around the event is the event's own; DA-4: orders that start
+      // by the event day are merged first, and the event-day and blackout rules apply to the start of each treatment period, not to each renewal
+      const ignAcute = [], cand = [];
+      for (const x of rows) {
+        if (x.s > E) continue;
+        if (x.acute && x.acuteDay >= E - AC * RT.DAY && x.acuteDay <= E + AC * RT.DAY) { ignAcute.push(x); continue; }
+        cand.push(x);
+      }
+      // DB-4: orders that start by the cut are merged across gaps; an order that starts later (on the event day or in the blackout) joins a period
+      // only back to back: when that period still covered (with grace days) the day before the order starts. Any other late order is a new start.
+      cand.sort((a, b) => a.s - b.s);
+      const per2 = merge(cand.filter((x) => x.s <= cut)), late = [];
+      for (const x of cand.filter((y) => y.s > cut)) {
+        const q = deLast(per2, (p) => p.e == null || x.s - RT.DAY <= p.e + GR * RT.DAY); // DC-3: the latest period that reaches it
+        if (q) { q.e = q.e == null || x.e == null ? null : Math.max(q.e, x.e); q.n++; q.rows.push(x.row); q.mem.push(x); q.names.add(x.name); q.hist = q.hist || x.hist; q.how.add(x.endHow); }
+        else late.push(x);
+      }
+      const aside = merge(late), all = [...per2, ...aside];
+      for (const x of ignAcute) ignoredOut.push([m, RT.iso(E), x.row, x.name, RT.iso(x.s), 'Order from the event\'s own hospital or ED visit']);
+      for (const p of aside) for (const x of p.mem) ignoredOut.push([m, RT.iso(E), x.row, x.name, RT.iso(x.s), p.s === E ? 'Treatment started on the event day (does not count)' : `Treatment started in the ${pl(B, 'day')} before the event (blackout)`]);
+      for (const p of all) periodsOut.push([m, RT.iso(E), RT.iso(p.s), p.e == null ? 'open' : RT.iso(p.e), p.n, [...p.how].join(', '), [...p.names].join('; '), p.s > cut ? 'not counted: started on the event day or in the blackout' : 'counted']);
+      const covers = (p, from) => p.e == null || p.e + GR * RT.DAY >= from;
+      const on = deLast(per2, (p) => covers(p, E)), lo = deLast(per2, (p) => covers(p, E - LOOSE * RT.DAY)); // DC-3: the period running at the event is the latest one
+      let strict, loose, why = '';
+      const asideWhy = aside.length ? (aside.some((p) => p.s === E) && !aside.some((p) => p.s < E) ? 'treatment started on the event day (does not count)' : `treatment started in the ${pl(B, 'day')} before the event (blackout)`) : '';
+      if (on) { strict = 'Yes'; if (on.e == null) flags.push('open order (no stop date)'); if (on.how.has('days supply')) flags.push('end set by days supply'); if (on.how.has('longest allowed length')) flags.push('end set by the longest allowed length'); if (on.hist) flags.push('historical order'); if (!(on.e == null || on.e >= E)) flags.push('on only through the grace days'); if (on.mem.some((x) => x.s > cut)) flags.push('renewed on or just before the event (part of the same treatment period)'); }
+      else {
+        strict = 'No';
+        if (!rows.length) { const w = outBy.get(m); why = w ? `No usable rows for the drug: ${[...w].map(([k, c]) => `${c} removed (${k.charAt(0).toLowerCase() + k.slice(1)})`).join(', ')}` : 'No rows for the drug'; }
+        else if (!cand.length) why = ignAcute.length ? 'Only orders from the event\'s own hospital or ED visit' : 'Started after the event';
+        else if (!per2.length) why = asideWhy.charAt(0).toUpperCase() + asideWhy.slice(1);
+        else { const lastStop = Math.max(...per2.map((p) => p.e)); why = `Stopped before the event (last stop ${RT.iso(lastStop)})${asideWhy ? `; a new ${asideWhy}` : ''}`; } // DA-11
+      }
+      loose = lo ? 'Yes' : 'No';
+      if (strict === 'No' && loose === 'No' && unkMode !== 'never') { // DA-6: Unknown only with no record of any kind, and never beside a loose Yes
+        const from = E - UNKD * RT.DAY, inLb = (d) => d >= from && d < E, spanLb = (x) => x.s < E && (x.e == null || x.e >= from);
+        const has = (encs && (encs.get(m) || []).some(inLb)) || (anyMed.get(m) || []).some(inLb) || (anySpan.get(m) || []).some(spanLb) || rows.some(spanLb);
+        if (!has) { strict = 'Unknown'; loose = 'Unknown'; why = `No record in the ${pl(UNKD, 'day')} before the event (no ${encs ? 'encounter and no ' : ''}medication row of any drug)` + (why && why !== 'No rows for the drug' ? ` (also: ${why.charAt(0).toLowerCase() + why.slice(1)})` : ''); }
+      }
+      if (ignAcute.length) flags.push(`${pl(ignAcute.length, 'order')} from the event's own visit ignored`);
+      const sinceStart = on ? RT.days(on.s, E) : '';
+      const stops = per2.filter((p) => p.e != null && p.e < E).map((p) => p.e); // the stop as set (stop date, days supply or longest length), without grace days
+      const sinceStop = on || !stops.length ? '' : RT.days(Math.max(...stops), E);
+      return { strict, loose, why, flags, on, sinceStart, sinceStop };
+    };
+    const addCols = ['Event date (YYYY-MM-DD)', `${label} at event`, `${label} at event (1/0)`, `${label} in ${LOOSE} days before`, `${label} in ${LOOSE} days before (1/0)`, `${label} period start`, `${label} period stop`, `${label} days since period start`, `${label} days since stop`, `${label} names in period`, `${label} why (No or Unknown)`, `${label} notes`];
+    const baseCols = idOnly ? ['MRN'] : A.cols.slice();
+    const outRows = [];
+    for (const m of evOrder) {
+      const e = ev.get(m), list = !e.list.length ? [null] : P.multi === 'each' ? e.list : [e.list[0]];
+      for (const x of list) {
+        const base = idOnly ? [m] : (x ? x.r : e.firstRow).slice(0, A.cols.length);
+        while (base.length < baseCols.length) base.push('');
+        if (!x) { cnt.strict['']++; cnt.loose['']++; whyN.set(e.why || 'No usable event date', (whyN.get(e.why || 'No usable event date') || 0) + 1); outRows.push([...base, '', '', '', '', '', '', '', '', '', '', e.why || 'No usable event date', '']); continue; }
+        const a = answer(m, x.d);
+        cnt.strict[a.strict]++; cnt.loose[a.loose]++; if (a.why) { const wk = a.why.replace(/ \((last stop|also:) .*\)$/, '').replace(/: \d+ removed .*$/, ''); whyN.set(wk, (whyN.get(wk) || 0) + 1); }
+        outRows.push([...base, RT.iso(x.d), a.strict, code(a.strict), a.loose, code(a.loose), a.on ? RT.iso(a.on.s) : '', a.on ? (a.on.e == null ? 'open' : RT.iso(a.on.e)) : '', a.sinceStart, a.sinceStop, a.on ? [...a.on.names].join('; ') : '', a.why, a.flags.join('; ')]);
+      }
+    }
+    // patients with medication rows but no event row are counted, not listed in the result
+    let medNoEvent = 0; for (const m of per.keys()) if (!ev.has(m)) medNoEvent++;
+    const table = RT.table([...baseCols, ...addCols], outRows);
+
+    /* ---------- 6. Summary, choices, notes ---------- */
+    const nameRows = [...names.values()].sort((a, b) => (a.hit === b.hit ? b.n - a.n : a.hit ? -1 : 1));
+    const nameTable = RT.table(['Name as written', 'Rows', 'Ingredients found', 'Matches the drug of interest', 'Choice', 'Note'], nameRows.map((o) => [o.shown, o.n, o.ing.join(' + '), o.hit ? 'Yes' : 'No', o.choice === 'other' ? 'Other drug (not used)' : o.choice === 'keep' ? 'Keep' : 'Exclude', [o.set ? 'your choice' : '', o.note].filter(Boolean).join('; ')]));
+    const catRows = [...cats.values()].sort((a, b) => (a.col === b.col ? b.n - a.n : a.col < b.col ? -1 : 1));
+    const catTable = RT.table(['Column', 'Value', 'Rows', 'Choice', 'Note'], catRows.map((o) => [o.col, o.value || '(blank)', o.n, o.choice === 'keep' ? 'Keep' : 'Exclude', [o.set ? 'your choice' : '', o.note].filter(Boolean).join('; ')]));
+    const skipped = [['route', 'Route step'], ['form', 'Form step'], ['status', 'Status filter'], ['reason', 'Discontinue reason filter'], ['oclass', 'Order class and historical orders'], ['review', 'Review date for historical orders'], ['enctype', 'Orders from the event\'s own visit'], ['supply', 'End by days supply'], ['refills', 'Refills']].filter(([k]) => C[k] < 0).map(([, w]) => w);
+    const nEv = outRows.length;
+    const summary = [['Medication rows read', n.rows], ['Blank drug names (removed first)', n.blankDrug], ['Rows of other drugs (not used for the answer)', n.other], ['Rows of the drug of interest', n.rows - n.blankDrug - n.other],
+      ['Blank patient ID', n.blankId], ['Drug names excluded', n.nameOut], ['Excluded by route, form, status, class or reason', n.catOut], ['Blank start date', n.blankStart], ['Unreadable start date', n.badStart], ['Placeholder start date', n.phStart], ['Start date after today', n.futStart], ['Unreadable stop date', n.badEnd], ['Stop date before start date', n.endBefore], ['Unreadable days supply', n.badSupply], ['Unreadable refills', n.badRefill],
+      ['Rows used', n.used], ['No stop date (still on)', n.open], ['Year 9999 stop date (no stop date)', n.open9999], ['Stop date before 1900 (no stop date)', n.openPh], ['Stop date after today (no stop yet)', n.openFut], ['Open orders ended by days supply', n.supply], ['Open orders ended at the longest allowed length', n.max], ['Historical orders: start moved to the review date', n.hist], ['Historical orders with no start: review date used', n.histNoStart],
+      ['Event rows read', A.rows.length], ['Event rows with a blank patient ID', evBlankId], ['Event rows with a blank event date', evBlankDate], ['Event rows with an unreadable event date', evBad], ['Event rows with a placeholder event date', evPh], ['Same patient and event day repeated (counted once)', evRepeat], ['Patients with several event dates', `${evSeveral} (${P.multi === 'each' ? 'every event is a row' : 'earliest used'})`], ['Event dates after today (used as written)', evFuture],
+      ['Patients with medication rows but no event row', medNoEvent], ['Result rows', nEv],
+      [`${label} at event: Yes`, cnt.strict.Yes], [`${label} at event: No`, cnt.strict.No], [`${label} at event: Unknown`, cnt.strict.Unknown], [`${label} at event: no usable event date`, cnt.strict['']],
+      [`${label} in ${LOOSE} days before: Yes`, cnt.loose.Yes], [`${label} in ${LOOSE} days before: No`, cnt.loose.No], [`${label} in ${LOOSE} days before: Unknown`, cnt.loose.Unknown]];
+    if (encs) summary.push(['Encounter rows read', encRows], ['Encounter rows not usable (blank ID, blank, unreadable, placeholder or future date)', encBad]);
+    summary.push(['Steps skipped (column not chosen)', skipped.length ? skipped.join('; ') : 'none'],
+      ['A start on the event day', sameDay ? 'counts' : 'does not count'], ['Blackout days before the event', sameDay ? 'not used (a start on the event day counts)' : B], ['Grace days after a stop', GR], ['Merge gap (days)', GAP],
+      ['Orders with no stop date', P.openend === 'on' ? 'still on' : 'days supply × (refills + 1) when given, otherwise still on'], ['Orders from the event\'s own visit', C.enctype >= 0 ? `ED, inpatient, admission or observation encounters dated from ${pl(AC, 'day')} before to ${pl(AC, 'day')} after the event (not outpatient visits, not historical orders)` : 'skipped (no encounter type column)'], ['Longest an open order can last', MAXO == null ? 'no limit' : pl(MAXO, 'day')], ['A renewal on the event day or in the blackout', sameDay ? 'counts (a start on the event day counts)' : `counts only back to back: the earlier order, with its grace days, still covered the day before the renewal; otherwise it is a new start and does not count, whatever the merge gap`], ['Unknown when', unkMode === 'never' ? 'never' : `no record of any kind in the ${pl(UNKD, 'day')} before the event: ${encs ? 'no encounter, ' : ''}no medication row of any drug dated in it or running through it (open orders of any drug end by days supply or the longest length, as for the drug of interest), and the loose answer is not Yes`], ['Days supply', 'covers the start day and the following days: 30 days from Jan 1 runs to Jan 30'], ['Unknown in the 1/0 columns', String(P.unkcode ?? '').trim() === '' ? '(blank)' : String(P.unkcode).trim()],
+      ['Drug of interest (as typed)', typed.join('; ')], ['Ingredients counted', [...tIng].join(', ') || '(none: matched by the words typed)'], ['Today\'s date used', RT.iso(today)],
+      ['Event dates like 03/04/2025 read', `${RT.orderWord(ordA)} (${howOf(A, ia)})`], ['Medication dates like 03/04/2025 read', `${RT.orderWord(ordM.s)} (${howOf(M, C.s)})`], ['Dates with a time zone (changed to this computer\'s local day)', info.tz]);
+    const typedMiss = typed.filter((w, j) => ![...names.values()].some((o) => (o.tj || []).includes(j)));
+    // DA-12: choice lines that matched no name or value are named
+    const unusedChoice = [...[...nameChoice.keys()].filter((k) => !names.has(k)).map((k) => `"${k}" (drug names)`), ...[...catChoice.keys()].filter((k) => !cats.has(k)).map((k) => `"${k}" (route, form, status, class)`)];
+    const nKeep = nameRows.filter((o) => o.choice === 'keep').length;
+    const notes = [
+      `Order of steps: blank drug names out first; then the drug-name step (${pl(nKeep, 'name')} kept); then blank patient IDs${CATS.length ? `, the ${deAnd(CATS.map(([, l]) => l.toLowerCase()))} choices` : ''} and blank or unreadable dates. Orders with no stop date (blank, year 9999, before 1900 or after today) are "still on"${P.openend !== 'on' && C.supply >= 0 ? ' unless days supply ends them' : ''}${MAXO != null ? `, for at most ${pl(MAXO, 'day')}` : ''}. Orders are then merged when the gap is ${pl(GAP, 'day')} or less.`,
+      `On the drug at the event = a treatment period (orders merged across gaps of ${pl(GAP, 'day')} or less) that started before the event (${sameDay ? 'a start on the event day counts' : `not on the event day${B ? `, and not in the ${pl(B, 'day')} before it` : ''}`}) and had not stopped by the event day${GR ? ` (plus ${pl(GR, 'grace day')})` : ''}. ${sameDay ? '' : 'A renewal on the event day or in the blackout counts only back to back: the earlier order, with its grace days, still covered the day before the renewal; after any day with no order it is a new start and does not count, whatever the merge gap. '}Loose version = any such period still running at some point in the ${pl(LOOSE, 'day')} before the event. Dates are compared by calendar day; a 30-day supply covers the start day and the next 29 days.`,
+      unkMode === 'never' ? 'Unknown is not used: every event gets Yes or No.' : `Unknown replaces No only when the patient has no record of any kind in the ${pl(UNKD, 'day')} before the event: ${encs ? 'no encounter, ' : ''}no medication row of any drug dated in that time and no order running through it (an open order of any drug ends by days supply or the longest length, as for the drug of interest). A Yes, or a loose Yes, is never changed to Unknown.${encs ? '' : ' Choose an Encounters table to count visits too.'}`,
+      'An order shows that the drug was prescribed, not that it was taken. Report the strict and the loose version, and check a sample of charts.',
+    ];
+    if (skipped.length) notes.push(`Skipped because the column was not chosen: ${skipped.join('; ')}.`);
+    if (unusedChoice.length) notes.push(`${pl(unusedChoice.length, 'choice line')} matched nothing and ${unusedChoice.length === 1 ? 'was' : 'were'} not used: ${unusedChoice.slice(0, 10).join(', ')}${unusedChoice.length > 10 ? ', …' : ''}. Check the spelling; route and status lines start with the step name (Route, Form, Status, Order class, Discontinue reason) or the column header.`);
+    if (typedMiss.length) notes.push(`No drug name matched ${typedMiss.map((w) => `"${w}"`).join(', ')}. Check the spelling, or type a brand or ingredient.`);
+    if (nameRows.some((o) => o.hit && !o.set && o.def === 'exclude')) notes.push('Some matching names are excluded by default (they look like a test, or they are hormonal contraceptives when you asked for a group such as estrogen). See "Drug names found" and choose Keep for any you want counted.');
+    if (idOnly && same) notes.push('The event dates come from the medication table, so the result has one row per patient (or per event) with the MRN and event date only.');
+    if (evFuture) notes.push(`${pl(evFuture, 'event date')} ${evFuture === 1 ? 'is' : 'are'} after today and ${evFuture === 1 ? 'was' : 'were'} used as written.`);
+    if (info.tz) notes.push(`${pl(info.tz, 'date')} had a time zone (like Z or -05:00) and ${info.tz === 1 ? 'was' : 'were'} changed to this computer's local day before the day was taken.`);
+    if (info.six) notes.push(`${pl(info.six, 'date')} written as 6 digits (like 031425) could not be read. Write them with separators or a 4-digit year.`);
+    const chooseNames = { type: 'choose', title: 'Drug names found: keep or exclude', param: 'names', heads: ['Name as written', 'Rows', 'Ingredients', 'Note'], rows: nameRows.filter((o) => o.hit || o.set).map((o) => ({ key: o.shown, cells: [o.shown, o.n, o.ing.join(' + '), o.note], choice: o.choice === 'other' ? 'exclude' : o.choice, def: o.def === 'other' ? 'exclude' : o.def })), help: 'Only names that match the drug of interest are listed here (or names you chose). Every name, with its row count, is in the "Drug names found" sheet.' };
+    const chooseCats = CATS.length ? { type: 'choose', title: 'Route, form, status and class values: keep or exclude', param: 'cats', heads: ['Value', 'Rows', 'Note'], rows: catRows.map((o) => ({ key: `${o.col}: ${o.value || '(blank)'}`, cells: [`${o.col}: ${o.value || '(blank)'}`, o.n, o.note], choice: o.choice, def: o.def })), help: 'Counts are rows of the drug of interest.' } : null;
+    const reasons = [...Object.keys(R).filter((k) => n[k]).map((k) => [R[k], n[k]]), ...Object.keys(CH).filter((k) => n[k]).map((k) => [CH[k], n[k]])];
+    const extras = [
+      { name: 'Summary', table: RT.table(['Measure', 'Value'], summary) },
+      { name: 'Drug names found', table: nameTable },
+      ...(catRows.length ? [{ name: 'Values found', table: catTable }] : []),
+      { name: 'Removed rows', table: RT.table(['Medication row', 'MRN', 'Drug', 'Start', 'Stop', 'Reason'], removed) },
+      { name: 'Changed rows', table: RT.table(['Medication row', 'MRN', 'Drug', 'Start', 'Stop', 'What changed'], changed) },
+      { name: 'Periods (after merging)', table: RT.table(['MRN', 'Event date', 'Period start', 'Period stop', 'Orders merged', 'How the stop was set', 'Names', 'Counted for the event'], periodsOut) },
+      ...(ignoredOut.length ? [{ name: 'Orders not counted for an event', table: RT.table(['MRN', 'Event date', 'Medication row', 'Drug', 'Start', 'Why'], ignoredOut) }] : []),
+    ];
+    return { table, extras,
+      report: [RT.tiles([[nEv, 'events'], [cnt.strict.Yes, `${label} at event: Yes`], [cnt.strict.No, 'No'], [cnt.strict.Unknown, 'Unknown'], [cnt.loose.Yes, `Yes in ${LOOSE} days before`], [n.used, 'medication rows used']]),
+        chooseNames, ...(chooseCats ? [chooseCats] : []),
+        whyN.size ? RT.bars('Why No or Unknown', [...whyN].sort((a, b) => b[1] - a[1])) : RT.note(''),
+        reasons.length ? RT.bars('Medication rows removed or changed, by reason', reasons) : RT.note('No medication rows of the drug were removed or changed.'),
+        ...notes.map((x) => RT.note(x))],
+      log: [`Read ${n.rows} medication rows; ${n.used} rows of ${label} used; ${removed.length} removed; ${changed.length} changed. ${nEv} result rows.`] };
+  }
+
   RT.tool({
     id: 'tte', group: 'cohort', name: 'Time-to-event builder', icon: 'clock',
     desc: 'Builds follow-up time, event (1/0) and censoring date from index, event, death and last-contact dates, with a Kaplan-Meier curve to check it.',
@@ -7872,6 +8423,29 @@ fingolimod|S1P modulator|Multiple sclerosis|Gilenya`;
       });
       ENC.rows.push([mrns[24], '12/31/9999', 'Scheduled visit'], [mrns[24], '', 'Telephone'], [mrns[25], 'pending', 'Office visit'], [mrns[3], 'see note', 'Telephone'], ['', '2024-05-02 10:00', 'Office visit']);
       tables['Encounters'] = ENC; }
+    // Drug at event (Dec 20 2026): made-up stroke dates and messy medication orders (estrogen and aspirin), written by hand
+    { const m = mrns;
+      tables['Stroke events'] = { cols: ['MRN', 'Stroke Date'], rows: [[m[0], '2024-03-10'], [m[0], '2025-01-15'], [m[1], '06/01/2022'], [m[2], '2023-09-14'], [m[3], '2024-05-02'], [m[4], '2024-02-20'], [m[5], '2023-11-30'], [m[6], '2024-04-18'], [m[7], '2024-06-30'], [m[8], '2024-01-20'], [m[9], '2023-08-01'], [m[10], '2024-10-05'], [m[11], '2024-07-07'], [m[12], '2023-03-03'], [m[13], '2024-09-09'], [m[14], ''], ['', '2024-01-01']] };
+      tables['Medication orders'] = { cols: ['MRN', 'Medication', 'Route', 'Order Status', 'Order Class', 'Start Date', 'End Date', 'Days Supply', 'Refills', 'Last Reviewed', 'Encounter Type'], rows: [
+        [m[0], 'estradiol 1 mg tablet', 'Oral', 'Active', 'Outpatient', '2023-01-05', '', '', '', '2024-01-10', 'Office Visit'],
+        [m[0], 'Aspirin 81 mg EC tablet', 'Oral', 'Active', 'Outpatient', '2020-05-01', '', '', '', '', 'Office Visit'],
+        [m[1], 'Premarin 0.625 mg tablet', 'Oral', 'Discontinued', 'Outpatient', '01/01/2022', '03/31/2022', '', '', '', 'Office Visit'],
+        [m[1], 'Premarin 0.625 mg tablet', 'Oral', 'Active', 'Outpatient', '04/15/2022', '07/15/2022', '', '', '', 'Office Visit'],
+        [m[2], 'Yaz 3-0.02 mg tablet', 'Oral', 'Active', 'Outpatient', '2022-02-01', '9999-12-31', '', '', '', 'Office Visit'],
+        [m[3], 'Estrace 0.1 mg/gram vaginal cream', 'Vaginal', 'Active', 'Outpatient', '2024-01-12', '', '', '', '', 'Office Visit'],
+        [m[4], 'estrogen receptor assay', '', 'Completed', 'Outpatient', '2024-01-02', '', '', '', '', 'Office Visit'],
+        [m[5], 'estradiol 0.05 mg/day patch', 'Transdermal', 'Cancelled', 'Outpatient', '2023-10-01', '', '', '', '', 'Office Visit'],
+        [m[6], 'estradiol 1 mg tablet', 'Oral', 'Active', 'Inpatient', '2024-04-17 21:40', '', '', '', '', 'Emergency'],
+        [m[7], 'conjugated estrogens 0.3 mg tablet', 'Oral', 'Discontinued', 'Outpatient', '2023-05-01', '2024-05-01', '', '', '', 'Office Visit'],
+        [m[8], 'estradiol 2 mg tablet', 'Oral', 'Active', 'Historical Med', '2024-02-01', '', '', '', '2023-11-01', 'Office Visit'],
+        [m[9], 'Activella 1-0.5 mg tablet', 'Oral', 'Active', 'Outpatient', '2023-02-01', '', 30, 2, '', 'Office Visit'],
+        [m[10], 'Premarin 0.625 mg tablet', 'Oral', 'Active', 'Outpatient', '2023-12-01', '12/31/9999', '', '', '', 'Office Visit'],
+        [m[11], 'estradiol 1 mg tablet', 'Oral', 'Discontinued', 'Outpatient', '2024-01-01', 'see note', '', '', '', 'Office Visit'],
+        [m[13], 'Excedrin Migraine', 'Oral', 'Active', 'Outpatient', '2024-08-01', '', '', '', '', 'Office Visit'],
+        [m[13], 'Excedrin PM', 'Oral', 'Active', 'Outpatient', '2024-08-01', '', '', '', '', 'Office Visit'],
+        [m[13], '', 'Oral', 'Active', 'Outpatient', '2024-08-01', '', '', '', '', 'Office Visit'],
+        ['', 'estradiol 1 mg tablet', 'Oral', 'Active', 'Outpatient', '2024-01-01', '', '', '', '', 'Office Visit'],
+      ] }; }
     return { tables, start: 'Lab export' };
   };
   RT.SAMPLE_TEXT = {
@@ -10721,7 +11295,7 @@ fingolimod|S1P modulator|Multiple sclerosis|Gilenya`;
   }
   function defaultInput(tool, inp) {
     const names = tableNames(); if (!names.length) return inp.need === false ? '' : '';
-    const pref = { labs: inp.key === 'main' ? ['Lab export'] : ['MRI dates'], merge: inp.key === 'main' ? ['Cohort'] : ['PHQ-9 survey'], diff: inp.key === 'main' ? ['Cohort v2'] : ['Cohort v1'], tvsplit: inp.key === 'main' ? ['Cohort'] : ['Medications'], index: ['Diagnoses'], exposure: inp.key === 'main' ? ['Cohort'] : ['Medications'], tte: inp.key === 'main' ? ['Cohort'] : [], pdc: ['Pharmacy fills'], recode: ['Cohort'], harmonize: ['Cohort'], logic: ['Cohort'], dupes: ['Patient registry'], medsnorm: ['Medications'], phenotype: ['Cohort'], comorb: inp.key === 'main' ? ['Diagnoses'] : ['Cohort'], riskscores: ['Cohort'], scales: ['PHQ-9 survey'], textmine: ['MRI reports'], testchoose: ['Cohort'], psm: ['Cohort'], sens: ['Cohort'], redcap: ['Cohort'], statsexport: ['Cohort'], deid: inp.key === 'main' ? ['MRI reports'] : [], lastenc: inp.key === 'main' ? ['Encounters'] : [] }[tool.id] || [];
+    const pref = { labs: inp.key === 'main' ? ['Lab export'] : ['MRI dates'], merge: inp.key === 'main' ? ['Cohort'] : ['PHQ-9 survey'], diff: inp.key === 'main' ? ['Cohort v2'] : ['Cohort v1'], tvsplit: inp.key === 'main' ? ['Cohort'] : ['Medications'], index: ['Diagnoses'], exposure: inp.key === 'main' ? ['Stroke events', 'Cohort'] : inp.key === 'other' ? ['Medication orders', 'Medications'] : ['Encounters'], tte: inp.key === 'main' ? ['Cohort'] : [], pdc: ['Pharmacy fills'], recode: ['Cohort'], harmonize: ['Cohort'], logic: ['Cohort'], dupes: ['Patient registry'], medsnorm: ['Medications'], phenotype: ['Cohort'], comorb: inp.key === 'main' ? ['Diagnoses'] : ['Cohort'], riskscores: ['Cohort'], scales: ['PHQ-9 survey'], textmine: ['MRI reports'], testchoose: ['Cohort'], psm: ['Cohort'], sens: ['Cohort'], redcap: ['Cohort'], statsexport: ['Cohort'], deid: inp.key === 'main' ? ['MRI reports'] : [], lastenc: inp.key === 'main' ? ['Encounters'] : [] }[tool.id] || [];
     for (const p of pref) if (S.ws.tables[p]) return p;
     if (inp.need === false) return '';
     return inp.key === 'main' ? (S.dataSel && S.ws.tables[S.dataSel] ? S.dataSel : names[names.length - 1]) : names.find((n) => n !== S.toolState[tool.id]?.inputs.main) || (tool.id === 'merge' ? '' : names[0]); // Sheet merger: never pre-choose the first table as the second
@@ -11186,6 +11760,24 @@ fingolimod|S1P modulator|Multiple sclerosis|Gilenya`;
   }
   const setMap = (params, col, from, to) => { const m = (Array.isArray(params.map) ? params.map : []).filter((r) => !(String(r.col).toLowerCase() === String(col).toLowerCase() && String(r.from) === String(from))); m.push({ col, from, to }); params.map = m; };
   /* ---------------- results ---------------- */
+  // Drug at event (Dec 2026): a keep-or-exclude list in the results; Apply writes the choices that differ from the default into the tool's setting and runs again
+  function chooseHtml(b) {
+    const max = 400, rows = b.rows.slice(0, max);
+    return `<div class="rt-choose" data-choosep="${esc(b.param)}"><h3 class="rt-h3" style="margin-top:0">${esc(b.title)}</h3>${b.help ? `<p class="small muted" style="margin:0 0 6px">${esc(b.help)}</p>` : ''}
+      <div class="rt-tw"><table class="rt-t"><thead><tr><th>Choice</th>${b.heads.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.length ? rows.map((r) => `<tr><td><select data-choosek="${esc(r.key)}" data-choosed="${esc(r.def || 'keep')}" aria-label="Keep or exclude ${esc(r.key)}"><option value="keep" ${r.choice === 'keep' ? 'selected' : ''}>Keep</option><option value="exclude" ${r.choice === 'exclude' ? 'selected' : ''}>Exclude</option></select></td>${r.cells.map((c) => `<td>${esc(c == null ? '' : typeof c === 'number' ? fmtN(c) : c)}</td>`).join('')}</tr>`).join('') : `<tr><td colspan="${b.heads.length + 1}" class="muted">Nothing matched.</td></tr>`}</tbody></table></div>
+      ${b.rows.length > max ? `<p class="muted small" style="margin:6px 0 0">Showing the first ${max} of ${fmtN(b.rows.length)}. Type the rest in the setting, one per line: value | keep or exclude.</p>` : ''}
+      ${rows.length ? `<div class="rt-row" style="margin-top:8px"><button class="rt-btn sm pri" data-chooseapply="${esc(b.param)}">${ic('play')}Apply choices and run again</button></div>` : ''}</div>`;
+  }
+  function chooseApply(box, card, key) {
+    const norm = (k) => String(k).toLowerCase().replace(/\s+/g, ' ').trim();
+    const cur = (where) => { const st = where === 'tool' ? tState(S.tool) : P.steps[stepIndex(P.sel)]; return st && st.params ? String(st.params[key] || '') : ''; };
+    const lines = new Map(); for (const l of cur(box.dataset.where).split(/\r?\n/)) { const t = l.trim(); const k = t.lastIndexOf('|'); if (t && k > 0) lines.set(norm(t.slice(0, k)), t); }
+    card.querySelectorAll('select[data-choosek]').forEach((sel) => { const k = sel.dataset.choosek; if (sel.value === sel.dataset.choosed) lines.delete(norm(k)); else lines.set(norm(k), `${k.replace(/\s+/g, ' ').trim()} | ${sel.value}`); }); // DA-12: a name with a line break stays on one line
+    const text = [...lines.values()].join('\n');
+    if (box.dataset.where === 'tool') { const st = tState(S.tool); st.params = { ...st.params, ...readForm($('rt-toolform'), RT.byId[S.tool]), [key]: text }; render(); runToolPage(true); return; }
+    if (box.dataset.where === 'step') { saveStepForm(); const i = stepIndex(P.sel); if (i < 0) return; P.steps[i].params[key] = text; stale(i); refreshFlow(); runPipe(i); return; }
+    toast('Open this step in the pipeline to change it.');
+  }
   function drawResult(box, out, where, title) {
     if (!box) return;
     if (out.error) { box.innerHTML = `<div class="rt-card"><p class="rt-err" style="margin:0">${esc(out.error)}</p></div>`; return; }
@@ -11199,7 +11791,7 @@ fingolimod|S1P modulator|Multiple sclerosis|Gilenya`;
       <div class="rt-row" style="margin-top:12px"><button class="rt-btn" data-act="saveout" data-where="${where}">${ic('save')}Save all as .xlsx</button><button class="rt-btn" data-act="savecsv" data-where="${where}">${ic('save')}Save shown table as .csv</button><button class="rt-btn" data-act="keep" data-where="${where}">${ic('table')}Keep shown table in Data</button><span class="rt-sp"></span><span class="small muted" id="rt-savemsg"></span></div>` : ''}</div>`;
     const pick = () => { const k = box.dataset.tab || 'main'; const t = k === 'main' ? out.table : out.extras[+k.slice(1)]?.table; const nf = k === 'main' && out.inCols ? out.inCols : null; const el = box.querySelector('#rt-rtable'); if (el) el.innerHTML = tableHtml(t, 150, nf); };
     box.querySelectorAll('[data-rtab]').forEach((b) => b.onclick = () => { box.dataset.tab = b.dataset.rtab; box.querySelectorAll('[data-rtab]').forEach((x) => x.setAttribute('aria-selected', String(x === b))); pick(); });
-    box._out = out; box._title = title; box.dataset.where = where; if (out.report.some((x) => x && x.type === 'groups')) { const mo = box.querySelector('[data-hmissout]'); const b = out.report.find((x) => x.type === 'groups'); if (mo) mo.value = b.cols[hSel(b)].missingOut || 'blank'; } if (where === 'peek') box.querySelectorAll('[data-mapto],[data-maptpl],[data-mapload],[data-mapreset],.rt-tpl input,.rt-tpl select,.rt-tpl button,.rt-hg button,.rt-hg input,.rt-hg select,.rt-hpick input,.rt-hpick button').forEach((x) => { x.disabled = true; }); pick();
+    box._out = out; box._title = title; box.dataset.where = where; if (out.report.some((x) => x && x.type === 'groups')) { const mo = box.querySelector('[data-hmissout]'); const b = out.report.find((x) => x.type === 'groups'); if (mo) mo.value = b.cols[hSel(b)].missingOut || 'blank'; } if (where === 'peek') box.querySelectorAll('[data-mapto],[data-maptpl],[data-mapload],[data-mapreset],.rt-tpl input,.rt-tpl select,.rt-tpl button,.rt-hg button,.rt-hg input,.rt-hg select,.rt-hpick input,.rt-hpick button,.rt-choose select,.rt-choose button').forEach((x) => { x.disabled = true; }); pick();
   }
   const shownTable = (box) => { const out = box._out, k = box.dataset.tab || 'main'; return k === 'main' ? [out.tableName || 'Result', out.table] : [out.extras[+k.slice(1)].name, out.extras[+k.slice(1)].table]; };
   function repHtml(b) {
@@ -11213,6 +11805,7 @@ fingolimod|S1P modulator|Multiple sclerosis|Gilenya`;
     if (b.type === 'pick') return `<div class="rt-pickbox"><span class="muted small">Recommended test</span><b>${esc(b.main)}</b><div class="small">${esc(b.why || '')}</div><div class="small muted" style="margin-top:4px">Alternative: ${esc(b.alt || '')}</div></div>`;
     if (b.type === 'mapedit') return mapEditHtml(b);
     if (b.type === 'groups') return hGroupsHtml(b);
+    if (b.type === 'choose') return chooseHtml(b);
     if (b.type === 'hpick') return hPickHtml(b);
     if (b.type === 'files') return `<div class="rt-row">${b.files.map((f, i) => `<button class="rt-btn" data-file="${i}">${ic('save')}${esc(f.label || f.name)}</button>`).join('')}</div>`;
     if (b.type === 'km') return chartBox(b.title, kmSvg(b));
@@ -11274,7 +11867,7 @@ fingolimod|S1P modulator|Multiple sclerosis|Gilenya`;
   const stepTool = (s) => RT.byId[s.tool];
   function addStep(toolId, at) {
     const t = RT.byId[toolId]; if (!t || !t.pipe) return;
-    const s = { id: uid(), tool: toolId, params: {}, inputs: {}, off: false };
+    const s = { id: uid(), tool: toolId, params: toolId === 'exposure' ? { rules: 'new' } : {}, inputs: {}, off: false };
     for (const i of t.inputs) if (i.key !== 'main') s.inputs[i.key] = defaultInput(t, i) || '';
     const k = at == null ? P.steps.length : at; P.steps.splice(k, 0, s); P.results = P.results.slice(0, k); P.sel = s.id; P.peek = null; P.adding = null;
     return s;
@@ -11393,7 +11986,7 @@ fingolimod|S1P modulator|Multiple sclerosis|Gilenya`;
   }
   const PIPE_TEMPLATES = [
     { name: 'Labs around the MRI date, then a cohort file', start: 'Lab export', steps: [{ tool: 'labs', inputs: { other: 'MRI dates' }, params: { before: 90, after: 30 } }, { tool: 'merge', inputs: { other: 'Cohort' }, params: { how: 'left' } }, { tool: 'riskscores', params: { female: 'F, Female', male: 'M, Male' } }, { tool: 'statsexport', params: { base: 'labs_cohort' } }] },
-    { name: 'Cohort: comorbidity, drugs and follow-up time', start: 'Cohort', steps: [{ tool: 'harmonize', params: { cols: ['Smoking status', 'Race', 'Diabetes', 'Heart failure', 'Sex'] } }, { tool: 'exposure', inputs: { other: 'Medications' } }, { tool: 'tte', params: { edate: '' } }, { tool: 'logic' }] },
+    { name: 'Cohort: comorbidity, drugs and follow-up time', start: 'Cohort', steps: [{ tool: 'harmonize', params: { cols: ['Smoking status', 'Race', 'Diabetes', 'Heart failure', 'Sex'] } }, { tool: 'exposure', params: { drugs: 'apixaban\nrivaroxaban\ndabigatran\nedoxaban\nwarfarin', label: 'DOAC or warfarin' }, inputs: { other: 'Medications' } }, { tool: 'tte', params: { edate: '' } }, { tool: 'logic' }] },
     { name: 'MRI reports: findings, then de-identify', start: 'MRI reports', steps: [{ tool: 'textmine' }, { tool: 'deid', params: { shift: true, scrub: ['Report Text'] } }] },
     { name: 'Matched analysis with sensitivity checks', start: 'Cohort', steps: [{ tool: 'harmonize', params: { cols: ['Diabetes', 'Heart failure', 'Sex'] } }, { tool: 'psm', params: { trt: 'Anticoagulant', covs: ['Age', 'Sex', 'Hypertension', 'Diabetes'] } }, { tool: 'sens', params: { out: 'ICH at follow-up', exp: 'Anticoagulant', covs: ['Age', 'Hypertension'], vars: [{ label: 'Unadjusted', kind: 'nocov' }, { label: 'Without implausible ages', kind: 'exclge', col: 'Age', value: '120' }, { label: 'Poor outcome (mRS 3 or more)', kind: 'ocut', col: 'mRS 90 days', value: '3' }] } }] },
   ];
@@ -11413,6 +12006,8 @@ fingolimod|S1P modulator|Multiple sclerosis|Gilenya`;
   function loadPipeJson(text) {
     const j = JSON.parse(text); if (j.kind !== 'research-toolkit-pipeline' || !Array.isArray(j.steps)) throw new Error('This file is not a saved pipeline.');
     const OLD = { recode: 'harmonize', 'harmonize-v1': 'harmonize' };
+    // DA-8: an Exposure windows step saved with no settings used the older defaults; it keeps the older rules (Drug at event saves "rules" or "drugs")
+    for (const x of j.steps) if (x && x.tool === 'exposure' && x.params && typeof x.params === 'object' && x.params.drugs === undefined && x.params.rules === undefined && x.params.look === undefined) x.params.look = 90; else if (x && x.tool === 'exposure' && !x.params) x.params = { look: 90 };
     const steps = j.steps.filter((x) => x && (OLD[x.tool] || (RT.byId[x.tool] && RT.byId[x.tool].pipe))).map((x) => { const p0 = x.params && typeof x.params === 'object' ? x.params : {}; return { id: uid(), tool: OLD[x.tool] || RT.byId[x.tool].id, off: !!x.off, params: OLD[x.tool] ? { ...p0, legacyTool: x.tool } : p0, inputs: x.inputs && typeof x.inputs === 'object' ? { ...x.inputs } : {} }; });
     for (const s of steps) for (const [k, v] of Object.entries(s.inputs)) { if (typeof v !== 'string') { delete s.inputs[k]; continue; } const m = v.match(/^@(step|extra):(\d+)(?::(.*))?$/); if (m) { const ref = steps[+m[2] - 1]; s.inputs[k] = ref ? (m[1] === 'step' ? '@step:' + ref.id : `@extra:${ref.id}:${m[3]}`) : ''; } }
     P.steps = steps; P.results = []; P.name = String(j.name || 'Loaded pipeline').slice(0, 80); P.sel = steps[0] ? steps[0].id : null; P.peek = null;
@@ -11444,6 +12039,7 @@ fingolimod|S1P modulator|Multiple sclerosis|Gilenya`;
   document.addEventListener('click', async (e) => {
     const el = e.target.closest('button,[data-act],[data-go],[data-sel],[data-grp],[data-dsel],[data-peek]'); if (!el) return;
     const d = el.dataset;
+    if (d.chooseapply) { const box = el.closest('#rt-res,#rt-pres'), card = el.closest('[data-choosep]'); if (box && card) chooseApply(box, card, d.chooseapply); return; }
     if (d.addstep) { e.stopPropagation(); addStep(d.addstep); S.view = 'pipeline'; render(); toast(`Added ${RT.byId[d.addstep].name} to the pipeline.`); return; }
     if (d.go && el.tagName !== 'H4') { go(d.go); return; }
     if (d.grp) { S.navOpen[d.grp] = el.getAttribute('aria-expanded') === 'false'; renderSide(); return; }

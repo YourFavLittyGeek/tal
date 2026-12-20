@@ -102,6 +102,29 @@
       });
       ENC.rows.push([mrns[24], '12/31/9999', 'Scheduled visit'], [mrns[24], '', 'Telephone'], [mrns[25], 'pending', 'Office visit'], [mrns[3], 'see note', 'Telephone'], ['', '2024-05-02 10:00', 'Office visit']);
       tables['Encounters'] = ENC; }
+    // Drug at event (Dec 20 2026): made-up stroke dates and messy medication orders (estrogen and aspirin), written by hand
+    { const m = mrns;
+      tables['Stroke events'] = { cols: ['MRN', 'Stroke Date'], rows: [[m[0], '2024-03-10'], [m[0], '2025-01-15'], [m[1], '06/01/2022'], [m[2], '2023-09-14'], [m[3], '2024-05-02'], [m[4], '2024-02-20'], [m[5], '2023-11-30'], [m[6], '2024-04-18'], [m[7], '2024-06-30'], [m[8], '2024-01-20'], [m[9], '2023-08-01'], [m[10], '2024-10-05'], [m[11], '2024-07-07'], [m[12], '2023-03-03'], [m[13], '2024-09-09'], [m[14], ''], ['', '2024-01-01']] };
+      tables['Medication orders'] = { cols: ['MRN', 'Medication', 'Route', 'Order Status', 'Order Class', 'Start Date', 'End Date', 'Days Supply', 'Refills', 'Last Reviewed', 'Encounter Type'], rows: [
+        [m[0], 'estradiol 1 mg tablet', 'Oral', 'Active', 'Outpatient', '2023-01-05', '', '', '', '2024-01-10', 'Office Visit'],
+        [m[0], 'Aspirin 81 mg EC tablet', 'Oral', 'Active', 'Outpatient', '2020-05-01', '', '', '', '', 'Office Visit'],
+        [m[1], 'Premarin 0.625 mg tablet', 'Oral', 'Discontinued', 'Outpatient', '01/01/2022', '03/31/2022', '', '', '', 'Office Visit'],
+        [m[1], 'Premarin 0.625 mg tablet', 'Oral', 'Active', 'Outpatient', '04/15/2022', '07/15/2022', '', '', '', 'Office Visit'],
+        [m[2], 'Yaz 3-0.02 mg tablet', 'Oral', 'Active', 'Outpatient', '2022-02-01', '9999-12-31', '', '', '', 'Office Visit'],
+        [m[3], 'Estrace 0.1 mg/gram vaginal cream', 'Vaginal', 'Active', 'Outpatient', '2024-01-12', '', '', '', '', 'Office Visit'],
+        [m[4], 'estrogen receptor assay', '', 'Completed', 'Outpatient', '2024-01-02', '', '', '', '', 'Office Visit'],
+        [m[5], 'estradiol 0.05 mg/day patch', 'Transdermal', 'Cancelled', 'Outpatient', '2023-10-01', '', '', '', '', 'Office Visit'],
+        [m[6], 'estradiol 1 mg tablet', 'Oral', 'Active', 'Inpatient', '2024-04-17 21:40', '', '', '', '', 'Emergency'],
+        [m[7], 'conjugated estrogens 0.3 mg tablet', 'Oral', 'Discontinued', 'Outpatient', '2023-05-01', '2024-05-01', '', '', '', 'Office Visit'],
+        [m[8], 'estradiol 2 mg tablet', 'Oral', 'Active', 'Historical Med', '2024-02-01', '', '', '', '2023-11-01', 'Office Visit'],
+        [m[9], 'Activella 1-0.5 mg tablet', 'Oral', 'Active', 'Outpatient', '2023-02-01', '', 30, 2, '', 'Office Visit'],
+        [m[10], 'Premarin 0.625 mg tablet', 'Oral', 'Active', 'Outpatient', '2023-12-01', '12/31/9999', '', '', '', 'Office Visit'],
+        [m[11], 'estradiol 1 mg tablet', 'Oral', 'Discontinued', 'Outpatient', '2024-01-01', 'see note', '', '', '', 'Office Visit'],
+        [m[13], 'Excedrin Migraine', 'Oral', 'Active', 'Outpatient', '2024-08-01', '', '', '', '', 'Office Visit'],
+        [m[13], 'Excedrin PM', 'Oral', 'Active', 'Outpatient', '2024-08-01', '', '', '', '', 'Office Visit'],
+        [m[13], '', 'Oral', 'Active', 'Outpatient', '2024-08-01', '', '', '', '', 'Office Visit'],
+        ['', 'estradiol 1 mg tablet', 'Oral', 'Active', 'Outpatient', '2024-01-01', '', '', '', '', 'Office Visit'],
+      ] }; }
     return { tables, start: 'Lab export' };
   };
   RT.SAMPLE_TEXT = {

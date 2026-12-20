@@ -1,0 +1,19 @@
+﻿MRN,Medication,Route,Order Status,Order Class,Start Date,End Date,Days Supply,Refills,Last Reviewed,Encounter Type
+99000100,estradiol 1 mg tablet,Oral,Active,Outpatient,2023-01-05,,,,2024-01-10,Office Visit
+99000100,Aspirin 81 mg EC tablet,Oral,Active,Outpatient,2020-05-01,,,,,Office Visit
+99000107,Premarin 0.625 mg tablet,Oral,Discontinued,Outpatient,01/01/2022,03/31/2022,,,,Office Visit
+99000107,Premarin 0.625 mg tablet,Oral,Active,Outpatient,04/15/2022,07/15/2022,,,,Office Visit
+99000114,Yaz 3-0.02 mg tablet,Oral,Active,Outpatient,2022-02-01,9999-12-31,,,,Office Visit
+99000121,Estrace 0.1 mg/gram vaginal cream,Vaginal,Active,Outpatient,2024-01-12,,,,,Office Visit
+99000128,estrogen receptor assay,,Completed,Outpatient,2024-01-02,,,,,Office Visit
+99000135,estradiol 0.05 mg/day patch,Transdermal,Cancelled,Outpatient,2023-10-01,,,,,Office Visit
+99000142,estradiol 1 mg tablet,Oral,Active,Inpatient,2024-04-17 21:40,,,,,Emergency
+99000149,conjugated estrogens 0.3 mg tablet,Oral,Discontinued,Outpatient,2023-05-01,2024-05-01,,,,Office Visit
+99000156,estradiol 2 mg tablet,Oral,Active,Historical Med,2024-02-01,,,,2023-11-01,Office Visit
+99000163,Activella 1-0.5 mg tablet,Oral,Active,Outpatient,2023-02-01,,30,2,,Office Visit
+99000170,Premarin 0.625 mg tablet,Oral,Active,Outpatient,2023-12-01,12/31/9999,,,,Office Visit
+99000177,estradiol 1 mg tablet,Oral,Discontinued,Outpatient,2024-01-01,see note,,,,Office Visit
+99000191,Excedrin Migraine,Oral,Active,Outpatient,2024-08-01,,,,,Office Visit
+99000191,Excedrin PM,Oral,Active,Outpatient,2024-08-01,,,,,Office Visit
+99000191,,Oral,Active,Outpatient,2024-08-01,,,,,Office Visit
+,estradiol 1 mg tablet,Oral,Active,Outpatient,2024-01-01,,,,,Office Visit
