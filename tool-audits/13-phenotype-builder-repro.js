@@ -1,6 +1,6 @@
 // Tool 13 Phenotype builder repro checks. Made-up patients only. Run: node 13-phenotype-builder-repro.js <path to source/app>
 const path = require('path'); const D = path.resolve(process.argv[2] || '.');
-const RT = require(path.join(D, 'core.js')); require(path.join(D, 'tools-a.js')); require(path.join(D, 'tools-b.js')); require(path.join(D, 'sample2.js'));
+const RT = require(path.join(D, 'core.js')); require(path.join(D, 'tools-a.js')); require(path.join(D, 'tools-b.js')); require(path.join(D, 'fixtures/sample2.js'));
 const T = (cols, rows) => ({ cols, rows });
 const go = (main, tables, P) => { const o = RT.runTool(RT.byId.phenotype, { main }, { mrn: 'MRN', name: 'HTN', combine: 'any', before: 365, after: 0, idx: '', ...P }, { ws: { tables } }); const c = o.table.cols; return o.table.rows.map((r) => `${r[0]}=${r[c.indexOf('HTN')]}${r[c.indexOf('HTN: rules met')] ? ' (' + r[c.indexOf('HTN: rules met')] + ')' : ''}`).join(', '); };
 const R = {};

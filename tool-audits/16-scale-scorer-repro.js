@@ -1,6 +1,6 @@
 // Tool 16 Scale scorer repro checks. Made-up answers only. Run: node 16-scale-scorer-repro.js <path to source/app>
 const path = require('path'); const D = path.resolve(process.argv[2] || '.');
-const RT = require(path.join(D, 'core.js')); require(path.join(D, 'tools-a.js')); require(path.join(D, 'tools-b.js')); require(path.join(D, 'sample2.js'));
+const RT = require(path.join(D, 'core.js')); require(path.join(D, 'tools-a.js')); require(path.join(D, 'tools-b.js')); require(path.join(D, 'fixtures/sample2.js'));
 const T = (cols, rows) => ({ cols, rows });
 const run = (t, P) => { const o = RT.runTool(RT.byId.scales, { main: t }, P, {}); const c = o.table.cols; const k = c.length; return o.table.rows.map((r) => `${r[0]}: total ${r[k - 4 + (P.scale === 'custom' ? 1 : 0)]}${P.scale !== 'custom' ? ' (' + r[k - 3] + ')' : ''}, flags "${r[k - 1]}"`).join('; ') + ' | ' + o.report[0].items.map((x) => x.join(' ')).join(', '); };
 const R = {};

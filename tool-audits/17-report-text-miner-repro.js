@@ -1,6 +1,6 @@
 // Tool 17 Report text miner repro checks. Made-up report sentences only. Run: node 17-report-text-miner-repro.js <path to source/app>
 const path = require('path'); const D = path.resolve(process.argv[2] || '.');
-const RT = require(path.join(D, 'core.js')); require(path.join(D, 'tools-a.js')); require(path.join(D, 'tools-b.js')); require(path.join(D, 'sample2.js'));
+const RT = require(path.join(D, 'core.js')); require(path.join(D, 'tools-a.js')); require(path.join(D, 'tools-b.js')); require(path.join(D, 'fixtures/sample2.js'));
 const F = RT.REPORT_FINDINGS;
 const m = (text, k) => { const r = RT.mineText(text, F[k]); return `${r.status || 'not mentioned'}${r.count != null ? ' count ' + r.count : ''}${r.grade != null ? ' grade ' + r.grade : ''}${r.size != null ? ' size ' + r.size + ' mm' : ''}`; };
 const cases = [

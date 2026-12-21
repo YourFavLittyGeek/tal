@@ -1,6 +1,6 @@
 // Remaining tool-by-tool fixes (tool-audits/04-27 audits), Dec 2026. One section per tool. Made-up data only.
 // Run: node t_tools.js
-const RT = require('./core.js'); try { require('./stats.js'); } catch (e) {} require('./tools-a.js'); require('./tools-b.js'); require('./sample2.js');
+const RT = require('./core.js'); try { require('./stats.js'); } catch (e) {} require('./tools-a.js'); require('./tools-b.js'); require('./fixtures/sample2.js');
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else fail++; console.log(`${c ? 'OK  ' : 'FAIL'} ${m}`); };
 const err = (f) => { try { f(); return ''; } catch (e) { return e.message; } };
 const T = (cols, rows) => ({ cols, rows });

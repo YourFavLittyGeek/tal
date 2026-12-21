@@ -63,7 +63,7 @@
   const negBefore = (pre) => { const m = pre.match(NEG_BEFORE); return !!m && !/\b(?:change[sd]?|increase[sd]?|difference|growth|enlarg\w*|progression|interval|size)\b/i.test(m[0]) && !/^not\s+only\b/i.test(m[0]); };
   const NEG_AFTER = /^[^.;]{0,30}?\b(?:(?:is|are|was|were)\s+)?(?:no\s+longer\s+(?:seen|visuali[sz]ed|present|identified|evident)|not\s+(?:seen|visuali[sz]ed|identified|present|evident|demonstrated|suspected|apparent|appreciated|detected|noted))\b/i; // suspected...noted added (ALA4F-02)
   // ALA4-07: "resolved" wording. An earlier finding that has resolved says no residual is stated now; it is not complete
-  // occlusion unless complete occlusion is written (Selim's default, Dec 17).
+  // occlusion unless complete occlusion is written (the project owner's default, Dec 17).
   const RESOLVED_BEFORE = /\b(?:resolved|resolution\s+of)\b(?:[\s,/-]+(?:\w+|or|and)){0,6}[\s,/-]*$/i;
   const RESOLVED_AFTER = /^[^.;]{0,90}?\b(?:(?:has|have)\s+(?:since\s+|now\s+)?)?resolved\b/i;
   // ALA4-07: a finding written for an earlier exam ("prior MRA showed residual neck filling", "... seen on the prior

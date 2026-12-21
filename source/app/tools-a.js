@@ -5,14 +5,14 @@
   const St = root.RTStats || require('./stats.js');
   const E = RT.E;
   const { esc } = RT;
-  const MRN = /^(mrn|patient.?(id|number|no)|pat.?id|clinic.?(no|number)|record.?id|subject.?id|study.?id|id)$/i;
-  const MRN2 = /mrn|patient|subject|record/i;
+  const MRN = RT.MRN_COL; // the MRN first, a study ID or plain ID only when there is no MRN
+  const MRN2 = /^(?!.*(name|date|age|sex|gender|class|type|status|birth|dob|visit|encounter)).*(patient|subject|record)/i;
   const mrnP = (of, label) => ({ key: of === 'other' ? 'mrn2' : 'mrn', label: label || 'Patient ID (MRN)', type: 'col', of, guess: MRN, need: true });
   const guessMrn = (t) => RT.guessCol(t.cols, MRN) || RT.guessCol(t.cols, MRN2);
 
   /* ================= Lab data ================= */
   const LABP = (of = 'main') => [
-    { key: 'lmrn', label: 'Patient ID (MRN)', type: 'col', of, guess: /mrn|patient|subject/i, need: true },
+    { key: 'lmrn', label: 'Patient ID (MRN)', type: 'col', of, guess: [MRN, MRN2], need: true },
     { key: 'llab', label: 'Lab name', type: 'col', of, guess: /lab|test|component|analyte|name/i, not: /date|unit|range|value/i, help: 'Leave empty if the file holds one lab only.' },
     { key: 'lval', label: 'Result value', type: 'col', of, guess: /value|result|^num/i, not: /date|unit|range|name/i, need: true },
     { key: 'lunit', label: 'Unit', type: 'col', of, guess: /unit/i },
@@ -64,7 +64,7 @@
       { key: 'restore', label: 'Values to restore after a plausibility limit (optional)', type: 'textarea', def: '', help: 'One per line: source row number | reason. Only for values left out by a plausibility limit; they are marked for review.' },
       { key: 'fixdate', label: 'One anchor date for everyone (if no anchor table)', type: 'date', def: '', ifNoIn: 'other', help: 'For example 2024-01-31. Leave empty to clean only.' },
       { key: 'dup', label: 'Repeats (clean only)', type: 'select', def: 'none', ifNoIn: 'other', options: [['none', 'Keep all'], ['exact', 'Remove exact repeats'], ['day', 'One result per patient, lab and day (first)']] },
-      { key: 'amrn', label: 'Anchor table: patient ID', type: 'col', of: 'other', guess: /mrn|patient|subject|id/i, ifIn: 'other' },
+      { key: 'amrn', label: 'Anchor table: patient ID', type: 'col', of: 'other', guess: [MRN, MRN2], ifIn: 'other' },
       { key: 'adate', label: 'Anchor table: anchor date', type: 'col', of: 'other', guess: /date|index|anchor|start|mri|scan/i, ifIn: 'other' },
       { key: 'before', label: 'Days before', type: 'num', def: 90, ifMatch: true }, { key: 'after', label: 'Days after', type: 'num', def: 90, ifMatch: true },
       { key: 'pick', label: 'Value to keep', type: 'select', def: 'nearest', ifMatch: true, options: [['nearest', 'Nearest to the anchor date'], ['first', 'First in the window'], ['last', 'Last in the window'], ['min', 'Lowest'], ['max', 'Highest'], ['mean', 'Mean'], ['median', 'Median']] },
@@ -119,7 +119,7 @@
       { key: 'mixdate', label: 'Second key: when one table has only a date and the other a date and time', type: 'select', def: 'flag', options: [['flag', 'Do not match them; flag as ambiguous'], ['day', 'Match them by calendar day']] }],
     run(I, P) {
       const A = I.main, B = I.other;
-      // Dec 2026 audit fixes (C1, H1-H4, M1-M3, L1-L3) and Selim's final ID and date rules (Dec 15): see tool-audits/02-sheet-merger-fixes-report.md
+      // Dec 2026 audit fixes (C1, H1-H4, M1-M3, L1-L3) and the project owner's final ID and date rules (Dec 15): see tool-audits/02-sheet-merger-fixes-report.md
       const colOf = (t, name, label, which) => { if (name == null || name === '') return -1; const j = RT.ci(t, name); if (j < 0) throw new Error(`Column "${name}" (${label}) is not in the ${which} table. Choose it again.`); return j; };
       const a1 = colOf(A, P.k1, 'key', 'first'), b1 = colOf(B, P.k2, 'key', 'second'), a2 = colOf(A, P.k1b, 'second key', 'first'), b2 = colOf(B, P.k2b, 'second key', 'second');
       if ((a2 >= 0) !== (b2 >= 0)) throw new Error('A second key was chosen for only one table. Choose it for both tables, or for neither.');
@@ -205,7 +205,7 @@
     params: [{ key: 'keys', label: 'Columns that identify a row', type: 'cols', guess: MRN, help: 'For one row per patient, the MRN. For long data, add the date and lab or code.' }, { key: 'tol', label: 'Ignore number differences smaller than', type: 'num', def: 0 },
       { key: 'mixdate', label: 'Date keys: when one version has only a date and the other a date and time', type: 'select', def: 'flag', options: [['flag', 'Do not match them; flag as ambiguous'], ['day', 'Match them by calendar day']] }],
     run(I, P) {
-      // Dec 2026 audit fixes D1-D14 with Selim's ID and date rules: see tool-audits/03-version-diff-fixes-report.md
+      // Dec 2026 audit fixes D1-D14 with the project owner's ID and date rules: see tool-audits/03-version-diff-fixes-report.md
       const N = I.main, O = I.other;
       const keys = (P.keys || []).filter((k) => k != null && k !== '');
       if (!keys.length) throw new Error('Choose the columns that identify a row (for example the MRN).');
@@ -415,10 +415,10 @@
         report: [RT.tiles([[allM.size, 'patients in the table'], [rows.length, 'with an index date'], [ev.length, 'matching events'], [badDate, 'matches with no usable date'], [blankEv, 'matches with a blank patient ID (not used)']]), RT.note(N > 1 ? `Index = the first of ${N} qualifying events within ${W} days, counting ${byDay ? 'separate days only' : 'every matching row'}${P.which === 'last' ? '; "last" gives the first event of the last qualifying run' : ''}. Open choices, not yet decided: whether to count separate days, and whether the index should be the first or the confirming event.` : ''), RT.note(sameDayOnly ? `${sameDayOnly} patient${sameDayOnly > 1 ? 's' : ''} met the ${N}-event rule only through events on the same day. Choose "Separate days only" if your definition needs separate encounters.` : ''), ...(P.how === 'code' && terms.some((x) => typeof x !== 'string') ? [RT.note(`Code ranges read as: ${RT.codeText(terms.filter((x) => typeof x !== 'string'))} (every code from the first to the last, inclusive).`)] : [])] };
     },
   });
-  /* Last encounter finder (Dec 19 2026, Selim's design): cleans long date-times to short dates (YYYYMMDD or YYYYDDMM),
+  /* Last encounter finder (Dec 19 2026, the project owner's design): cleans long date-times to short dates (YYYYMMDD or YYYYDDMM),
      removes blank dates first, then unreadable dates, placeholder dates (year 9999, years before 1900) and dates after today,
      and keeps each MRN's latest remaining encounter, on or before today or on or before the MRN's anchor date.
-     Dates are compared by calendar day. Audit fixes LE-1 to LE-15 (Dec 19 2026, Selim's "Fix all 15") are marked LE-n. */
+     Dates are compared by calendar day. Audit fixes LE-1 to LE-15 (Dec 19 2026, the project owner's "Fix all 15") are marked LE-n. */
   const LE_WEEKDAY = /^(mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?,?\s+/i;
   const LE_MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
   const leYmd = (y, mo, d, h = 0, mi = 0, se = 0) => {
@@ -1383,7 +1383,7 @@ nextstellis|estetrol+drospirenone`;
         if (isDup) { dup++; if (P.dupes === 'once') { notUsed.push([i + 2, RT.str(r[im]), raw, RT.str(r[id]), RT.str(r[isu]), 'identical to an earlier row (counted once)']); return; } }
         recs.push({ m, d, s: Math.ceil(su), k, e: ie >= 0 ? RT.date(r[ie]) : null }); // A11: supply rounded up the same way for PDC and MPR
       });
-      const dataEnd = RT.date(P.studyEnd); const lastFill = recs.length ? Math.max(...recs.map((x) => x.d)) : null;
+      const dataEnd = RT.date(P.studyEnd); const lastFill = recs.length ? recs.reduce((m, x) => (x.d > m ? x.d : m), -Infinity) : null;
       const rows = []; const L0 = +P.days; let shortened = 0, pastData = 0;
       for (const [, list] of RT.groupBy(recs, (x) => x.m + '|' + x.k)) {
         list.sort((a, b) => a.d - b.d); const start = RT.dayOf(list[0].d);

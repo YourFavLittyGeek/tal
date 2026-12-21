@@ -95,7 +95,7 @@
     ['ratio', ['ratio', 'inr', 'index', 'l/l']], ['mm/h', ['mm/h', 'mm/hr', 'mm/hour', 'mm/1h', 'mm/1hr', 'mm/60min']], ['fL', ['fl', 'um3', 'um^3', 'cu/um', 'cumicrons']],
     ['mU/L', ['mu/l', 'miu/l', 'uiu/ml', 'uu/ml', 'uiu/ml', 'mlu/l']],
     ['mL/min/1.73m²', ['ml/min/1.73m2', 'ml/min/1.73m^2', 'ml/min/{1.73_m2}', 'ml/min/1.73', 'ml/min/1.73sqm', 'ml/min/1.73m²', 'ml/min/bsa', 'ml/min/1.73msq']],
-    // Dec 18 2026 (Selim's "Go ahead"): plain mL/min is its own unit (a creatinine clearance), never read as eGFR's mL/min/1.73m²
+    // Dec 18 2026 (the project owner's "Go ahead"): plain mL/min is its own unit (a creatinine clearance), never read as eGFR's mL/min/1.73m²
     ['mL/min', ['ml/min', 'cc/min']],
     ['kU/L', ['ku/l', 'kiu/l', 'u/ml', 'iu/ml']], ['mOsm/kg', ['mosm/kg', 'mosmol/kg', 'mosm/kgh2o', 'mosmol/kgh2o']], ['mmHg', ['mmhg', 'torr']], ['kPa', ['kpa']],
     ['mg/24h', ['mg/24h', 'mg/24hr', 'mg/24hrs', 'mg/24hour', 'mg/24hours', 'mg/day', 'mg/d']], ['g/24h', ['g/24h', 'g/24hr', 'g/24hrs', 'g/24hour', 'g/24hours', 'g/day', 'g/d']],
@@ -272,7 +272,7 @@
     return { unit, factor: pf, text: factorText(pf, unit, to), src: DIM[unit][0] === 'pressure' ? SRC_MMHG : DIM[unit][0] === 'time' ? 'exact, from the definition of the minute (60 s)' : SRC_PREFIX, prefix: true };
   }
   const applyConv0 = (c, x) => (typeof c === 'function' ? c(x) : x * c);
-  // Selim, Dec 18 2026 round 2: "TAL didn't offer to convert them". Units of the same kind (mass per volume, amount per volume,
+  // the project owner, Dec 18 2026 round 2: "TAL didn't offer to convert them". Units of the same kind (mass per volume, amount per volume,
   // cells per volume) convert exactly by the definition of the metric prefixes, for any lab. A mass unit is never converted to an
   // amount unit (that needs a molar mass), so those still need a listed factor above.
   const DIM = { 'g/L': ['mass', 1], 'g/dL': ['mass', 10], 'mg/mL': ['mass', 1], 'mg/dL': ['mass', 1e-2], 'mg/L': ['mass', 1e-3], 'µg/mL': ['mass', 1e-3], 'µg/dL': ['mass', 1e-5], 'µg/L': ['mass', 1e-6], 'ng/mL': ['mass', 1e-6], 'ng/dL': ['mass', 1e-8], 'ng/L': ['mass', 1e-9], 'pg/mL': ['mass', 1e-9],
@@ -332,7 +332,7 @@
 
   /* ---------- helpers ---------- */
   // Labs second pass (Dec 2026), fix A: an ID is text. Trimmed at the ends only; leading zeros, letters, letter case, inner spaces
-  // and decimals are kept; numbers are never rounded. A digits-only text ID ending in ".0" loses the ".0" (the rule Selim approved
+  // and decimals are kept; numbers are never rounded. A digits-only text ID ending in ".0" loses the ".0" (the rule the project owner approved
   // for the Sheet merger, Dec 15). A blank never matches. No arithmetic is used.
   function normMrn(v) {
     if (v == null) return '';
@@ -368,7 +368,7 @@
     return 0;
   }
   const GUESS = {
-    mrn: [/\bmrn\b|medical record|clinic.?(no|number)|record.?number/i, /patient.?id|\bpid\b|study.?id|\bid\b/i],
+    mrn: [/(^|[^a-z])mrn([^a-z]|$)/i, /medical record|clinic.?(no|number)|record.?number/i, /patient.?id|\bpid\b|study.?id|\bid\b/i],
     lab: [/lab.?name|test.?name|component|analyte|result.?name|order.?name/i, /\btest\b|\blab\b|description/i],
     value: [/result.?value|\bvalue\b/i, /\bresult\b|numeric/i],
     unit: [/\bunits?\b|\buom\b/i],
@@ -624,7 +624,7 @@
     for (let i = h + 1; i < rows.length; i++) {
       const r = rows[i] || [];
       if (!r.some((c) => c != null && String(c).trim() !== '')) { blank++; continue; }
-      // Selim, Dec 18 2026: a row with a blank result value is removed first, before the lab name step, units, conversion and
+      // the project owner, Dec 18 2026: a row with a blank result value is removed first, before the lab name step, units, conversion and
       // plausibility limits. It is counted (per lab name) but never reaches any other step or sheet.
       if (M.value >= 0) { const v0 = get(r, 'value'); if (v0 == null || String(v0).trim() === '') { blankVal++; const ln = M.lab >= 0 ? String(get(r, 'lab') ?? '').trim() : (cfg.singleLabName || 'Lab'); blankValBy[ln] = (blankValBy[ln] || 0) + 1; continue; } }
       const labOrig = M.lab >= 0 ? String(get(r, 'lab') ?? '').trim() : (cfg.singleLabName || 'Lab');
@@ -1244,7 +1244,7 @@
       L(`Missing data: ${na} of ${cells} lab cells are empty (${cells ? Math.round((na / cells) * 1000) / 10 : 0}%); ${rowsAny} of ${wide.length} rows have at least one empty lab.`);
     }
     const full = wide.filter((w) => labs.every((l) => (w.cells[l] || {}).n > 0 && !(w.cells[l] || {}).blocked && !(w.cells[l] || {}).conflict)).length;
-    // Selim, Dec 18 2026 round 2: for each MRN, how many unique non-blank results the lab file has, how many are left after cleaning
+    // the project owner, Dec 18 2026 round 2: for each MRN, how many unique non-blank results the lab file has, how many are left after cleaning
     // (any date), and how many fall inside the window of one of its anchor dates. MRNs in the anchor file come first, in file order;
     // MRNs that are only in the lab file follow. "Unique" = one per result date and value (exact repeats counted once).
     let mrnCov = null;
@@ -1439,7 +1439,7 @@
     return out;
   }
   // Every conversion TAL can use, with its factor and source: the listed factors per lab, then the same-kind rules for any lab.
-  // Shown on the Labs page and saved in every workbook (Selim, Dec 19 2026: "listed and added").
+  // Shown on the Labs page and saved in every workbook (the project owner, Dec 19 2026: "listed and added").
   const FAM_NAME = { mass: 'mass per volume', amount: 'amount per volume', cells: 'cells per volume', activity: 'activity (U, IU) per volume', 'per day': 'amount per 24 hours', time: 'time', pressure: 'pressure' };
   function conversionTable() {
     const rows = [];
@@ -1464,7 +1464,7 @@
     const dict = [];
     const describe = (sheet, col, text) => dict.push([sheet, col, text]);
     const keepOut0 = o.keepLeftOut != null ? !!o.keepLeftOut : !!res.keepLeftOut;
-    // Selim, Dec 18 2026 round 2: anchor rows with no value are not saved (counted in the Review summary and listed in MRN coverage),
+    // the project owner, Dec 18 2026 round 2: anchor rows with no value are not saved (counted in the Review summary and listed in MRN coverage),
     // unless "Also save the left-out rows" is on
     const hasVal = (c) => c && c.value != null && c.value !== '';
     // a pipeline step keeps every anchor row (o.keepBlank), so the next step still sees each patient
@@ -1585,12 +1585,13 @@
     const cm = { flagCol: 12, abnCol: 10, usedCol: 11, freezeCols: 2 };
     if (res.mode === 'none') {
       const cH = [idH, 'Lab', 'Value', 'Qualifier', 'Unit', 'Result date', 'Reference range', 'Abnormal', 'Flags', 'Source row', 'Status', 'Reason'];
-      T.push({ name: 'Clean results', head: cH, rows: res.recs.filter((r) => !r.excluded).map((r) => [res.pid(r.mrn), r.lab, r.num ?? '', r.qual, r.unit, { d: res.sd(r.mrn, r.date), t: true }, refText(r), r.abn, res.deid ? scrub(r.flags.join('; ')) : r.flags.join('; '), r.row, r.status || '', res.deid ? scrub(r.reason || '') : r.reason || '']), meta: { flagCol: 8, abnCol: 7, freezeCols: 2 } });
+      // first in the list: it is the main table that "Save main table", the CSV and "Use in TAL tools" take (Dec 21 2026: they took Plausibility limits)
+      T.unshift({ name: 'Clean results', head: cH, rows: res.recs.filter((r) => !r.excluded).map((r) => [res.pid(r.mrn), r.lab, r.num ?? '', r.qual, r.unit, { d: res.sd(r.mrn, r.date), t: true }, refText(r), r.abn, res.deid ? scrub(r.flags.join('; ')) : r.flags.join('; '), r.row, r.status || '', res.deid ? scrub(r.reason || '') : r.reason || '']), meta: { flagCol: 8, abnCol: 7, freezeCols: 2 } });
       describe('Clean results', 'Value', 'The cleaned number, in the unit in the next column. Only rows that passed cleaning' + (res.dupOn || res.dayOn ? ' and the duplicate tool' : '') + ' are here.');
     }
     T.push({ name: ALLN, head: cleanH, rows: clean, meta: cm });
     T.push({ name: 'Flagged rows', head: cleanH, rows: clean.filter((r) => r[12]), meta: cm });
-    describe(ALLN, 'Used', keepOut ? 'Yes, or No with the reason the row was left out.' : 'Always Yes: this workbook holds only the rows that were kept. Left-out rows are counted in the Review summary.');
+    describe(ALLN, 'Used', keepOut ? 'Yes, or No with the reason the row was left out.' : 'Always Yes: the saved files hold only the rows that were kept. Left-out rows are counted in the Review summary.');
     describe(ALLN, 'Flags', 'Everything unusual about the row: values outside the range, unit problems, repeats, text results.');
     describe(ALLN, 'Clean value', 'The number after unit conversion' + (res.cens === 'half' ? '; values below a detection limit are half the limit.' : '.'));
     describe(ALLN, 'Status', keepOut ? 'Accepted; Needs review (used, but check the reason); or Excluded from quantitative analysis (kept here, never used in numbers).' : 'Accepted, or Needs review (used, but check the reason).');
@@ -1608,7 +1609,7 @@
       for (const [nm, n] of Object.entries(res.droppedLabs || {})) nameRows.push([scrub(nm), n, 'Left out by your choice', '']);
       nameRows.sort((x, y) => (x[2] === y[2] ? y[1] - x[1] : x[2] === 'Kept' ? -1 : 1));
       T.push({ name: 'Lab names', head: ['Lab name in the export', 'Rows', 'Your choice', 'Lab in the output'], rows: nameRows, meta: { wrap: true } });
-      describe('Lab names', 'Your choice', 'Kept, or left out by your choice in the lab name review. Rows of a left-out name are not in this workbook; they are counted in the Review summary.');
+      describe('Lab names', 'Your choice', 'Kept, or left out by your choice in the lab name review. Rows of a left-out name are not saved; they are counted in the Review summary.');
     }
     if ((res.unitChoices || []).length) {
       T.push({ name: 'Unit choices', head: ['Lab', 'Unit', 'Spellings in the file (rows)', 'Rows', 'Your choice', 'Value read as', 'Conversion factor', 'Source of the factor'],
@@ -1624,13 +1625,13 @@
     const sumRows = REVIEW_KEYS.filter((k) => !k.choice || hasChoice).map((k) => [k.label, S.counts[k.key] ?? 0]);
     if (S.nameOut || res.nameReview) sumRows.splice(1, 0, ['Rows left out by lab name (your choice; not in the counts below)', S.nameOut || 0]);
     sumRows.unshift(['Rows with a blank value, removed first (not in the counts below)', res.blankVal || 0]);
-    if (!keepOut) sumRows.push(['Rows saved in this workbook', kept.filter((r) => !r.calc).length + ' (left-out rows are counted above but not saved)']);
+    if (!keepOut) sumRows.push(['Rows saved', kept.filter((r) => !r.calc).length + ' (left-out rows are counted above but not saved)']);
     if (res.mode !== 'none') {
       const nb = res.wide.length - res.wide.filter((w) => res.labs.some((l) => hasVal(w.cells[l]))).length;
       sumRows.push([`Anchor rows with no value in the window${keepBlank ? '' : ' (not saved; see MRN coverage)'}`, nb]);
     }
     T.push({ name: 'Review summary', head: ['Count', 'Rows'], rows: [...sumRows, ['ID groups needing attention', S.idGroups ?? 0], ...(res.idAttn || []).map((g) => ['  ' + g.why, res.deid ? `${g.count || g.ids.length} (IDs hidden when de-identifying)` : `${g.count || g.ids.length}: ${g.ids.slice(0, 20).join(', ')}${(g.count || g.ids.length) > 20 ? ', …' : ''}`])], meta: { wrap: true, width: 80 } });
-    describe('Review summary', 'Rows', keepOut ? 'How many rows fall in each group. The All rows cleaned sheet has the Status and Reason for every row, so you can filter to any group.' : 'How many rows fall in each group, including rows that were left out. Only kept rows are saved in this workbook.');
+    describe('Review summary', 'Rows', keepOut ? 'How many rows fall in each group. The All rows cleaned sheet has the Status and Reason for every row, so you can filter to any group.' : 'How many rows fall in each group, including rows that were left out. Only kept rows are saved.');
     const prov = [['Software', ENGINE_VERSION], ['Run on', o.date || ''], ['Plausibility limits on', res.plaus ? 'Yes' : 'Only limits you typed']];
     for (const [l, r] of Object.entries(res.rangeUsed || {})) if (res.plaus || r.own) prov.push(['Plausibility limit: ' + l, `${r.lo ?? ''} to ${r.hi ?? ''} ${r.unit || ''} (source: ${r.src || 'built-in'})`]);
     prov.push(['Results like <0.2', { keep: 'kept as the number at the limit, with the qualifier', half: '"<" set to half the limit, ">" kept at the limit', exclude: 'left out' }[res.cens]]);
@@ -1638,7 +1639,7 @@
     for (const f of res.unitFixList || []) prov.push(['Unit resolved by you', `${f.lab}: ${f.from ? '"' + f.from + '"' : '(blank)'} read as ${f.unit || 'no unit'}; reason: ${f.reason || '(none, so not used)'}`]);
     for (const c of res.unitChoices || []) prov.push(['Unit choice', `${c.lab}: ${c.unit} (${c.rows} rows) ${c.actionText}${c.factor ? `, ${c.factor}; source: ${c.source}` : c.action === 'default' ? ` as ${c.to || 'no unit'}` : ''}`]);
     for (const [nm, n] of Object.entries(res.droppedLabs || {})) prov.push(['Lab name left out', `${scrub(nm)} (${n} rows)`]);
-    prov.push(['Left-out rows in this workbook', keepOut ? 'saved, with Used = No' : 'not saved; counted in the Review summary']);
+    prov.push(['Left-out rows', keepOut ? 'saved, with Used = No' : 'not saved; counted in the Review summary']);
     const resolvedRows = res.recs.filter((r) => r.resolved);
     if (resolvedRows.length) prov.push(['Rows using a unit you resolved', resolvedRows.length]);
     for (const r of res.recs.filter((x) => x.restored)) prov.push(['Restored by you', `source row ${r.row} (${r.lab} ${parseValue(r.rawValue).num ?? ''}): ${scrub(r.restored.reason)}`]);

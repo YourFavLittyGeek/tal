@@ -107,22 +107,25 @@
     }
     S.busy = ''; if (S.sources.length) S.step = 'columns'; redraw();
   }
-  function loadSample() {
-    reset(false);
-    for (const { file, book } of ALA.sample.books()) addBook(book, Object.assign({}, file, { sha256: root.SGS && root.SGS.util ? root.SGS.util.sha256(JSON.stringify(book)) : null }));
-    S.msg = 'Loaded the made-up example (invented SYN patient numbers and invented text).'; S.step = 'columns';
+  // a table already in TAL's Data list, read like a file with one sheet
+  const dataNames = () => (root.RTApp ? root.RTApp.S.ws.order.filter((n) => root.RTApp.S.ws.tables[n]) : []);
+  async function addDataTable(name) {
+    const t = root.RTApp && root.RTApp.S.ws.tables[name]; if (!t) return;
+    reset(true); S.msg = '';
+    let sha = null; try { const b = RT.csvBytes(t); sha = await fileSha({ arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) }); } catch (e) { sha = null; }
+    const n = addBook({ order: [name], sheets: { [name]: { rows: [t.cols, ...t.rows], offset: 0 } } }, { name: `${name} (table in Data)`, size: null, sha256: sha });
+    if (!n && !S.msg) S.msg = `${name}: no header row and data were found.`;
+    if (S.sources.length) S.step = 'columns';
   }
-
-  function loadFindingsSample() {
-    reset(false);
-    for (const { file, book } of ALA.sample.findingsBooks()) addBook(book, Object.assign({}, file, { sha256: root.SGS && root.SGS.util ? root.SGS.util.sha256(JSON.stringify(book)) : null }));
-    S.msg = 'Loaded the made-up findings example (invented SYN patient numbers and invented report text).'; S.step = 'columns';
-  }
-
-  function loadTreatmentSample() {
-    reset(false);
-    for (const { file, book } of ALA.sample.treatmentBooks()) addBook(book, Object.assign({}, file, { sha256: root.SGS && root.SGS.util ? root.SGS.util.sha256(JSON.stringify(book)) : null }));
-    S.msg = 'Loaded the made-up treatment example (invented SYN patient numbers, invented report text and an invented procedures table).'; S.step = 'columns';
+  // files that belong together (a crosswalk or a label template is saved as one file per table): one or more .xlsx/.csv, or the .zip as saved
+  async function readSet(fileList) {
+    const book = { order: [], sheets: {} }; const shas = [];
+    for (const f of fileList) {
+      shas.push(await fileSha(f));
+      const inner = /\.zip$/i.test(f.name || '') ? root.XlsxW.unbundle(await f.arrayBuffer()).map((x) => new File([x.data], x.name)) : [f];
+      for (const g of inner) { const b = await root.TalRead.readFile(g, { mode: 'iso' }); for (const n of b.order) if (!book.sheets[n]) { book.order.push(n); book.sheets[n] = b.sheets[n]; } }
+    }
+    return { book, name: fileList.map((f) => f.name).join(', '), sha: shas.filter(Boolean).join(', ') || null };
   }
 
   /* ---------- building ---------- */
@@ -207,7 +210,7 @@
     return `<div class="rt-card"><h2 style="margin:0 0 6px;font-size:17px">1. Files</h2>
       <p class="small muted" style="margin:0 0 10px">One or more Excel (.xlsx, .xls) or CSV files with one radiology report per row: MRN, exam date, report text, and a modality column if there is one. Every sheet is offered; you choose which to use. The files themselves are only read, never changed.</p>
       <div class="ala-row"><label class="rt-btn pri"><input type="file" id="ala-file" multiple accept=".xlsx,.xls,.xlsm,.csv,.tsv,.txt" style="display:none">Choose files</label>
-      <button class="rt-btn" data-ala="sample">Load made-up example</button><button class="rt-btn" data-ala="sample-findings">Load made-up findings example</button><button class="rt-btn" data-ala="sample-treatment">Load made-up treatment example</button>${S.files.length ? '<button class="rt-btn dan sm" data-ala="clear">Clear all</button>' : ''}</div>
+      ${dataNames().length ? `<select class="rt-in" id="ala-data" style="width:auto" aria-label="Use a table in Data"><option value="">or use a table in Data…</option>${dataNames().map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join('')}</select>` : ''}${S.files.length ? '<button class="rt-btn dan sm" data-ala="clear">Clear all</button>' : ''}</div>
       ${S.busy ? `<p class="small" style="margin:10px 0 0">${esc(S.busy)}</p>` : ''}
       ${S.files.length ? `<div class="rt-tw" style="margin-top:12px"><table><tr><th>File</th><th>Size</th><th>Sheets</th><th>File fingerprint (SHA-256, first 16)</th></tr>${S.files.map((f) => `<tr><td>${esc(f.name)}</td><td class="n">${f.size != null ? fmtN(Math.round(f.size / 1024)) + ' KB' : ''}</td><td class="n">${f.sheets}</td><td><code>${esc(f.sha256 ? f.sha256.slice(0, 16) : 'not available')}</code></td></tr>`).join('')}</table></div>` : ''}
       <p class="small muted" style="margin:12px 0 0">ALA keeps nothing after the page is closed or reloaded. Findings are read from each report, followed across exams before treatment, and, for treated aneurysms, after treatment. An optional procedures table (MRN, date, procedure) gives treatment dates; choose "Procedures table" for that sheet on step 2.</p></div>`;
@@ -264,7 +267,7 @@
     return `<div class="rt-card"><h2 style="margin:0 0 6px;font-size:17px">3. Data quality</h2>
       <div class="rt-tiles">${tile(fmtN(q.reports), 'reports read')}${tile(fmtN(q.patients.total), 'patients (by MRN)')}${tile(fmtN(exams), 'exams counted')}${tile(fmtN(issues.length), 'reports to check')}${tile(q.dates.first ? `${q.dates.first} to ${q.dates.last}` : 'none', 'exam dates')}</div>
       <p class="small muted" style="margin:8px 0 0">Every number is counted from the rows you loaded. Built ${esc(B.at.toLocaleString())} with ALA schema ${esc(SCH.VERSION.schema)}, rules ${esc(SCH.VERSION.rules)}.</p>
-      <div class="ala-row" style="margin-top:10px"><button class="rt-btn" data-ala="save-quality">Save data-quality report (.xlsx)</button><span class="small muted">The saved report has file and sheet names, counts, reasons and spreadsheet row numbers: no MRN column and no report text. A file or sheet name is copied as it is, so rename a file whose name holds an MRN before loading it.</span></div></div>
+      <div class="ala-row" style="margin-top:10px"><button class="rt-btn" data-ala="save-quality">Save data-quality report (.zip)</button><span class="small muted">The saved report has file and sheet names, counts, reasons and spreadsheet row numbers: no MRN column and no report text. A file or sheet name is copied as it is, so rename a file whose name holds an MRN before loading it.</span></div></div>
     <div class="rt-card"><h3 style="margin:0 0 8px">Patients and MRNs</h3>${kv([['MRN usable', fmtN(q.mrn.ok)], ['MRN missing (not given to any patient)', fmtN(q.mrn.missing)], ['MRN unreadable, Excel number format (not given to any patient)', fmtN(q.mrn.unreadable)], ['Groups of MRNs differing only in zeros, case or punctuation (kept apart)', fmtN(q.mrn.nearGroups)], ['Patients with 2 or more counted exams', fmtN(q.patients.withTwoOrMoreExams)], ['Patients with 1 counted exam', fmtN(q.patients.withOneExam)], ['Patients with no counted exam', fmtN(q.patients.withNoCountedExam)], ['Counted exams per patient (min / median / max)', q.patients.examsPerPatient ? `${q.patients.examsPerPatient.min} / ${q.patients.examsPerPatient.median} / ${q.patients.examsPerPatient.max}` : '']])}
       <p class="small muted" style="margin:8px 0 0">MRNs are matched exactly as TAL reads them: leading zeros and letter case are kept, and a trailing ".0" on digits is dropped. MRNs that look alike are flagged, never merged.</p></div>
     <div class="rt-card"><h3 style="margin:0 0 8px">Exam dates</h3>${kv([['Readable', fmtN(q.dates.ok)], ['Missing', fmtN(q.dates.missing)], ['Unreadable', fmtN(q.dates.unreadable)]])}
@@ -814,10 +817,9 @@
   // The crosswalk (study ID to MRN) and the reference labels stay in this module's memory (D6) and leave
   // the page only in files the user saves.
   const EX = ALA.exporter || null, PS = ALA.pseudo || null, RF = ALA.reference || null;
-  const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
   const today = () => new Date().toISOString().slice(0, 10);
   function exState() {
-    if (!S.ex) S.ex = { pseudo: true, excerpts: 'none', identAck: false, cw: null, cwFor: null, csv: 'Patients', msg: '', err: '', preview: null };
+    if (!S.ex) S.ex = { pseudo: false, excerpts: 'none', identAck: false, cw: null, cwFor: null, csv: 'Patients', msg: '', err: '', preview: null };
     if (!S.va) S.va = { frac: '0.5', labels: null, labelsName: '', labelSha: null, predicted: 'definite', growth: RF ? RF.GROWTH_DEFAULT.slice() : [], set: 'test', result: null, msg: '', err: '' };
     return S.ex;
   }
@@ -846,7 +848,7 @@
   const withLabel = (sheets, label, all) => sheets.map((s) => ({ name: s.name, table: s.name === 'About' && !all ? s.table : Object.assign({}, s.table, { label }) }));
   async function saveBook(api, name, sheets) {
     let r = null;
-    try { const bytes = await RT.toXlsx(EX.xlsxTables(sheets)); r = await api.save(name, bytes, XLSX_MIME); }
+    try { const b = await RT.bundle(EX.xlsxTables(sheets), name); r = await api.save(b.name, b.data, b.mime); } // one sheet per file; several tables are a .zip
     catch (e) { r = { ok: false, msg: `Could not save: ${e && e.message ? e.message : e}` }; }
     return r && r.ok === true ? { ok: true } : { ok: false, msg: (r && r.msg) || 'The file was not saved.' };
   }
@@ -863,26 +865,26 @@
     const ready = idsReady() && !noAn;
     const sheetNames = X.preview ? X.preview.map((p) => p[0]) : ['Patients', 'Aneurysms', 'Exam findings', 'Treatment events', 'Post-treatment findings', 'Review decisions', 'Data-quality warnings'];
     return `<div class="rt-card"><h2 class="rt-h2" style="margin-top:0">Identifiers</h2>
-      <div class="ala-row"><label class="small"><input type="radio" name="ala-exid" data-ala-exid="pseudo" ${X.pseudo ? 'checked' : ''}> Pseudonymized: random study IDs (default)</label>
-      <label class="small"><input type="radio" name="ala-exid" data-ala-exid="ident" ${X.pseudo ? '' : 'checked'}> Identifiable: MRNs, files and report IDs</label></div>
-      <p class="small muted" style="margin:6px 0 0">${X.pseudo ? `Every sheet is labelled "${esc(PS.LABEL)}". Study IDs are random, not made from the MRN. The crosswalk from study ID to MRN is a separate file: keep the two files apart.` : 'This export holds MRNs, file names and report IDs. Keep it only where identifiable research data may be kept.'}</p>
+      <div class="ala-row"><label class="small"><input type="radio" name="ala-exid" data-ala-exid="ident" ${X.pseudo ? '' : 'checked'}> By MRN (default)</label>
+      <label class="small"><input type="radio" name="ala-exid" data-ala-exid="pseudo" ${X.pseudo ? 'checked' : ''}> Pseudonymized: random study IDs with a separate key</label></div>
+      <p class="small muted" style="margin:6px 0 0">${X.pseudo ? `Every file is labelled "${esc(PS.LABEL)}". Study IDs are random, not made from the MRN. The crosswalk from study ID to MRN is a separate file: keep the two files apart.` : 'This export holds MRNs, file names and report IDs. Keep it only where identifiable research data may be kept.'}</p>
       ${X.pseudo ? '' : `<label class="small" style="display:block;margin-top:8px"><input type="checkbox" id="ala-exack" ${X.identAck && S.built && X.identFor === S.built.at ? 'checked' : ''}> I understand this export holds MRNs.</label>`}
       <label class="rt-f" style="max-width:360px;margin-top:10px"><b>Report sentences</b><select id="ala-exexc"><option value="none" ${X.excerpts === 'none' ? 'selected' : ''}>Not included (default)</option><option value="sentences" ${X.excerpts === 'sentences' ? 'selected' : ''}>Include the evidence sentence of each finding</option></select></label>
-      ${X.excerpts === 'sentences' ? `<p class="small ala-lvl-warn" style="margin:6px 0 0">Report sentences can hold names, places and other identifiers. ${X.pseudo ? 'The patient\'s MRN, record numbers written after an MRN label (5 or more digits, or letters and digits), phone and SSN-shaped numbers and runs of 6 or more digits are taken out; names, places, shorter numbers and shorter accession numbers are not. The export\'s About sheet lists the exact rules.' : ''} Include them only if your approval allows it.</p>` : ''}</div>
+      ${X.excerpts === 'sentences' ? `<p class="small ala-lvl-warn" style="margin:6px 0 0">Report sentences can hold names, places and other identifiers. ${X.pseudo ? 'The patient\'s MRN, record numbers written after an MRN label (5 or more digits, or letters and digits), phone and SSN-shaped numbers and runs of 6 or more digits are taken out; names, places, shorter numbers and shorter accession numbers are not. The export\'s About file lists the exact rules.' : ''} Include them only if your approval allows it.</p>` : ''}</div>
       ${X.pseudo ? `<div class="rt-card"><h2 class="rt-h2" style="margin-top:0">Crosswalk (study ID to MRN)</h2><p class="small" style="margin:0">${cwLine}</p>
         <div class="ala-row" style="margin-top:10px"><button class="rt-btn" data-ala="ex-make" ${miss ? '' : 'disabled'}>${X.cw ? 'Make study IDs for the new patients' : 'Make new study IDs'}</button>
-        <label class="rt-btn" style="cursor:pointer">Load a saved crosswalk<input type="file" id="ala-cwfile" accept=".xlsx,.xls" style="display:none"></label>
-        <button class="rt-btn" data-ala="ex-cwsave" ${X.cw && !miss ? '' : 'disabled'}>Save crosswalk (.xlsx)</button></div>
-        <p class="small muted" style="margin:6px 0 0">The crosswalk file is IDENTIFIABLE. Load it again next time to keep the same study IDs.</p></div>` : ''}
+        <label class="rt-btn" style="cursor:pointer">Load a saved crosswalk<input type="file" id="ala-cwfile" accept=".zip,.xlsx,.xls" multiple style="display:none"></label>
+        <button class="rt-btn" data-ala="ex-cwsave" ${X.cw && !miss ? '' : 'disabled'}>Save crosswalk (.zip)</button></div>
+        <p class="small muted" style="margin:6px 0 0">The crosswalk is IDENTIFIABLE. The .zip holds one Excel file each for About, Patients and Exams. Load the .zip, or the Patients and Exams files together, next time to keep the same study IDs.</p></div>` : ''}
       <div class="rt-card"><h2 class="rt-h2" style="margin-top:0">Export</h2>
-        ${unsavedRv ? '<p class="small ala-lvl-warn" style="margin:0 0 8px">Some review decisions are not saved in a review session file. The export can still be made, and its About sheet says so; save the review session (step 10) to keep them.</p>' : ''}
+        ${unsavedRv ? '<p class="small ala-lvl-warn" style="margin:0 0 8px">Some review decisions are not saved in a review session file. The export can still be made, and its About file says so; save the review session (step 10) to keep them.</p>' : ''}
         <p class="small" style="margin:0">${fmtN(nPat)} patients. Software values and reviewed values are kept in separate columns: a software result is never shown as a physician-confirmed finding.</p>
-        <div class="ala-row" style="margin-top:10px"><button class="rt-btn pri" data-ala="ex-save" ${ready ? '' : 'disabled'}>Save export (.xlsx)</button>
-        <label class="rt-f" style="flex:0 1 240px"><b>One sheet as CSV</b><select id="ala-excsv">${sheetNames.filter((n) => n !== 'About').map((n) => `<option ${n === X.csv ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
-        <button class="rt-btn" data-ala="ex-csv" ${ready ? '' : 'disabled'}>Save sheet as CSV</button><button class="rt-btn sm" data-ala="ex-preview" ${ready ? '' : 'disabled'}>Show sheets</button></div>
+        <div class="ala-row" style="margin-top:10px"><button class="rt-btn pri" data-ala="ex-save" ${ready ? '' : 'disabled'}>Save all tables, one file each (.zip)</button>
+        <label class="rt-f" style="flex:0 1 240px"><b>One table as CSV</b><select id="ala-excsv">${sheetNames.filter((n) => n !== 'About').map((n) => `<option ${n === X.csv ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+        <button class="rt-btn" data-ala="ex-csv" ${ready ? '' : 'disabled'}>Save table as CSV</button><button class="rt-btn sm" data-ala="ex-preview" ${ready ? '' : 'disabled'}>Show tables</button></div>
         ${ready ? '' : `<p class="small muted" style="margin:6px 0 0">${noAn ? (S.built && S.built.longitMachine ? 'The analysis with the review decisions could not run, so there is nothing to export. Withdraw the last review decision on step 10, then come back.' : 'The analysis is not available, so there is nothing to export. Press "Check and build timelines" again.') : X.pseudo ? 'Make or load study IDs and save the crosswalk first.' : 'Tick the box above first.'}</p>`}
         ${X.err ? `<p class="ala-prob">${esc(X.err)}</p>` : ''}${X.msg ? `<p class="small" style="margin:8px 0 0">${esc(X.msg)}</p>` : ''}
-        ${X.preview ? `<div class="rt-tablewrap" style="margin-top:10px"><table class="rt-table"><thead><tr><th>Sheet</th><th>Rows</th></tr></thead><tbody>${X.preview.map(([n, k]) => `<tr><td>${esc(n)}</td><td>${fmtN(k)}</td></tr>`).join('')}</tbody></table></div>` : ''}</div>`;
+        ${X.preview ? `<div class="rt-tablewrap" style="margin-top:10px"><table class="rt-table"><thead><tr><th>Table</th><th>Rows</th></tr></thead><tbody>${X.preview.map(([n, k]) => `<tr><td>${esc(n)}</td><td>${fmtN(k)}</td></tr>`).join('')}</tbody></table></div>` : ''}</div>`;
   }
 
   function exMake() {
@@ -896,16 +898,16 @@
   async function exCwSave(api) {
     const X = exState(); X.err = ''; X.msg = '';
     let out; try { out = exportNow(); } catch (e) { X.err = e && e.message ? e.message : String(e); return; }
-    const r = await saveBook(api, `ala-crosswalk-IDENTIFIABLE-${today()}.xlsx`, out.crosswalk);
+    const r = await saveBook(api, `ala-crosswalk-IDENTIFIABLE-${today()}`, out.crosswalk);
     if (r.ok) { PS.markSaved(X.cw); X.cwFor = S.built.at; X.cwExams = examsKey(); X.msg = 'Crosswalk saved. It is identifiable: keep it apart from the export.'; }
     else X.err = `Crosswalk not saved: ${r.msg} The export stays locked until it is saved.`;
   }
-  async function exCwLoad(file) {
+  async function exCwLoad(files) {
     const X = exState(); X.err = ''; X.msg = '';
     if (X.cw && PS.unsaved(X.cw)) { X.err = 'There are study IDs not saved yet. Save the crosswalk first, then load another.'; return; }
-    let book; try { book = await root.TalRead.readFile(file, { mode: 'iso' }); } catch (e) { X.err = 'The crosswalk file could not be read.'; return; }
-    const r = PS.fromBook(book); if (!r.ok) { X.err = r.error; return; }
-    r.cw.loadedFrom = file.name || ''; X.cw = r.cw; X.preview = null;
+    let set; try { set = await readSet(files); } catch (e) { X.err = `The crosswalk file could not be read. ${e && e.message ? e.message : ''}`.trim(); return; }
+    const r = PS.fromBook(set.book); if (!r.ok) { X.err = r.error; return; }
+    r.cw.loadedFrom = set.name || ''; X.cw = r.cw; X.preview = null;
     const miss = cwMissing();
     let same = false;
     if (!miss) {
@@ -923,12 +925,12 @@
     X.preview = out.sheets.map((s) => [s.name, s.table.rows.length]); X.previewKey = previewKey();
     const tag = out.pseudonymized ? 'PSEUDONYMIZED' : 'IDENTIFIABLE';
     if (csv) {
-      const sh = out.sheets.find((s) => s.name === X.csv); if (!sh) { X.err = 'That sheet is not in this export.'; return; }
+      const sh = out.sheets.find((s) => s.name === X.csv); if (!sh) { X.err = 'That table is not in this export.'; return; }
       let r = null; try { r = await api.save(`ala-${X.csv.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${tag}-${today()}.csv`, EX.csvOf(sh, RT), 'text/csv'); } catch (e) { r = { ok: false, msg: e && e.message ? e.message : String(e) }; }
-      if (r && r.ok === true) X.msg = `Saved the ${X.csv} sheet as CSV (${out.label}). Its first line is the label.`; else X.err = `Not saved: ${(r && r.msg) || 'The file was not saved.'}`;
+      if (r && r.ok === true) X.msg = `Saved the ${X.csv} table as CSV (${out.label}). Its first line is the label.`; else X.err = `Not saved: ${(r && r.msg) || 'The file was not saved.'}`;
       return;
     }
-    const r = await saveBook(api, `ala-export-${tag}-${today()}.xlsx`, out.sheets);
+    const r = await saveBook(api, `ala-export-${tag}-${today()}`, out.sheets);
     if (r.ok) X.msg = `Export saved (${out.label}). Run record SHA-256 ${out.manifestSha.slice(0, 16)}….`; else X.err = `Not saved: ${r.msg}`;
   }
 
@@ -943,12 +945,12 @@
     const val = (r) => (/mm\)$/.test(r[2]) && typeof r[5] === 'number' ? `${r[5]} mm` : r[2] === 'F1' && typeof r[5] === 'number' ? (Math.round(r[5] * 1000) / 1000).toFixed(3) : pct(r[5]));
     return `<div class="rt-card"><p class="rt-warnbox small" style="margin:0">${esc(RF.NOT_VALIDATION)}${madeUp ? ` <b>${esc(RF.MADE_UP)}</b>` : ''}</p>
       <h2 class="rt-h2">1. Blinded template</h2>
-      <p class="small" style="margin:0">A file for the expert to fill in: patients, their set and exam dates, with no software result. Each patient is put in the development or the test set at random. Choose settings on the development set; report the test set. ${X.pseudo ? 'It uses the study IDs, so make or load them on the Export page first.' : 'It uses MRNs (Export page: Identifiable).'}</p>
+      <p class="small" style="margin:0">A file for the expert to fill in: patients, their set and exam dates, with no software result. Each patient is put in the development or the test set at random. Choose settings on the development set; report the test set. ${X.pseudo ? 'It uses the study IDs, so make or load them on the Export page first.' : 'It uses MRNs (the default; the Export page can switch to study IDs).'}</p>
       <div class="ala-row" style="margin-top:10px"><label class="rt-f" style="flex:0 1 200px"><b>Share of patients in the test set</b><input type="number" id="ala-vafrac" min="0" max="1" step="0.05" value="${esc(V.frac)}"></label>
-      <button class="rt-btn" data-ala="va-tpl" ${ready ? '' : 'disabled'}>Save blinded template (.xlsx)</button></div>
-      ${ready ? '' : '<p class="small muted" style="margin:6px 0 0">Make or load study IDs and save the crosswalk on the Export page first.</p>'}
+      <button class="rt-btn" data-ala="va-tpl" ${ready ? '' : 'disabled'}>Save blinded template (.zip)</button></div>
+      ${ready ? '' : `<p class="small muted" style="margin:6px 0 0">${X.pseudo ? 'Make or load study IDs and save the crosswalk on the Export page first.' : 'Tick "I understand this export holds MRNs" on the Export page first.'}</p>`}
       <h2 class="rt-h2">2. Reference labels</h2>
-      <div class="ala-row"><label class="rt-btn" style="cursor:pointer${ready ? '' : ';opacity:.5;pointer-events:none'}">Load the filled-in labels<input type="file" id="ala-vafile" accept=".xlsx,.xls,.csv" style="display:none" ${ready ? '' : 'disabled'}></label>
+      <div class="ala-row"><label class="rt-btn" style="cursor:pointer${ready ? '' : ';opacity:.5;pointer-events:none'}">Load the filled-in labels<input type="file" id="ala-vafile" accept=".zip,.xlsx,.xls,.csv" multiple style="display:none" ${ready ? '' : 'disabled'}></label>
       ${L ? `<span class="small">${esc(V.labelsName)}: ${plural(L.patients.size, 'patient')}, ${plural(L.rows.length, 'reference aneurysm')}.</span>` : ''}</div>
       ${L && L.errors.length ? `<ul class="small" style="margin:8px 0 0">${L.errors.map((e) => `<li class="ala-lvl-error">${esc(e)}</li>`).join('')}</ul>` : ''}
       ${L && L.warnings.length ? `<details style="margin-top:6px"><summary class="small">${plural(L.warnings.length, 'warning')}</summary><ul class="small">${L.warnings.map((e) => `<li class="ala-lvl-warn">${esc(e)}</li>`).join('')}</ul></details>` : ''}
@@ -957,7 +959,7 @@
       <p class="small" style="margin:8px 0 2px"><b>Pretreatment categories counted as suspected enlargement</b></p>
       <div class="ala-row">${ST.PRE.map((c) => `<label class="small"><input type="checkbox" data-ala-vg="${esc(c)}" ${V.growth.includes(c) ? 'checked' : ''}> ${esc(c)}</label>`).join('')}</div>
       <div class="ala-row" style="margin-top:10px"><button class="rt-btn pri" data-ala="va-run" ${L && L.ok && V.growth.length ? '' : 'disabled'}>Compare with the software</button>
-      ${res && res.ok ? `<label class="rt-f" style="flex:0 1 180px"><b>Set shown</b><select id="ala-vaset">${['test', 'development', 'all'].map((s) => `<option ${s === V.set ? 'selected' : ''}>${s}</option>`).join('')}</select></label><button class="rt-btn" data-ala="va-save">Save results (.xlsx)</button>` : ''}</div>
+      ${res && res.ok ? `<label class="rt-f" style="flex:0 1 180px"><b>Set shown</b><select id="ala-vaset">${['test', 'development', 'all'].map((s) => `<option ${s === V.set ? 'selected' : ''}>${s}</option>`).join('')}</select></label><button class="rt-btn" data-ala="va-save">Save results (.zip)</button>` : ''}</div>
       ${V.err ? `<p class="ala-prob">${esc(V.err)}</p>` : ''}${V.msg ? `<p class="small" style="margin:8px 0 0">${esc(V.msg)}</p>` : ''}
       ${res && res.ok ? `<p class="small muted" style="margin:8px 0 0">Software results before any review decision. ${V.set === 'test' ? '' : 'Report the test set; the development set is for choosing settings.'}</p>
         <div class="rt-tablewrap" style="margin-top:6px"><table class="rt-table"><thead><tr><th>Area</th><th>Measure</th><th>n / N</th><th>Value</th><th>95% CI</th><th>Note</th></tr></thead><tbody>${rows.map((r) => `<tr><td>${esc(r[1])}</td><td>${esc(r[2])}</td><td>${r[4] === '' ? esc(r[3]) : `${esc(r[3])} / ${esc(r[4])}`}</td><td>${val(r)}</td><td>${typeof r[6] === 'number' ? `${pct(r[6])} to ${pct(r[7])}` : ''}</td><td class="wrap">${esc(r[8] || '')}</td></tr>`).join('')}</tbody></table></div>` : ''}</div>`;
@@ -971,13 +973,13 @@
     if (nTest < 1 || nTest > nAll - 1) { V.err = `With ${plural(nAll, 'patient')}, a test share of ${raw} leaves one set empty. Choose a share that puts at least one patient in each set.`; return; }
     const label = S.ex.pseudo ? PS.LABEL : EX.IDENT_LABEL;
     const sheets = RF.template(S.built, idFns(), { testFraction: f, label }).map((s) => ({ name: s.name, table: Object.assign({}, s.table, s.label ? { label: s.label } : {}) }));
-    const r = await saveBook(api, `ala-reference-template-${S.ex.pseudo ? 'PSEUDONYMIZED' : 'IDENTIFIABLE'}-${today()}.xlsx`, sheets);
-    if (r.ok) V.msg = 'Blinded template saved. Fill it in without looking at the software results, then load it in step 2.'; else V.err = `Not saved: ${r.msg}`;
+    const r = await saveBook(api, `ala-reference-template-${S.ex.pseudo ? 'PSEUDONYMIZED' : 'IDENTIFIABLE'}-${today()}`, sheets);
+    if (r.ok) V.msg = 'Blinded template saved. Fill it in without looking at the software results, then load it in step 2: choose the filled-in labels file together with the set assignment file from the same .zip.'; else V.err = `Not saved: ${r.msg}`;
   }
-  async function vaLoad(file) {
+  async function vaLoad(files) {
     const V = S.va; V.err = ''; V.msg = ''; V.result = null;
-    let book; try { book = await root.TalRead.readFile(file, { mode: 'iso' }); } catch (e) { V.err = 'The labels file could not be read.'; return; }
-    V.labels = RF.readLabels(book, idFns()); V.labelsName = file.name || 'labels'; V.labelSha = await fileSha(file);
+    let set; try { set = await readSet(files); } catch (e) { V.err = `The labels file could not be read. ${e && e.message ? e.message : ''}`.trim(); return; }
+    V.labels = RF.readLabels(set.book, idFns()); V.labelsName = set.name || 'labels'; V.labelSha = set.sha;
     if (!V.labels.ok) V.err = 'The labels were not loaded. Fix the problems listed and load the file again.';
   }
   function vaRun() {
@@ -990,10 +992,10 @@
     const V = S.va; V.err = ''; V.msg = '';
     if (!V.result) return;
     // the results file carries the same patient IDs as the export, so it needs the same tick or saved crosswalk
-    if (!idsReady()) { V.err = 'The study IDs are not ready: tick the box or save the crosswalk on the Export page, then save the results.'; return; }
+    if (!idsReady()) { V.err = 'The patient IDs are not ready: tick the box or save the crosswalk on the Export page, then save the results.'; return; }
     const label = S.ex.pseudo ? PS.LABEL : EX.IDENT_LABEL;
     const sheets = withLabel(RF.tables(V.result, V.labels, { madeUp: RF.isMadeUp(S.built, S.files), labelSha: V.labelSha, now: new Date().toISOString() }), label, true);
-    const r = await saveBook(api, `ala-validation-results-${S.ex.pseudo ? 'PSEUDONYMIZED' : 'IDENTIFIABLE'}-${today()}.xlsx`, sheets);
+    const r = await saveBook(api, `ala-validation-results-${S.ex.pseudo ? 'PSEUDONYMIZED' : 'IDENTIFIABLE'}-${today()}`, sheets);
     if (r.ok) V.msg = 'Results saved.'; else V.err = `Not saved: ${r.msg}`;
   }
 
@@ -1026,15 +1028,6 @@
       if (t.dataset.alaOpen != null) { S.fd = { q: '', state: 'all', flag: '', page: 0, sel: t.dataset.alaOpen }; const rr = S.built && S.built.reports.find((x) => x.reportId === t.dataset.alaOpen); if (rr && rr.mrn) S.fd.q = String(rr.mrn); S.step = 'findings'; return redraw(); }
       const a = t.dataset.ala;
       if (a && a !== 'clear') S.clearArmed = '';
-      if (a === 'sample') { loadSample(); return redraw(); }
-      if (a === 'sample-findings') { loadFindingsSample(); return redraw(); }
-      if (a === 'sample-treatment') { loadTreatmentSample(); return redraw(); }
-      if (a === 'fprev') { S.fd.page = Math.max(0, S.fd.page - 1); return redraw(); }
-      if (a === 'fnext') { S.fd.page++; return redraw(); }
-      if (a === 'lprev') { S.lg.page = Math.max(0, S.lg.page - 1); return redraw(); }
-      if (a === 'lnext') { S.lg.page++; return redraw(); }
-      if (a === 'pprev') { S.pt.page = Math.max(0, S.pt.page - 1); return redraw(); }
-      if (a === 'pnext') { S.pt.page++; return redraw(); }
       if (a === 'clear') {
         const lost = [S.ex && S.ex.cw && PS && PS.unsaved(S.ex.cw) ? 'study IDs not saved in a crosswalk file (save it in step 11)' : '', S.review && REV && REV.unsaved(S.review) ? 'review decisions not saved in a review session file (save it in step 10)' : ''].filter(Boolean);
         // armed only for what the warning named: anything new that is not saved gets its own warning
@@ -1063,7 +1056,7 @@
       if (a === 'prev') { S.pat.page = Math.max(0, S.pat.page - 1); return redraw(); }
       if (a === 'next') { S.pat.page++; return redraw(); }
       if (a === 'save-quality' && S.built) {
-        try { const bytes = await RT.toXlsx(VAL.qualityTables(S.built.quality, S.built.plans)); await api.save(`ala-data-quality-${new Date().toISOString().slice(0, 10)}.xlsx`, bytes, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); }
+        try { const b = await RT.bundle(VAL.qualityTables(S.built.quality, S.built.plans), `ala-data-quality-${today()}`); await api.save(b.name, b.data, b.mime); }
         catch (e) { api.toast(`Could not save: ${e && e.message ? e.message : e}`); }
       }
     });
@@ -1072,8 +1065,9 @@
       const t = ev.target;
       if (t.id === 'ala-file') { loadFiles(t.files, redraw); return; }
       if (t.id === 'ala-rvfile') { const f = t.files && t.files[0]; t.value = ''; if (f) rvLoad(f).then(redraw); return; }
-      if (t.id === 'ala-cwfile') { const f = t.files && t.files[0]; t.value = ''; if (f) exCwLoad(f).then(redraw); return; }
-      if (t.id === 'ala-vafile') { const f = t.files && t.files[0]; t.value = ''; if (f) vaLoad(f).then(redraw); return; }
+      if (t.id === 'ala-data') { const n = t.value; t.value = ''; if (n) addDataTable(n).then(redraw); return; }
+      if (t.id === 'ala-cwfile') { const f = [...(t.files || [])]; t.value = ''; if (f.length) exCwLoad(f).then(redraw); return; }
+      if (t.id === 'ala-vafile') { const f = [...(t.files || [])]; t.value = ''; if (f.length) vaLoad(f).then(redraw); return; }
       if (t.dataset.alaExid) { const X = exState(); X.pseudo = t.dataset.alaExid === 'pseudo'; X.identAck = false; X.identFor = null; X.preview = null; X.msg = ''; X.err = ''; S.va.labels = null; S.va.result = null; return redraw(); }
       if (t.id === 'ala-exack') { const X = exState(); X.identAck = t.checked; X.identFor = t.checked && S.built ? S.built.at : null; return redraw(); }
       if (t.id === 'ala-exexc') { exState().excerpts = t.value === 'sentences' ? 'sentences' : 'none'; exState().preview = null; return redraw(); }
@@ -1097,5 +1091,5 @@
   }
 
   root.RTApp.registerView('ala', { label: 'Aneurysm Longitudinal Analysis', icon: 'layers', group: 'imaging', desc: 'Radiology reports by MRN: import, data checks, findings per report, each aneurysm followed across exams, treatment type and date, and what follow-up reports say after treatment, cohort dashboard and physician review with an audit trail, pseudonymized research exports and comparison with expert labels', render: draw });
-  ALA.ui = { draw, build, loadSample, loadFindingsSample, loadTreatmentSample, addBook, rerunLongit, state: S };
+  ALA.ui = { draw, build, addBook, addDataTable, reset, rerunLongit, state: S };
 })(typeof window !== 'undefined' ? window : globalThis);

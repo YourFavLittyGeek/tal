@@ -1,6 +1,6 @@
 // Tool 8 Medication adherence repro checks. Made-up data only. Run: node 08-medication-adherence-repro.js <path to source/app>
 const path = require('path'); const D = path.resolve(process.argv[2] || '.');
-const RT = require(path.join(D, 'core.js')); try { require(path.join(D, 'stats.js')); } catch (e) {} require(path.join(D, 'tools-a.js')); require(path.join(D, 'sample2.js'));
+const RT = require(path.join(D, 'core.js')); try { require(path.join(D, 'stats.js')); } catch (e) {} require(path.join(D, 'tools-a.js')); require(path.join(D, 'fixtures/sample2.js'));
 const T = (rows) => ({ cols: ['MRN', 'Drug', 'Fill', 'Supply'], rows });
 const P0 = { mrn: 'MRN', drug: 'Drug', date: 'Fill', sup: 'Supply', by: 'class', days: 365, shift: true, cut: 0.8 };
 const run = (rows, P) => RT.runTool(RT.byId.pdc, { main: T(rows) }, { ...P0, ...P }, {});

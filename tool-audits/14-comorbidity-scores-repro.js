@@ -1,6 +1,6 @@
 // Tool 14 Comorbidity scores repro checks. Made-up patients and codes only. Run: node 14-comorbidity-scores-repro.js <path to source/app>
 const path = require('path'); const D = path.resolve(process.argv[2] || '.');
-const RT = require(path.join(D, 'core.js')); require(path.join(D, 'tools-a.js')); require(path.join(D, 'tools-b.js')); require(path.join(D, 'sample2.js'));
+const RT = require(path.join(D, 'core.js')); require(path.join(D, 'tools-a.js')); require(path.join(D, 'tools-b.js')); require(path.join(D, 'fixtures/sample2.js'));
 const T = (cols, rows) => ({ cols, rows });
 const run = (dx, pts, P = {}) => RT.runTool(RT.byId.comorb, pts ? { main: dx, other: pts } : { main: dx }, { which: 'both', look: 365, ...P }, {});
 const show = (o) => { const c = o.table.cols; const ci = c.indexOf('Charlson index'), cq = c.indexOf('Charlson index (Quan 2011 weights)'), vw = c.indexOf('Elixhauser van Walraven score'); return o.table.rows.map((r) => `${r[0]}: CCI ${r[ci]}, Quan ${r[cq]}, vW ${r[vw]}`).join('; ') + '  | ' + o.report[0].items.map((x) => x.join(' ')).join(', '); };

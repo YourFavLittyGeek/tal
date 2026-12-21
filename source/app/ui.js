@@ -22,12 +22,18 @@
     const book = await window.TalRead.readFile(file, { mode: 'raw', onProgress: (p) => { if (el) el.textContent = `Reading ${file.name}… ${p.pct || 0}%`; } });
     return { name: file.name, order: book.order, sheets: book.sheets };
   }
-  function sampleBook() {
-    const s = window.makeSample();
-    const sheets = {};
-    for (const [n, aoa] of Object.entries(s)) sheets[n] = { rows: window.materialize(aoa), offset: 0 };
-    return { name: 'Made-up sample data', order: Object.keys(s), sheets, sample: true };
+  // a table that is already in TAL's Data list, in the shape of a read file
+  function talBook(name) {
+    const t = window.RTApp && window.RTApp.S.ws.tables[name]; if (!t) return null;
+    return { name, order: [name], sheets: { [name]: { rows: [t.cols, ...t.rows], offset: 0 } } };
   }
+  const talNames = () => (window.RTApp ? window.RTApp.S.ws.order.filter((n) => window.RTApp.S.ws.tables[n]) : []);
+  // the pickers "or use a table in Data" for the lab, anchor and age-and-sex files; called each time the Labs page opens
+  function fillTal() {
+    const names = talNames();
+    for (const id of ['labTal', 'aTal', 'dTal']) { const el = $(id); el.innerHTML = '<option value="">or use a table in Data…</option>' + names.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join(''); el.hidden = !names.length; }
+  }
+  window.LabsUI = { refresh: fillTal, open: (book) => setLabBook(book) };
   function colOptions(headers, sel, optional) {
     const opts = [`<option value="-1">${optional ? '(none)' : 'Choose a column'}</option>`];
     const n = Math.max(headers.length, 1);
@@ -46,7 +52,6 @@
     $('labSheet').innerHTML = book.order.map((n) => `<option>${esc(n)}</option>`).join('');
     $('labSheet').value = best;
     $('labStatus').innerHTML = `<span class="file">${esc(book.name)}</span> <span class="mute">· ${book.order.length} sheet${book.order.length > 1 ? 's' : ''}</span>`;
-    $('saveSample').hidden = !book.sample;
     selectLabSheet(best, true);
     $('labSetup').hidden = false;
     S.loaded = true;
@@ -193,7 +198,7 @@
     let blankVal = 0;
     for (let i = S.lab.header + 1; i < rows.length; i++) {
       const r = rows[i]; if (!nonEmpty(r)) continue;
-      // Selim, Dec 18 2026: rows with a blank result value are removed first, so they are not in the name or unit counts
+      // the project owner, Dec 18 2026: rows with a blank result value are removed first, so they are not in the name or unit counts
       if (m.value >= 0 && (r[m.value] == null || String(r[m.value]).trim() === '')) { blankVal++; continue; }
       const n = m.lab >= 0 ? String(r[m.lab] ?? '').trim() : single;
       counts.set(n, (counts.get(n) || 0) + 1);
@@ -659,9 +664,9 @@
     const mx = Math.max(1, ...ex.map((e) => e[1]));
     const conv = Object.entries(R.noteCounts).filter(([k]) => /converted/.test(k)).reduce((s, [, n]) => s + n, 0);
     const refBad = R.recs.filter((r) => r.refBad).length;
-    $('exBars').innerHTML = `<h3>Left out by cleaning, and why</h3>${ex.length ? ex.map(([k, n]) => bar(k, n, 0, true, Math.max(4, Math.round((n / mx) * 100)))).join('') : '<p class="note">Nothing was left out.</p>'}${conv ? `<p class="note" style="margin-top:10px">${conv} values were converted to a common unit.</p>` : ''}${refBad ? `<p class="note">${refBad === 1 ? '1 row has a reference range that doesn\'t' : refBad + ' rows have reference ranges that don\'t'} fit the unit. They're in the Flagged rows sheet.</p>` : ''}`;
+    $('exBars').innerHTML = `<h3>Left out by cleaning, and why</h3>${ex.length ? ex.map(([k, n]) => bar(k, n, 0, true, Math.max(4, Math.round((n / mx) * 100)))).join('') : '<p class="note">Nothing was left out.</p>'}${conv ? `<p class="note" style="margin-top:10px">${conv} values were converted to a common unit.</p>` : ''}${refBad ? `<p class="note">${refBad === 1 ? '1 row has a reference range that doesn\'t' : refBad + ' rows have reference ranges that don\'t'} fit the unit. They're in the Flagged rows table.</p>` : ''}`;
     $('saveKey').hidden = !R.deid;
-    $('saveNote').textContent = 'The workbook has ' + (R.mode === 'none' ? 'the clean results, ' : `one row per ${word()} that has a value, every matched value with its date and flags, the missing-data report, coverage by lab and by window size, results per MRN, `) + 'the plausibility limits used, every kept row, the flagged rows, a methods paragraph, a data dictionary and a log of every rule applied. Headers are frozen and every sheet has filters.';
+    $('saveNote').textContent = `Each Excel file has one sheet. "Save main table" is ${R.mode === 'none' ? 'the clean results' : `one row per ${word()} that has a value`}${R.deid ? ', with study IDs' : ', by MRN'}. "Save all tables" is a .zip with one file per table: ${R.mode === 'none' ? '' : 'every matched value with its date and flags, the missing-data report, coverage by lab and by window size, results per MRN, '}the plausibility limits used, every kept row, the flagged rows, a methods paragraph, a data dictionary and a log of every rule applied.`;
     $('log').innerHTML = R.log.map((l) => `<li>${esc(l)}</li>`).join('') + `<li>Run at ${esc(S.runStamp)}.</li>`;
     $('saveMsg').textContent = '';
     $('covWrap').hidden = R.mode === 'none';
@@ -687,7 +692,7 @@
     const box = $('revBox'); if (!box) return;
     const S0 = R.summary || { counts: {}, labels: {} };
     const show = E.REVIEW_KEYS.filter((k) => ['imported', 'accepted', 'review', 'excluded'].includes(k.key) || S0.counts[k.key]);
-    box.innerHTML = `<h3 style="margin-top:0">Check before saving</h3><p class="note">Every row is counted here. ${R.keepLeftOut ? 'The saved workbook keeps every row, the left-out ones too.' : 'The saved workbook holds only the rows that were kept; tick "Also save the left-out rows" in step 2 to keep the others for checking.'} Accepted rows are used as they are; rows that need review are used, but check the reason; excluded rows are never used in numbers. Press a number to see its rows.</p>` +
+    box.innerHTML = `<h3 style="margin-top:0">Check before saving</h3><p class="note">Every row is counted here. ${R.keepLeftOut ? 'The saved files keep every row, the left-out ones too.' : 'The saved files hold only the rows that were kept; tick "Also save the left-out rows" in step 2 to keep the others for checking.'} Accepted rows are used as they are; rows that need review are used, but check the reason; excluded rows are never used in numbers. Press a number to see its rows.</p>` +
       `<div class="revgrid">${show.map((k) => `<button type="button" class="btn alt revbtn" data-rk="${k.key}"${S.revKey === k.key ? ' aria-pressed="true"' : ''}><b>${S0.counts[k.key] ?? 0}</b> ${esc(k.label)}</button>`).join('')}</div>` +
       ((R.idAttn || []).length ? `<p class="note"><b>Patient IDs needing attention:</b> ${R.idAttn.map((g) => `${esc(g.why)} (${g.count || g.ids.length}${R.deid ? '' : ': ' + esc(g.ids.slice(0, 6).join(', ')) + ((g.count || g.ids.length) > 6 ? ', …' : '')})`).join('; ')}</p>` : '') +
       `<div id="revRows"></div>`;
@@ -720,7 +725,7 @@
     const ub = e.target.closest('[data-unrestore]');
     if (ub && S.res) { S.restore = (S.restore || []).filter((x) => String(x.row) !== ub.dataset.unrestore); doRun(); }
   });
-  // Selim, Dec 18 2026 round 2: per MRN, how many results the lab file has, after cleaning, and inside the window
+  // the project owner, Dec 18 2026 round 2: per MRN, how many results the lab file has, after cleaning, and inside the window
   function renderMrnCov(R) {
     const M = R.mrnCov;
     $('mrnWrap').hidden = !M;
@@ -804,7 +809,7 @@
     S.ptList = allPt.length > 1500 ? allPt.slice(0, 1500) : allPt;
     S.ptMore = allPt.length - S.ptList.length;
     $('ptMoreNote').hidden = !S.ptMore;
-    $('ptMoreNote').textContent = S.ptMore ? `Showing the first ${S.ptList.length.toLocaleString()} of ${allPt.length.toLocaleString()}. Every one is in the saved workbook.` : '';
+    $('ptMoreNote').textContent = S.ptMore ? `Showing the first ${S.ptList.length.toLocaleString()} of ${allPt.length.toLocaleString()}. Every one is in the saved files.` : '';
     if (S.ptIdx >= S.ptList.length) S.ptIdx = 0;
     $('ptSel').innerHTML = S.ptList.map((x, k) => `<option value="${k}">${esc(x.w.id)} · ${esc(E.fmtDate(x.w.date))}${x.w.type ? ' · ' + esc(x.w.type) : ''}${x.w.label ? ' · ' + esc(R.deid ? E.scrubText(x.w.label) : x.w.label) : ''} · ${R.labs.filter((l) => (x.w.cells[l] || {}).n).length}/${R.labs.length} labs</option>`).join('') || '<option>No anchors to show</option>';
     $('ptSel').value = String(S.ptIdx);
@@ -908,22 +913,26 @@
     msg.innerHTML = `<span class="ok">${esc(msgOk)}</span>`;
   }
   const XMIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-  $('saveData').addEventListener('click', async () => {
-    if (!S.res) return;
-    $('saveMsg').textContent = 'Building the workbook…';
-    let last = -1;
-    const data = await window.XlsxW.build(E.tables(S.res, { methods: methods() }), { onProgress: (f) => { const p = Math.round(f * 100); if (p !== last) { last = p; $('saveMsg').textContent = `Building the workbook… ${p}%`; } } });
-    saveBytes(`${S.res.mode === "none" ? "lab-clean" : "lab-matched"}-${stamp()}.xlsx`, data, S.res.deid ? 'Saved. It has study IDs only, no MRNs. Save the ID key separately.' : 'Saved.', XMIME);
-  });
+  // one sheet per file: a table is one .xlsx (part files only above Excel's row limit); several tables are a .zip of such files
+  const base = () => `${S.res.mode === 'none' ? 'lab-clean' : 'lab-matched'}-${stamp()}`;
+  async function saveTables(tables, name, okMsg) {
+    let last = -1; $('saveMsg').textContent = 'Building the file…';
+    try {
+      const b = await window.XlsxW.bundle(tables, name, { onProgress: (f) => { const p = Math.round(f * 100); if (p !== last) { last = p; $('saveMsg').textContent = `Building the file… ${p}%`; } } });
+      await saveBytes(b.name, b.data, okMsg + (b.files.length > 1 ? ` The .zip holds ${b.files.length} Excel files with one sheet each.` : ''), b.mime);
+    } catch (e) { $('saveMsg').innerHTML = `<span class="err">The file was not saved: ${esc(e.message)}</span>`; }
+  }
+  const idNote = () => (S.res.deid ? ' It has study IDs, no MRNs. Save the ID key separately.' : ' Patients are identified by MRN.');
+  const allTables = () => E.tables(S.res, { methods: methods() });
+  $('saveData').addEventListener('click', async () => { if (S.res) { const t = (S.tables || allTables())[0]; await saveTables([t], base(), `Saved "${t.name}".` + idNote()); } });
+  $('saveAll').addEventListener('click', async () => { if (S.res) await saveTables(allTables(), base(), 'Saved every table.' + idNote()); });
+  $('saveShown').addEventListener('click', async () => { if (S.res) { const t = S.tables[+$('tabSel').value || 0]; await saveTables([t], `${base()}-${window.XlsxW.slug(t.name)}`, `Saved "${t.name}".` + idNote()); $('shownMsg').innerHTML = $('saveMsg').innerHTML; } });
   // the main table as CSV: quick even for very large results
-  const csvCell = (v) => { if (v && typeof v === 'object' && 'd' in v) v = E.fmtDate(v.d, v.t); const t = v == null ? '' : String(v); return /[",\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+  const csvText = (v) => { if (v && typeof v === 'object' && 'd' in v) return E.fmtDate(v.d, v.t); return v == null ? '' : String(v); };
   $('saveCsv').addEventListener('click', () => {
     if (!S.res) return;
-    const t = (S.tables || E.tables(S.res))[0];
-    const lines = [t.head.map(csvCell).join(',')];
-    for (const r of t.rows) lines.push(r.map(csvCell).join(','));
-    const data = new TextEncoder().encode('\ufeff' + lines.join('\r\n'));
-    saveBytes(`${S.res.mode === "none" ? "lab-clean" : "lab-matched"}-${stamp()}.csv`, data, `Saved "${t.name}" as CSV.`, 'text/csv');
+    const t = (S.tables || allTables())[0];
+    saveBytes(`${base()}.csv`, window.XlsxW.csvBytes(t.head, t.rows, csvText), `Saved "${t.name}" as CSV.` + idNote(), 'text/csv');
   });
   // inside TAL: hand the main table to the other tools and the pipeline
   $('sendTal').hidden = !window.RT;
@@ -936,18 +945,8 @@
   });
   $('saveKey').addEventListener('click', async () => {
     if (!S.res || !S.res.key) return;
-    const data = await window.XlsxW.build([
-      { name: 'Key', head: ['MRN', 'Study ID', 'Date shift (days)', 'Status'], rows: S.res.key.map((k) => [k.mrn, k.id, k.shift, k.status]), meta: { freezeCols: 0 } },
-      { name: 'About', head: ['About this file'], rows: [[`This key links study IDs to MRNs. Last updated by the run at ${S.runStamp}.`], ['Keep it apart from the cleaned data, in approved storage, and share it only with people allowed to re-identify.'], ['Date shift: the number of days added to every date for that patient. Subtract it to get the real date.'], ['Load this file in step 6 next time to keep the same study IDs and shifts.']], meta: { wrap: true, width: 100, noFilter: true } },
-    ]);
-    saveBytes(`id-key-${stamp()}-KEEP-SEPARATE.xlsx`, data, 'Key saved. Keep it apart from the cleaned workbook.', XMIME);
-  });
-  $('saveSample').addEventListener('click', async () => {
-    const s = window.makeSample();
-    const data = await window.XlsxW.build(Object.entries(s).map(([n, aoa]) => ({ name: n, head: aoa[0], rows: aoa.slice(1) })));
-    const m = $('saveMsg');
-    $('saveMsg').hidden = false;
-    saveBytes('sample-lab-export-MADE-UP.xlsx', data, 'Sample saved.', XMIME).then(() => { $('labStatus').innerHTML += ' ' + m.innerHTML; });
+    const data = await window.XlsxW.build([{ name: 'Key', head: ['MRN', 'Study ID', 'Date shift (days)', 'Status'], rows: S.res.key.map((k) => [k.mrn, k.id, k.shift, k.status]), meta: { freezeCols: 0 } }]);
+    saveBytes(`id-key-${stamp()}-KEEP-SEPARATE.xlsx`, data, 'Key saved. Keep it apart from the cleaned data, in approved storage. To keep the same study IDs next time, load it under Extras, De-identify.', XMIME);
   });
 
   /* ---------- setups (recipes): settings only, never data ---------- */
@@ -1091,7 +1090,9 @@
   drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
   drop.addEventListener('dragleave', () => drop.classList.remove('over'));
   drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); loadLabFile(e.dataTransfer.files[0]); });
-  $('useSample').addEventListener('click', () => setLabBook(sampleBook()));
+  $('labTal').addEventListener('change', (e) => { const b = talBook(e.target.value); e.target.value = ''; if (b) setLabBook(b); });
+  $('aTal').addEventListener('change', (e) => { const b = talBook(e.target.value); e.target.value = ''; if (b) { S.aBook = b; $('aFileName').textContent = b.name; anchorSourceChanged(); } });
+  $('dTal').addEventListener('change', (e) => { const b = talBook(e.target.value); e.target.value = ''; if (b) { S.dBook = b; $('dFileName').textContent = b.name; demoSourceChanged(); } });
   $('labSheet').addEventListener('change', (e) => { selectLabSheet(e.target.value, true); buildAnchorSources(false); buildDemoSources(false); });
   $('labHeader').addEventListener('change', (e) => {
     const sh = S.lab.book.sheets[S.lab.sheet];
@@ -1144,7 +1145,7 @@
     const m = document.querySelector('input[name=amode]:checked').value;
     $('aSheet').hidden = m !== 'sheet'; $('aFixed').hidden = m !== 'fixed';
     $('deidOpts').hidden = !$('deid').checked;
-    $('deidSum').textContent = `De-identify: study IDs in place of MRNs (${$('deid').checked ? 'on' : 'off'})`;
+    $('deidSum').textContent = `Study IDs in place of MRNs, optional (${$('deid').checked ? 'on' : 'off'})`;
     $('shiftOpts').hidden = !$('shift').checked;
     $('extraOpts').hidden = !$('extra').checked;
     $('egfrOpts').hidden = !$('egfr').checked;

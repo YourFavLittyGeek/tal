@@ -3,7 +3,7 @@
 // the review columns in the saved workbook, and that a version 4 setup file round-trips. Run from the built app folder: node t_labsafe_ui.js
 const { JSDOM } = require('jsdom');
 const fs = require('fs');
-const html = fs.readFileSync('index.html', 'utf8');
+const html = fs.readFileSync('index.test.html', 'utf8');
 const errs = [];
 let fails = 0, n = 0;
 const ok = (c, m) => { n++; console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; };
@@ -70,13 +70,11 @@ setTimeout(async () => {
   ok(!$('#revBox [data-rk="unitOut"]') && Number(($('#revBox [data-rk="unitKept"] b') || {}).textContent) === 1, 'UI the blank unit kept as the standard unit is used on the next run, and counted');
   // workbook
   saved.length = 0;
-  const saveBtn = $('#saveData');
+  const saveBtn = $('#saveAll');
   if (saveBtn) { click(saveBtn); await sleep(2500); }
-  const xf = saved.find((f) => /\.xlsx$/.test(f.filename));
+  const xf = saved.find((f) => /\.zip$/.test(f.filename));
   if (xf) {
-    const tmp = require('os').tmpdir() + '/t_labsafe_ui_' + process.pid + '.xlsx'; fs.writeFileSync(tmp, Buffer.from(xf.data));
-    const txt = require('child_process').execFileSync('python3', ['-c', 'import sys,zipfile;z=zipfile.ZipFile(sys.argv[1]);print("\\n".join(z.read(n).decode() for n in z.namelist() if n.startswith("xl/")))', tmp]).toString();
-    fs.unlinkSync(tmp);
+    const txt = require('./fixtures/saved.js').xml(xf.data);
     ok(/Review summary/.test(txt) && /Provenance/.test(txt) && /Needs review/.test(txt) && /by your choice/.test(txt) && /confirmed on the lab report/.test(txt), 'UI the saved workbook has the review sheets, statuses, the unit choice and the restore reason');
     ok(/Unit choices/.test(txt) && /Lab names/.test(txt) && /Clean rows detail/.test(txt) && !/All rows cleaned/.test(txt), 'UI the saved workbook has the Unit choices and Lab names sheets and only the clean rows');
   } else ok(false, 'UI workbook was not saved (save button ' + (saveBtn ? 'found' : 'not found') + ')');

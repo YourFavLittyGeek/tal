@@ -1,6 +1,6 @@
 // Tool 21 REDCap builder repro checks. Made-up variables only. Run: node 21-redcap-builder-repro.js <path to source/app>
 const path = require('path'); const D = path.resolve(process.argv[2] || '.');
-const RT = require(path.join(D, 'core.js')); require(path.join(D, 'tools-a.js')); require(path.join(D, 'tools-b.js')); require(path.join(D, 'sample2.js'));
+const RT = require(path.join(D, 'core.js')); require(path.join(D, 'tools-a.js')); require(path.join(D, 'tools-b.js')); require(path.join(D, 'fixtures/sample2.js'));
 const T = (cols, rows) => ({ cols, rows });
 const show = (o, names) => o.table.rows.filter((r) => !names || names.includes(r[0])).map((r) => `${r[0]}: ${r[3]}${r[7] ? ' [' + r[7] + (r[8] !== '' ? ' ' + r[8] + '-' + r[9] : '') + ']' : ''}${r[5] ? ' {' + r[5] + '}' : ''}${r[10] ? ' identifier' : ''}`).join(' | ');
 const R = {};

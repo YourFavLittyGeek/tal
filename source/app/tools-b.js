@@ -4,7 +4,7 @@
   const REF = root.RTRef || require('./refdata.js');
   const St = root.RTStats || require('./stats.js');
   const E = RT.E;
-  const MRN = /^(mrn|patient.?(id|number|no)|pat.?id|clinic.?(no|number)|record.?id|subject.?id|study.?id|id)$/i;
+  const MRN = RT.MRN_COL; // the MRN first, a study ID or plain ID only when there is no MRN
   const yes = (v) => RT.truthy(v) === true || (RT.num(v) != null && RT.num(v) > 0);
 
   /* ================= Clinical variables ================= */
@@ -29,7 +29,7 @@
       const hitsPer = crit.map((c, k) => {
         const T = tables[c.table] || (ctx.tableByName ? ctx.tableByName(c.table) : null); if (!T) throw new Error(`Rule ${k + 1}: the table "${c.table}" is not loaded.`);
         const pick = (chosen, guess, what) => { if (chosen) { const j = RT.ci(T, chosen); if (j < 0) throw new Error(`Rule ${k + 1}: ${what} column "${chosen}" is not in ${c.table}. Choose it again.`); return [j, false]; } const g = guess(); return [g ? RT.ci(T, g) : -1, !!g]; };
-        const [cm, cmG] = pick(c.idcol, () => RT.guessCol(T.cols, [MRN, /mrn|patient|subject|record/i], /visit|encounter|accession|order|date|name/i), 'patient ID');
+        const [cm, cmG] = pick(c.idcol, () => RT.guessCol(T.cols, [MRN, /patient|subject|record/i], /visit|encounter|accession|order|date|name/i), 'patient ID');
         if (cm < 0) throw new Error(`Rule ${k + 1}: TAL can't tell which column of ${c.table} holds the patient ID. Choose it in the rule.`);
         const [cd, cdG] = pick(c.datecol, () => RT.guessCol(T.cols, /date|time/i, /birth|\bdob\b|death|died/i), 'date');
         const cc = RT.ci(T, c.col); if (cc < 0) throw new Error(`Rule ${k + 1}: column "${c.col}" is not in ${c.table}.`);
@@ -74,7 +74,7 @@
       { key: 'pmrn', label: 'Patients: ID', type: 'col', of: 'other', guess: MRN }, { key: 'pidx', label: 'Patients: index date', type: 'col', of: 'other', guess: [/index|anchor/i, /date/i], not: /birth|\bdob\b|death|died/i },
       { key: 'look', label: 'Use codes from this many days before the index date (blank = all before)', type: 'num', def: 365 },
       { key: 'which', label: 'Scores', type: 'select', def: 'both', options: [['both', 'Charlson and Elixhauser'], ['charlson', 'Charlson only'], ['elix', 'Elixhauser only']] }],
-    /* Second-pass fixes (tool-audits/30 H5, H6, M5; Selim's decision "ICD-10 only, report ICD-9", Dec 16 2026):
+    /* Second-pass fixes (tool-audits/30 H5, H6, M5; the project owner's decision "ICD-10 only, report ICD-9", Dec 16 2026):
        - each code in a cell is sorted by its shape into ICD-10, ICD-9 or unreadable; only ICD-10-shaped codes are matched
          against the ICD-10 lists, so ICD-9 E860-E879 no longer count as Elixhauser fluid disorders, nor E890 as hypothyroidism;
        - a code written E8xx or E9xx with no dot could be either system: when the file has any code that can only be ICD-9,
@@ -175,7 +175,7 @@
       { key: 'dm', label: 'Diabetes', type: 'col', guess: /diab|dm$/i }, { key: 'stroke', label: 'Prior stroke, TIA or thromboembolism', type: 'col', guess: /stroke|\btia\b|thrombo|embol/i, not: /dementia|risk|score|outcome|follow/i }, { key: 'vasc', label: 'Vascular disease (MI, PAD, aortic plaque)', type: 'col', guess: [/^vascular|vascular dis|peripheral art|\bpad\b|\bcad\b|\bmi\b|myocard|aortic plaque/i, /vasc/i], not: /cerebro|risk|score|outcome|follow/i },
       { key: 'renal', label: 'HAS-BLED: abnormal renal function', type: 'col', guess: /renal|ckd|dialysis/i }, { key: 'liver', label: 'HAS-BLED: abnormal liver function', type: 'col', guess: /liver|cirrho/i }, { key: 'bleed', label: 'HAS-BLED: prior major bleeding', type: 'col', guess: /bleed/i, not: /follow|outcome|after|within|post|incident|new|\bat\b|\d+\s*(y|yr|year|mo|month|d|day)/i },
       { key: 'inr', label: 'HAS-BLED: labile INR', type: 'col', guess: /labile/i }, { key: 'drugs', label: 'HAS-BLED: antiplatelet or NSAID use', type: 'col', guess: /antiplatelet|nsaid|aspirin/i }, { key: 'alc', label: 'HAS-BLED: alcohol (8+ drinks a week)', type: 'col', guess: /alcohol|etoh/i }],
-    /* Second-pass fixes (tool-audits/30 H3, H4, M6, M7, L1; Selim's decisions of Dec 16 2026):
+    /* Second-pass fixes (tool-audits/30 H3, H4, M6, M7, L1; the project owner's decisions of Dec 16 2026):
        - every item is 1, 0, missing (blank or a missing word) or invalid (any other value); missing and invalid are never 0;
        - the sex column and the values that mean female are required (no guessing);
        - per score: the observed points from known items, the highest possible score (observed plus the most each unknown item
@@ -670,7 +670,7 @@
     if (RT.isDateCol(t, j)) { const bad = vals.filter((v) => !RT.dateText(v)); return { type: 'date', time: vals.some((v) => RT.hasTime(v)), bad: bad.length, badVals: [...new Set(bad.map((v) => RT.str(v).trim()))].slice(0, 10) }; }
     const maxcat = opt && opt.maxcat != null ? opt.maxcat : 12;
     const nums = vals.map(RT.num);
-    if (nums.every((x) => x != null)) { if (d.size <= 2 && [...d].every((x) => x === '0' || x === '1')) return { type: 'yesno' }; return { type: 'number', int: nums.every((x) => Number.isInteger(x)), min: Math.min(...nums), max: Math.max(...nums) }; }
+    if (nums.every((x) => x != null)) { if (d.size <= 2 && [...d].every((x) => x === '0' || x === '1')) return { type: 'yesno' }; return { type: 'number', int: nums.every((x) => Number.isInteger(x)), min: nums.reduce((m, x) => (x < m ? x : m), Infinity), max: nums.reduce((m, x) => (x > m ? x : m), -Infinity) }; }
     if ([...d].every((x) => RT.truthy(x) != null) && d.size <= 4) return { type: 'yesno' };
     if (d.size <= maxcat && d.size < vals.length / 2) return { type: 'cat', levels: [...d].sort(), firstSeen: [...d] }; // firstSeen: order of first appearance (Tool 21 R6)
     return { type: 'text' };
@@ -802,7 +802,7 @@
       const drawShift = () => { let sh; do sh = rng(2 * mx + 1) - mx; while (sh === 0); return sh; }; // I10: draw again on 0, every other shift equally likely
       let noShift = 0;
       if (I.other) {
-        const K = I.other, km = RT.ci(K, RT.guessCol(K.cols, [/^mrn$/i, /mrn|patient/i]) || K.cols[0]), ks = RT.ci(K, RT.guessCol(K.cols, /study/i) || K.cols[1]), kd = RT.ci(K, RT.guessCol(K.cols, /shift/i));
+        const K = I.other, km = RT.ci(K, RT.guessCol(K.cols, MRN.slice(0, 5)) || K.cols[0]), ks = RT.ci(K, RT.guessCol(K.cols, /study/i) || K.cols[1]), kd = RT.ci(K, RT.guessCol(K.cols, /shift/i));
         K.rows.forEach((r) => { const m = RT.mrn(r[km]); if (!m) return; const sh = kd >= 0 ? RT.num(r[kd]) : null; key.set(m, { id: RT.str(r[ks]).trim(), sh: sh == null || sh === 0 ? null : Math.round(sh) }); }); // I6: key MRNs are read exactly as written
         if (P.shift) { const miss = [...key.values()].filter((v) => v.sh == null); noShift = miss.length; if (miss.length && P.keyShift !== 'new') throw new Error(`The earlier key has ${miss.length} patient${miss.length > 1 ? 's' : ''} with no date shift (or a shift of 0), so their dates would stay real. Choose "Give them a new shift" under "Earlier key", or turn date shifting off.`); miss.forEach((v) => { v.sh = drawShift(); v.newShift = true; }); }
       }
@@ -846,7 +846,7 @@
       const cols = keepJ.map((j) => (j === jm ? 'Study ID' : t.cols[j]));
       // I6: the key keeps each MRN exactly as written (leading zeros kept); a blank shift means no shift was given
       const keyT = RT.table(['MRN', 'Study ID', 'Date shift (days)'], [...key].map(([m, v]) => [m, v.id, v.sh == null ? '' : v.sh]));
-      const extras = [{ name: 'ID key (keep separately)', table: keyT }];
+      const extras = [{ name: 'ID key (keep separately)', table: keyT, sep: true }];
       if (notShifted.length) extras.push({ name: 'Dates not shifted', table: RT.table(['Row', 'Column', 'Value'], notShifted) });
       if (blankRows.length) extras.push({ name: 'Rows left out (no patient ID)', table: RT.table(['Row'], blankRows.map((x) => [x])) });
       const nNot = [...dinfo.values()].reduce((a, d) => a + d.notShifted, 0);
@@ -1048,7 +1048,7 @@
       return { table: RT.table(['Kind', 'Level', 'What', 'Where'], out), report: [RT.tiles([[nAcr, 'acronyms defined'], [nRefs, 'references in the list'], [(by.get('Problem') || []).length, 'problems'], [(by.get('Check') || []).length + (by.get('Style') || []).length, 'to check']]), RT.note('This page works offline, so it cannot look DOIs up or check retraction databases. Run the final list through your reference manager\'s retraction alerts (Zotero and EndNote have them) or Retraction Watch.')] };
     },
   });
-  // Tool 27 (Figure data check): the figure engine's reader (sgs adapter) is held for Selim's decision, so TAL flags where its own
+  // Tool 27 (Figure data check): the figure engine's reader (sgs adapter) is held for the project owner's decision, so TAL flags where its own
   // readers disagree with the engine instead of changing how the engine reads the table. Levels are shown in natural order (G6).
   RT.natSort = (a) => [...a].sort((x, y) => String(x).localeCompare(String(y), undefined, { numeric: true, sensitivity: 'base' }));
   RT.figFlags = (t, ref) => (ref.columns || []).map((c) => {

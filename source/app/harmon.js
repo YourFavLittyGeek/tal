@@ -796,7 +796,7 @@
     return [...by].map(([column, m]) => ({ column: column === '*' ? '' : column, recipe: H.tidyRecipe({ groups: [...m].map(([to, values]) => (to === '\u0000' ? { name: 'Missing', missing: true, values } : { name: to, values })) }) }));
   };
 
-  /* ================= categories first (Dec 15, plan approved by Selim) =================
+  /* ================= categories first (Dec 15, plan approved by the project owner) =================
      1 read the column's kind, 2 make the categories (suggested, a ready-made list or his own),
      3 pick codes, 4 review and approve. Words, several answers per cell, numbers and dates all
      end up as the same thing: a list of categories, each with the entries it takes. */

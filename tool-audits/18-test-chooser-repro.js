@@ -1,7 +1,7 @@
 // Tool 18 Test chooser repro checks. Made-up data only. Run: node 18-test-chooser-repro.js <path to source/app>
 // The statistics themselves were compared with scipy 1.18.1 by 18-stats-vs-scipy (gen.js + cmp.py); see the audit.
 const path = require('path'); const D = path.resolve(process.argv[2] || '.');
-const RT = require(path.join(D, 'core.js')); require(path.join(D, 'tools-a.js')); require(path.join(D, 'tools-b.js')); require(path.join(D, 'sample2.js'));
+const RT = require(path.join(D, 'core.js')); require(path.join(D, 'tools-a.js')); require(path.join(D, 'tools-b.js')); require(path.join(D, 'fixtures/sample2.js'));
 const T = (cols, rows) => ({ cols, rows });
 const run = (t, P) => { const o = RT.runTool(RT.byId.testchoose, { main: t }, P, {}); const pick = o.report.find((x) => x.type === 'pick'); const note = o.report.find((x) => x.type === 'note' && /Ran the/.test(x.text || '')); return `recommended: ${pick.main} | ${note ? note.text.split('.')[0] : ''} | groups: ${o.table.rows.map((r) => r[0] + ' n=' + r[1]).join(', ')}`; };
 const R = {};

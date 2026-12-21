@@ -4,7 +4,7 @@
 // Run from the folder that holds the built index.html: node ala/t_ala_ui6.js
 const { JSDOM } = require('jsdom');
 const fs = require('fs');
-const html = fs.readFileSync('index.html', 'utf8');
+const html = fs.readFileSync('index.test.html', 'utf8');
 const errs = []; const saved = [];
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else fail++; console.log(`${c ? 'OK  ' : 'FAIL'} ${m}`); };
 const okBridge = { use: async (k) => (k === 'downloads' ? { save: async (f) => { saved.push(f); } } : null) };
@@ -24,7 +24,7 @@ async function press(sel) { const n = saved.length; click($(sel)); for (let i = 
 async function settle() { for (let i = 0; i < 10; i++) await wait(20); }
 const fake = (name, data) => ({ name, size: data.length, arrayBuffer: async () => data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), text: async () => new TextDecoder().decode(data) });
 async function feed(sel, file) { const el = $(sel); Object.defineProperty(el, 'files', { value: [file], configurable: true }); el.dispatchEvent(new w.Event('change', { bubbles: true })); for (let i = 0; i < 40; i++) await wait(25); }
-const readBook = (data) => w.TalRead.readBuffer(w.XLSX, data, { mode: 'iso' });
+const SV = require('../fixtures/saved.js'); const readBook = (data) => SV.book(data, (b) => w.TalRead.readBuffer(w.XLSX, b, { mode: 'iso' })); // a save is one-sheet files; opened together here
 const allCells = (book) => Object.values(book.sheets).flatMap((s) => s.rows.flat()).map((c) => String(c == null ? '' : c));
 const ROWS = [
   ['MRN', 'Exam Date', 'Modality', 'Report'],
@@ -49,7 +49,8 @@ setTimeout(async () => {
 
   // ---- step 11: export lock and study IDs
   click($('[data-ala-step=export]'));
-  ok($('[data-ala-exid=pseudo]').checked && !$('[data-ala-exid=ident]').checked, 'pseudonymized is chosen by default');
+  ok($('[data-ala-exid=ident]').checked && !$('[data-ala-exid=pseudo]').checked && dis('[data-ala=ex-save]'), 'by MRN is chosen by default, and still needs the tick');
+  change($('[data-ala-exid=pseudo]'));
   ok(dis('[data-ala=ex-save]') && dis('[data-ala=ex-csv]') && dis('[data-ala=ex-cwsave]'), 'before study IDs exist, export, CSV and crosswalk save are locked');
   ok(/Pseudonymized — not de-identified/.test(main()), 'the page shows the label "Pseudonymized — not de-identified"');
   click($('[data-ala=ex-make]'));
@@ -61,15 +62,16 @@ setTimeout(async () => {
   ok(dis('[data-ala=ex-save]') && /Crosswalk not saved/.test(prob()), 'a cancelled crosswalk save keeps the export locked and says so');
   w.claude = okBridge;
   const cwFile = await press('[data-ala=ex-cwsave]');
-  ok(cwFile && /^ala-crosswalk-IDENTIFIABLE-\d{4}-\d{2}-\d{2}\.xlsx$/.test(cwFile.filename), 'the crosswalk is saved as an IDENTIFIABLE file [' + (cwFile && cwFile.filename) + ']');
+  ok(cwFile && /^ala-crosswalk-IDENTIFIABLE-\d{4}-\d{2}-\d{2}\.zip$/.test(cwFile.filename), 'the crosswalk is saved as an IDENTIFIABLE file [' + (cwFile && cwFile.filename) + ']');
   const cwBook = readBook(cwFile.data);
   ok(cwBook.sheets.Patients && cwBook.sheets.Patients.rows.length === 5 && cwBook.sheets.Exams && cwBook.sheets.Exams.rows.length >= 8, 'the crosswalk holds Patients (4 rows) and the Exams list');
+  ok(cwBook.perFile.length === 3 && cwBook.perFile.every((n) => n === 1), 'the crosswalk is About, Patients and Exams, one Excel file each');
   ok(!dis('[data-ala=ex-save]') && !dis('[data-ala=ex-csv]'), 'after the crosswalk is saved the export opens');
 
   // ---- pseudonymized export
   const xf = await press('[data-ala=ex-save]');
   ok(xf && /^ala-export-PSEUDONYMIZED-/.test(xf.filename), 'the export is saved as PSEUDONYMIZED [' + (xf && xf.filename) + ']');
-  const xb = readBook(xf.data);
+  const xb = readBook(xf.data); ok(xb.perFile.length > 5 && xb.perFile.every((n) => n === 1), 'the export is one Excel file per table, one sheet each');
   const want = ['About', 'Cohort summary', 'Patients', 'Aneurysms', 'Exam findings', 'Treatment events', 'Post-treatment findings', 'Review decisions', 'Audit trail', 'Data-quality warnings', 'Methods and definitions'];
   ok(want.every((n) => xb.order.includes(n)), 'the export holds the sheets of the spec [' + xb.order.join(', ') + ']');
   const cells = allCells(xb);
@@ -99,9 +101,12 @@ setTimeout(async () => {
   ok(dis('[data-ala=ex-save]') && /Save the crosswalk for this build/.test(main()), 'after a rebuild the export is locked until the crosswalk is saved for the new build');
   S.ex.cw = null; w.ALA.ui && 0; click($('[data-ala-step=export]'));
   ok(/No study IDs yet/.test(main()), 'with the crosswalk dropped the page asks for study IDs again');
-  await feed('#ala-cwfile', fake('ala-crosswalk.xlsx', cwFile.data));
+  await feed('#ala-cwfile', fake('ala-crosswalk.zip', cwFile.data));
   ok(S.ex.cw && [...firstIds].every(([m, id]) => S.ex.cw.patients.get(m) === id), 'loading the saved crosswalk gives the same patients the same study IDs');
   ok(!dis('[data-ala=ex-save]'), 'a loaded crosswalk that covers every patient opens the export');
+  S.ex.cw = null; S.ex.cwFor = null; click($('[data-ala-step=export]'));
+  { const two = SV.parts(cwFile.data).map((p) => fake(p.name, Buffer.from(p.data))); const el = $('#ala-cwfile'); Object.defineProperty(el, 'files', { value: two, configurable: true }); el.dispatchEvent(new w.Event('change', { bubbles: true })); for (let i = 0; i < 40; i++) await wait(25); }
+  ok(S.ex.cw && S.ex.cw.patients.size === 4 && !dis('[data-ala=ex-save]'), 'the unpacked crosswalk files, chosen together, open the export too');
   const bad = await w.RT.toXlsx([{ name: 'Patients', table: { cols: ['Study ID', 'MRN'], rows: [['ALA-0000000I', 'SYN-A']] } }]);
   await feed('#ala-cwfile', fake('bad.xlsx', bad));
   ok(/not loaded/.test(prob()) && S.ex.cw.patients.size === 4, 'a crosswalk with a malformed study ID is refused and the loaded one is kept');

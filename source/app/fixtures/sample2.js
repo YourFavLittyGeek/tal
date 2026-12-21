@@ -1,6 +1,6 @@
 /* Made-up sample workspace for every tool. Every MRN, name, date, code and value here is invented. */
 (function (root) {
-  const RT = root.RT || require('./core.js');
+  const RT = root.RT || require('../core.js');
   const mk = root.makeSample ? { makeSample: root.makeSample, materialize: root.materialize } : require('./sample.js');
   RT.sampleWorkspace = () => {
     const S = mk.makeSample();

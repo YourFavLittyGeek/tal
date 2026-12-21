@@ -36,7 +36,7 @@
   const TX_ALONE = /\b(?:coil(?:s|ed|ing)?|aneurysm\s+clips?|clip\s+artifacts?|clipped|clipping|flow[- ]?diver(?:t(?:er|ers)|sions?)|pipeline\s+(?:embolization\s+)?device|stent-assisted|surgical\s+clips?|emboli[sz](?:ation|ed)|endovascular\s+(?:treatment|therapy|repair|embolization|coiling)|WEB\s+(?:device|embolization)|woven\s+endobridge|intrasaccular\s+device)\b/i; // NF-1: "flow diversion" added; FA-3: surgical clips, embolization, endovascular treatment, WEB device
   const OTHER_TARGET = /\b(?:AVM|arteriovenous|fistula|dural|tumou?r|meningioma|venous|vein|sinus|coronary|aort\w*|carotid\s+(?:bulb|bifurcation|endarterectomy|stent\w*)|stenos\w*|stenotic|angioplast\w*|cervical|spinal|abdom\w*|biliary|cholecyst\w*|varic\w*|thrombectom\w*|atheroscler\w*|atheromatous|ICAD|stent-?grafts?|middle\s+meningeal|MMA|subdural|epistaxis|fibroids?|uter\w*|(?:acute|ischemic)\s+(?:ischemic\s+)?stroke)\b/i; // FA-2: thrombectomy, atherosclerosis, stent-graft; FA-3: MMA embolization for subdural
   // Planned or proposed treatment: not treatment.
-  // F7-3 (Selim chose "Fix all" after the six fixes audit, Dec 18): stents for another disease named in the sentence
+  // F7-3 (the project owner chose "Fix all" after the six fixes audit, Dec 18): stents for another disease named in the sentence
   // ("stent placed for vasospasm", "Wingspan stenting", "stent for a dissection"). Tested on the sentence with its
   // negations blanked, so "no vasospasm after coiling" does not count. "Dissecting aneurysm" is an aneurysm.
   const OTHER_DISEASE = /\b(?:vasospasm|dissections?(?!\s+aneurysm)|wingspan|intracranial\s+atheroscler\w*)\b/i;
@@ -51,7 +51,7 @@
   // FA-6: "not indicated", "has not required retreatment", "no further intervention required": a negated need is not a plan
   // and not a negation of the treatment, so it is blanked before the plan and negation checks.
   const NEG_PLAN = /\b(?:no|not|never|without)\s+(?:\w+\s+){0,3}?(?:requir\w*|indicated|needed|necessary)\b/gi;
-  // FA-1 (Selim chose "Fix all 6", Dec 18): a sentence counts as treated only when its words show the treatment already
+  // FA-1 (the project owner chose "Fix all 6", Dec 18): a sentence counts as treated only when its words show the treatment already
   // happened: a history or procedure reading from treatment.js (status post, prior, a written date, a device seen,
   // performed in this report), or a past-tense treatment verb, "underwent", "had", "after/following/since" treatment,
   // or treatment hardware in or with the aneurysm. A treatment noun alone ("coiling to follow", "the patient prefers
@@ -60,7 +60,7 @@
   // F7-3: "treated" about something else is not a treatment word: "treated conservatively", "treated medically",
   // "treated with observation", "treated hypertension" (a word after "treated" that is not followed by "aneurysm").
   const TREATED_OTHER = /\btreated\s+(?:(?:conservatively|medically|non-?operatively|non-?surgically|expectantly|symptomatically|with\s+(?:observation|medications?|medical\s+\w+|anti\w+|aspirin|statins?|steroids?|analgesi\w*))\b|(?!(?:with|by|in|using|on|at|via|for|and|or|previously|prior|endovascular\w*|surgical\w*|successfully|uneventfully|the|a|an|aneurysm\w*|lesions?|sac|dome)\b)[a-z]+\b(?!(?:\s+[\w-]+){0,4}\s+aneurysm))/gi;
-  // F7-1 (Selim chose "Fix all" after the six fixes audit, Dec 18): the sign that the treatment already happened must be
+  // F7-1 (the project owner chose "Fix all" after the six fixes audit, Dec 18): the sign that the treatment already happened must be
   // tied to the treatment word: in the clause that holds it (and a short clause just before, like "In 2016,"), within a
   // few words. A history word, date or verb elsewhere in the sentence ("enlarging since 2018; coiling is the next step",
   // "status post left MCA stroke, coiling now favored", "had a long talk about clipping") no longer counts.
@@ -125,7 +125,7 @@
   // 'family', lesionId|null, location|null, rule, raw, span, sentenceIdx, why, review? }]. The array also carries `gates`:
   // a Map from sentence index to that sentence's decision, used for the aneurysm words kept by the Phase 2 reader.
   //
-  // Review rule (Selim's choice, Dec 18; replaces the phrase-by-phrase rules ALA4-05, ALA4F-05/06, ALA4F2-02/03/05/09 and
+  // Review rule (the project owner's choice, Dec 18; replaces the phrase-by-phrase rules ALA4-05, ALA4F-05/06, ALA4F2-02/03/05/09 and
   // Q3): treatment is decided from report words only for a clear, simple sentence. That is one sentence that names one
   // aneurysm (or none), with affirmative treatment words, and with no negation, planned, hypothetical, attempted, failed,
   // hedged or unclear-timing wording and no other treatment target. Every other sentence with treatment words goes to

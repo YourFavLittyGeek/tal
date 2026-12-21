@@ -1,15 +1,14 @@
-# Built pages (made by build.py); the committed offline copies are TAL-offline.html and lab-cleaner-offline.html
+# Built pages (made by build.py); the committed copy is index.html in the top folder
 source/index.html
 source/app/index.html
+source/app/index.test.html
 
-# Never commit real data exports. Only the made-up samples are tracked.
+# Never commit data files.
 *.xlsx
 *.xls
 *.xlsm
 *.csv
 *.tsv
-!sample-*-MADE-UP.xlsx
-!sample-*-MADE-UP.csv
 
 # Saved key and mapping files from the app can hold real values
 *key*.csv

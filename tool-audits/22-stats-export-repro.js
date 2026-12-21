@@ -1,6 +1,6 @@
 // Tool 22 Stats-ready export repro checks. Made-up data only. Run: node 22-stats-export-repro.js <path to source/app>
 const path = require('path'); const D = path.resolve(process.argv[2] || '.');
-const RT = require(path.join(D, 'core.js')); require(path.join(D, 'tools-a.js')); require(path.join(D, 'tools-b.js')); require(path.join(D, 'sample2.js'));
+const RT = require(path.join(D, 'core.js')); require(path.join(D, 'tools-a.js')); require(path.join(D, 'tools-b.js')); require(path.join(D, 'fixtures/sample2.js'));
 const T = (cols, rows) => ({ cols, rows });
 const run = (t, p = {}) => RT.runTool(RT.byId.statsexport, { main: t }, p, {});
 const files = (o) => Object.fromEntries(o.report.find((x) => x.type === 'files').files.map((f) => [f.name.split('.').pop(), f.data]));

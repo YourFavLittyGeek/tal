@@ -1,6 +1,6 @@
 // Tool 7 Time-to-event builder repro checks. Made-up data only. Run: node 07-time-to-event-builder-repro.js <path to source/app>
 const path = require('path'); const D = path.resolve(process.argv[2] || '.');
-const RT = require(path.join(D, 'core.js')); try { require(path.join(D, 'stats.js')); } catch (e) {} require(path.join(D, 'tools-a.js')); require(path.join(D, 'sample2.js'));
+const RT = require(path.join(D, 'core.js')); try { require(path.join(D, 'stats.js')); } catch (e) {} require(path.join(D, 'tools-a.js')); require(path.join(D, 'fixtures/sample2.js'));
 const COLS = ['MRN', 'Index', 'Event date', 'Death date', 'Last seen', 'Group'];
 const C = (rows) => ({ cols: COLS, rows: rows.map((r) => COLS.map((_, i) => (r[i] == null ? '' : r[i]))) });
 const P0 = { mrn: 'MRN', start: 'Index', evd: 'Event date', death: 'Death date', last: 'Last seen', emrn: '', edate: '', admin: '', maxd: '', death2: 'censor', unit: 'days', group: '' };

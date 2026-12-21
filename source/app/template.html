@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Labs: clean and match</title>
-<meta name="claude:search" content="A browser tool for research teams that cleans lab result exports from Excel or CSV and matches each patient's results to an anchor date, such as a medication start or a scan date, inside a chosen window. It flags implausible values and wrong units, removes duplicates, keeps the nearest value, computes peak, change, kidney injury stage, platelet fall and eGFR, swaps MRNs for study IDs, shows a coverage chart and patient timeline, writes a methods paragraph, and saves a formatted Excel workbook. All processed in the browser.">
+<meta name="claude:search" content="A browser tool for research teams that cleans lab result exports from Excel or CSV and matches each patient's results to an anchor date, such as a medication start or a scan date, inside a chosen window. It flags implausible values and wrong units, removes duplicates, keeps the nearest value, computes peak, change, kidney injury stage, platelet fall and eGFR, swaps MRNs for study IDs, shows a coverage chart and patient timeline, writes a methods paragraph, and saves Excel files with one sheet each. All processed in the browser.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;600;700&display=swap" rel="stylesheet">
@@ -198,9 +198,7 @@ table.miss td .btn{min-height:36px;padding:6px 12px;font-size:13px}
       <input type="file" id="labFile" accept=".xlsx,.xlsm,.xls,.csv,.txt" hidden>
       <button class="btn" type="button" id="labPick">Choose lab file</button>
       <span class="mute">or drop it here</span>
-      <span class="mute">·</span>
-      <button class="btn alt" type="button" id="useSample">Try made-up sample data</button>
-      <button class="btn alt" type="button" id="saveSample" hidden>Save sample workbook</button>
+      <select id="labTal" class="talsel" aria-label="Use a table in Data as the lab file" hidden></select>
     </div>
     <p id="labStatus" class="small" style="margin-top:10px"></p>
     <div id="labSetup" hidden>
@@ -221,7 +219,7 @@ table.miss td .btn{min-height:36px;padding:6px 12px;font-size:13px}
   </section>
 
   <section class="step" id="s2" data-page="2" hidden>
-    <div class="step-h"><span class="num">2</span><div><h2>Clean</h2><p class="mute small">Three short checks. First pick which lab names belong in this file. Then choose what to do with each unit. Last, check the plausibility limits. Rows you leave out are counted in the report, but the saved Excel file holds only the clean rows you kept.</p></div></div>
+    <div class="step-h"><span class="num">2</span><div><h2>Clean</h2><p class="mute small">Three short checks. First pick which lab names belong in this file. Then choose what to do with each unit. Last, check the plausibility limits. Rows you leave out are counted in the report, but the saved files hold only the clean rows you kept.</p></div></div>
     <h3>1. Which lab names belong in this file</h3>
     <p class="note">One lab is often written several ways (Hb, Hemoglobin, Hgb external). Keep every name that is your lab. Leave out names that got in by mistake, such as Hb% or MCV in a hemoglobin file.</p>
     <div class="check" id="nameSum"></div>
@@ -231,14 +229,14 @@ table.miss td .btn{min-height:36px;padding:6px 12px;font-size:13px}
     <div class="check" id="unitSum"></div>
     <div id="unitList"></div>
     <details id="convList" style="margin-top:8px"><summary>All units and conversion factors TAL uses, with sources</summary>
-      <p class="note">Convert is offered only from this list. Mass (mg, g) is never converted to an amount (mmol) without a listed factor, because that needs a molar mass. The same list is saved in the Conversion factors sheet.</p>
+      <p class="note">Convert is offered only from this list. Mass (mg, g) is never converted to an amount (mmol) without a listed factor, because that needs a molar mass. The same list is saved in the Conversion factors table.</p>
       <div class="scroll"><table class="labs stack" id="convTable"></table></div>
     </details>
     <h3 style="margin-top:16px">3. Plausibility limits and output names</h3>
     <label class="chk"><input type="checkbox" id="plaus" checked> Use the built-in plausibility limits (limits you type always apply)</label>
     <div class="scroll"><table class="labs stack" id="labList"></table></div>
     <p class="note" style="margin-top:10px">Plausibility limits only catch impossible values; they are not reference intervals or diagnostic cut-offs. Ranges marked "judgement" are wide limits for catching errors. Give two names the same output name to merge them.</p>
-    <label class="chk"><input type="checkbox" id="keepOut"> Also save the left-out rows in the Excel file, for checking (off by default)</label>
+    <label class="chk"><input type="checkbox" id="keepOut"> Also save the left-out rows, for checking (off by default)</label>
     <div class="grid" style="margin-top:14px"><label class="f"><b>Results like "&lt;0.2" or "&gt;8.0"</b><select id="censored"><option value="keep">Keep the number and mark it</option><option value="half">Use half the limit for "&lt;" values</option><option value="exclude">Leave them out</option></select></label>
       <label class="f"><b>Means and medians that would include them</b><select id="censAgg"><option value="block">Don't compute (blank, with the reason)</option><option value="asset">Compute with the value at the limit (named in the output)</option></select></label></div>
     <p class="note">A result like "&lt;0.2" is not an exact number. It stays in every table with its qualifier. By default TAL won't average it with other values.</p>
@@ -268,7 +266,7 @@ table.miss td .btn{min-height:36px;padding:6px 12px;font-size:13px}
       </div>
       <div class="row" id="aFileRow" hidden style="margin-top:12px">
         <input type="file" id="aFile" accept=".xlsx,.xlsm,.xls,.csv,.txt" hidden>
-        <button class="btn alt" type="button" id="aPick">Choose anchor file</button><span id="aFileName" class="file"></span>
+        <button class="btn alt" type="button" id="aPick">Choose anchor file</button><select id="aTal" class="talsel" aria-label="Use a table in Data for the anchor dates" hidden></select><span id="aFileName" class="file"></span>
       </div>
       <div class="found" id="aFound"></div>
       <div class="check" id="aCount"></div>
@@ -369,7 +367,7 @@ table.miss td .btn{min-height:36px;padding:6px 12px;font-size:13px}
 
   <section class="step" id="s4" data-page="4" hidden>
     <div class="step-h"><span class="num">4</span><div><h2>Results</h2><p class="mute small">Press Run. Extras below are optional.</p></div></div>
-    <details id="moreBox"><summary>Extras: eGFR and de-identifying</summary>
+    <details id="moreBox"><summary>Extras: eGFR and study IDs</summary>
     <details id="moreEgfr"><summary>eGFR from creatinine</summary>
       <label class="chk"><input type="checkbox" id="egfr"> Calculate eGFR from creatinine (CKD-EPI 2021, no race term)</label>
       <div id="egfrOpts" hidden>
@@ -381,15 +379,16 @@ table.miss td .btn{min-height:36px;padding:6px 12px;font-size:13px}
         </div>
         <div class="row" id="dFileRow" hidden style="margin-top:12px">
           <input type="file" id="dFile" accept=".xlsx,.xlsm,.xls,.csv,.txt" hidden>
-          <button class="btn alt" type="button" id="dPick">Choose age and sex file</button><span id="dFileName" class="file"></span>
+          <button class="btn alt" type="button" id="dPick">Choose age and sex file</button><select id="dTal" class="talsel" aria-label="Use a table in Data for age and sex" hidden></select><span id="dFileName" class="file"></span>
         </div>
         <div class="grid" id="dMap" style="margin-top:12px"></div>
         <div class="check" id="dCount"></div>
       </div>
     </details>
-    <details id="moreDeid"><summary id="deidSum">De-identify: study IDs in place of MRNs (on)</summary>
-      <label class="chk"><input type="checkbox" id="deid" checked> Replace MRNs with study IDs</label>
-      <div id="deidOpts">
+    <details id="moreDeid"><summary id="deidSum">Study IDs in place of MRNs, optional (off)</summary>
+      <label class="chk"><input type="checkbox" id="deid"> Replace MRNs with study IDs</label>
+      <p class="note">Off: every saved file identifies patients by MRN. Turn it on only when you need files without MRNs.</p>
+      <div id="deidOpts" hidden>
         <p class="note">Free-text comments in result cells and long numbers in labels are removed too. The key that links IDs to MRNs is saved as its own file.</p>
         <div class="grid" style="margin-top:6px">
           <label class="f"><b>ID prefix</b><input type="text" id="prefix" value="S" maxlength="12"></label>
@@ -427,8 +426,9 @@ table.miss td .btn{min-height:36px;padding:6px 12px;font-size:13px}
     <div class="save">
       <h3 style="margin-top:0">Save your files</h3>
       <div class="row">
-        <button class="btn" type="button" id="saveData">Save cleaned workbook (.xlsx)</button>
-        <button class="btn alt" type="button" id="saveCsv">Main table as CSV</button>
+        <button class="btn" type="button" id="saveData">Save main table (.xlsx)</button>
+        <button class="btn alt" type="button" id="saveCsv">Save main table (.csv)</button>
+        <button class="btn alt" type="button" id="saveAll">Save all tables, one file each (.zip)</button>
         <button class="btn alt" type="button" id="sendTal" hidden>Use in TAL tools and pipeline</button>
         <button class="btn alt" type="button" id="saveKey">Save ID key (.xlsx)</button>
         <button class="btn alt" type="button" id="saveRecipe">Save this setup</button>
@@ -486,24 +486,24 @@ table.miss td .btn{min-height:36px;padding:6px 12px;font-size:13px}
       <div class="scroll" id="ptTable" style="margin-top:14px"></div>
     </div>
     <div class="panel" id="p-tab" role="tabpanel" aria-labelledby="t-tab" hidden>
-      <div class="grid" style="max-width:520px"><label class="f"><b>Sheet in the workbook</b><select id="tabSel"></select></label></div>
+      <div class="row"><label class="f" style="flex:1 1 260px;max-width:520px"><b>Table</b><select id="tabSel"></select></label><button class="btn alt" type="button" id="saveShown">Save this table (.xlsx)</button></div>
+      <p class="small" id="shownMsg"></p>
       <h3 id="prevTitle">Preview</h3>
       <div class="scroll" id="preview"></div>
     </div>
     <div class="panel" id="p-meth" role="tabpanel" aria-labelledby="t-meth" hidden>
       <div class="grid" style="max-width:520px"><label class="f"><b>What to call the anchor</b><input type="text" id="anchorWord" value="anchor date"></label></div>
-      <p class="note" style="margin-top:10px">A first draft for your methods section, built from the settings and counts of this run. Click it to select it all, then copy. Check it and edit it before use. It is also a sheet in the workbook.</p>
+      <p class="note" style="margin-top:10px">A first draft for your methods section, built from the settings and counts of this run. Click it to select it all, then copy. Check it and edit it before use. It is also saved with "Save all tables".</p>
       <div class="methods" id="methods"></div>
     </div>
   </div>
 </section>
 
-<footer><div class="wrap">Prototype for a research team toolkit. Unit conversions, plausibility limits, KDIGO staging and eGFR are general defaults; check them against your lab's reference and your protocol before analysis. Sample data on this page is made up. This page also works saved as a file and opened offline.</div></footer>
+<footer><div class="wrap">Unit conversions, plausibility limits, KDIGO staging and eGFR are general defaults; check them against your lab's reference and your protocol before analysis. Everything runs in this browser; no data leaves this computer. This page also works saved as a file and opened offline.</div></footer>
 
 <script>/*XLSX*/</script>
 <script>/*ENGINE*/</script>
 <script>/*XLSXW*/</script>
-<script>/*SAMPLE*/</script>
 <script>/*UI*/</script>
 </body>
 </html>

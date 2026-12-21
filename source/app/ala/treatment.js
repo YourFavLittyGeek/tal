@@ -177,7 +177,7 @@
   const NOT_DONE = /\b(?:plan(?:ned|s)?|schedul\w*|cancel+ed|cancel+ation|postponed|deferred|abort(?:ed)?|attempt(?:ed)?|unsuccessful|failed|not\s+(?:done|performed)|declined|recommend\w*|proposed|pending)\b/i;
   function guessProcMapping(cols) {
     const pick = (res, not) => { for (const re of res) for (const c of cols) if (re.test(c) && !(not && not.test(c))) return c; return ''; };
-    return { mrn: pick([/^\s*mrn\s*$/i, /\bmrn\b/i, /medical\s*record/i, /patient\s*(id|number|no)\b/i]), date: pick([/(procedure|treatment|surgery|operation)\s*date|date\s*of\s*(procedure|treatment|surgery)/i, /^\s*date\s*$/i, /date/i], /birth|\bdob\b/i), procedure: pick([/^\s*procedure\s*$/i, /procedure|treatment|intervention|operation/i], /date|status/i), location: pick([/location|site|aneurysm/i], /date/i), side: pick([/^\s*(side|laterality)\s*$/i]), status: pick([/status/i]) };
+    return { mrn: pick([/^\s*mrn\s*$/i, /(^|[^a-z])mrn([^a-z]|$)/i, /medical\s*record/i, /patient\s*(id|number|no)\b/i]), date: pick([/(procedure|treatment|surgery|operation)\s*date|date\s*of\s*(procedure|treatment|surgery)/i, /^\s*date\s*$/i, /date/i], /birth|\bdob\b/i), procedure: pick([/^\s*procedure\s*$/i, /procedure|treatment|intervention|operation/i], /date|status/i), location: pick([/location|site|aneurysm/i], /date/i), side: pick([/^\s*(side|laterality)\s*$/i]), status: pick([/status/i]) };
   }
   function checkProcMapping(cols, mp) {
     const p = []; const m = mp || {};
@@ -201,7 +201,7 @@
       if (!proc.trim()) { r.why = 'procedure is blank'; rows.push(r); continue; }
       if (NOT_DONE.test(status) || NOT_DONE.test(proc)) { r.why = 'planned, cancelled, attempted or not done: not treatment'; rows.push(r); continue; }
       const T = classify(proc);
-      // ALA4-06 (Selim's default, Dec 17): only a row that names an aneurysm treatment counts. A diagnostic or other
+      // ALA4-06 (the project owner's default, Dec 17): only a row that names an aneurysm treatment counts. A diagnostic or other
       // procedure, or another target, is listed as not used; a name that is not recognised is not used and sent to review.
       if (T.type === 'unspecified' && PAO.test(proc)) Object.assign(T, { type: 'endovascular-other', label: TYPES['endovascular-other'].label, group: 'endovascular', types: ['endovascular-other'], words: proc.match(PAO)[0], rule: 'TR-TYPE-endovascular-other' });
       r.type = T.type; r.typeLabel = T.label;

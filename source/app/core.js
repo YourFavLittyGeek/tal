@@ -26,7 +26,7 @@
     return +s;
   };
   RT.dateOrder = 'auto';
-  /* Second-pass fixes (Dec 2026, Selim's choice "stop, ask, save answer"): with the "auto" setting the day/month order of
+  /* Second-pass fixes (Dec 2026, the project owner's choice "stop, ask, save answer"): with the "auto" setting the day/month order of
      text dates like 03/04/2024 is decided per column, never cell by cell. A column whose values show the order (some day
      over 12) is read that way; a column where every such date could be read either way stops the run and asks, and the
      answer is kept in RT.dateAnswers (by column name), saved in the pipeline file and named in the run notes. An explicit
@@ -118,8 +118,21 @@
   RT.ev01 = (v) => { if (typeof v === 'number') return v === 1 ? 1 : v === 0 ? 0 : null; if (typeof v === 'string' && /^\s*[01](\.0+)?\s*$/.test(v)) return +v.trim()[0]; const t = RT.truthy(v); return t === true ? 1 : t === false ? 0 : null; };
   RT.groupBy = (list, keyf) => { const m = new Map(); for (const r of list) { const k = keyf(r); (m.get(k) || m.set(k, []).get(k)).push(r); } return m; };
   RT.lines = (s) => String(s || '').split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+  // The patient column every tool looks for (Dec 21 2026): the MRN always comes first, wherever it stands in the table. A study ID
+  // or a plain "ID" column is used only when the table has no MRN-like column, or when the researcher picks it.
+  RT.MRN_COL = [
+    /^(patient|pat|pt|clinic|hospital|epic)?[\s_.-]*mrn[\s_.-]*(id|no|num|number|#)?$/i,
+    /(^|[^a-z])mrn([^a-z]|$)|medical[\s_.-]*rec(ord)?/i,
+    /^(patient|pat|pt)[\s_.-]*(id|identifier|number|no|num|#)$/i,
+    /^clinic[\s_.-]*(no|num|number)$/i,
+    /^(record|subject|person)[\s_.-]*(id|no|number)$/i,
+    /^study[\s_.-]*id$/i,
+    /^id$/i,
+  ];
   // re may be one pattern or a list tried in order (shared fix C: a specific name is preferred to a column that only contains a word)
-  RT.guessCol = (cols, re, not) => { for (const r of Array.isArray(re) ? re : [re]) for (const c of cols) if (r.test(String(c)) && !(not && not.test(String(c)))) return c; return ''; };
+  // several columns: one pattern gives every column that fits; a list in order gives the first column that fits best
+  RT.guessCols = (cols, re, not) => { if (Array.isArray(re)) { const c = RT.guessCol(cols, re, not); return c ? [c] : []; } return cols.filter((c) => re.test(c) && !(not && not.test(c))); };
+  RT.guessCol = (cols, re, not) => { for (const r of Array.isArray(re) ? re.flat() : [re]) for (const c of cols) if (r.test(String(c)) && !(not && not.test(String(c)))) return c; return ''; };
   // shared fix E (Dec 2026): a cell counts as a date when TAL's date reader can read it (ISO, US or day-first text, month names,
   // date-times, Excel dates). Plain numbers and digit-only text are never counted, so IDs and values are not taken for dates.
   RT.dateText = (v) => { if (v == null) return false; if (typeof v === 'object') return v instanceof Date ? !isNaN(v) : 'd' in v; if (typeof v !== 'string') return false; const s = v.trim(); if (!/\D/.test(s) || /^[-+]?\d*\.?\d+$/.test(s)) return false; return E.parseDate(s, 'dmy') != null || E.parseDate(s, 'mdy') != null; }; // second pass: asks only whether it is a date, so it never needs the order
@@ -175,7 +188,11 @@
   // no copy of the rows: date text is turned into Excel dates while the file is written
   // t.textCols (optional, Dec 19 2026): column indexes saved exactly as written, never turned into Excel dates (for "as written" columns)
   RT.toSheet = (name, t) => ({ name: String(name).replace(/[\\/?*[\]:]/g, ' ').slice(0, 31) || 'Sheet', head: t.cols, rows: t.rows, conv: t.textCols && t.textCols.length ? (v, j) => (t.textCols.includes(j) ? v : isoCell(v)) : isoCell, meta: { freezeCols: 1 } });
-  RT.toXlsx = async (named, opts) => { const seen = []; return root.XlsxW.build(named.map(({ name, table }) => { const s = RT.toSheet(name, table); s.name = RT.uniq(s.name, seen).slice(0, 31); seen.push(s.name); return s; }), opts); };
+  // one table -> one .xlsx with one sheet
+  RT.toXlsx = async (named, opts) => root.XlsxW.build(named.map(({ name, table }) => RT.toSheet(name, table)), opts);
+  // several tables -> one file per table, packed in a .zip when there is more than one: {name, data, mime, files}
+  RT.bundle = async (named, base, opts) => root.XlsxW.bundle(named.map(({ name, table }) => RT.toSheet(name, table)), base, opts);
+  RT.csvBytes = (t) => root.XlsxW.csvBytes(t.cols, t.rows, RT.str);
   RT.toCsv = (t) => { const q = (v) => { const s = RT.str(v); return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; }; return '﻿' + [t.cols, ...t.rows].map((r) => r.map(q).join(',')).join('\r\n'); };
   RT.save = async (filename, data, mime) => {
     const inClaude = !!(root.claude && root.claude.use);
@@ -213,7 +230,7 @@
       let v = params && params[p.key] !== undefined ? params[p.key] : p.def;
       const t = inputs[p.of || 'main'];
       if (p.type === 'col' && (v == null || v === '') && t && p.guess) v = RT.guessCol(t.cols, p.guess, p.not) || '';
-      if (p.type === 'cols' && (!v || (!v.length && !p.emptyOk)) && t && p.guess) v = t.cols.filter((c) => p.guess.test(c) && !(p.not && p.not.test(c))); // emptyOk: a list you emptied stays empty
+      if (p.type === 'cols' && (!v || (!v.length && !p.emptyOk)) && t && p.guess) v = RT.guessCols(t.cols, p.guess, p.not); // emptyOk: a list you emptied stays empty
       // shared fix B (Dec 2026): a saved column that is not in the table stops the run with a clear message; it is never swapped for a guess or dropped.
       // Tools marked strictCols (Sheet merger, Version diff) give their own message.
       if (p.type === 'col' && v && t && RT.ci(t, v) < 0 && !tool.strictCols) throw new Error(`Column "${v}" (${p.label}) is not in the table. Choose it again.`);

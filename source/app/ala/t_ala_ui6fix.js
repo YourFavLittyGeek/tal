@@ -5,7 +5,7 @@
 // written here as pass/fail checks. Run from the folder that holds the built index.html: node ala/t_ala_ui6fix.js
 const { JSDOM } = require('jsdom');
 const fs = require('fs');
-const html = fs.readFileSync('index.html', 'utf8');
+const html = fs.readFileSync('index.test.html', 'utf8');
 const errs = []; const saved = [];
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else fail++; console.log(`${c ? 'OK  ' : 'FAIL'} ${m}`); };
 const okBridge = { use: async (k) => (k === 'downloads' ? { save: async (f) => { saved.push(f); } } : null) };
@@ -24,7 +24,7 @@ const dis = (sel) => { const e = $(sel); return !e || e.disabled; };
 async function press(sel) { const n = saved.length; click($(sel)); for (let i = 0; i < 80 && saved.length === n; i++) await wait(25); await wait(30); return saved.length > n ? saved[saved.length - 1] : null; }
 const fake = (name, data) => ({ name, size: data.length, arrayBuffer: async () => data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), text: async () => new TextDecoder().decode(data) });
 async function feed(sel, file) { const el = $(sel); Object.defineProperty(el, 'files', { value: [file], configurable: true }); el.dispatchEvent(new w.Event('change', { bubbles: true })); for (let i = 0; i < 40; i++) await wait(25); }
-const readBook = (data) => w.TalRead.readBuffer(w.XLSX, data, { mode: 'iso' });
+const SV = require('../fixtures/saved.js'); const readBook = (data) => SV.book(data, (b) => w.TalRead.readBuffer(w.XLSX, b, { mode: 'iso' })); // a save is one-sheet files; opened together here
 const rebuild = () => { click($('[data-ala-step=columns]')); click($('[data-ala=build]')); click($('[data-ala-step=export]')); };
 const ROWS = [['MRN', 'Exam Date', 'Modality', 'Report'],
   ['0012345', '2022-01-10', 'CTA', 'There is a 5 mm saccular aneurysm of the left MCA bifurcation.'],
@@ -40,19 +40,19 @@ setTimeout(async () => {
   w.ALA._state.step = 'columns'; w.RTApp.go('home'); w.RTApp.go('view:ala'); click($('[data-ala=build]'));
   const S = w.ALA._state;
   ok(S.built && S.built.cohort.patients.length === 3, 'setup: 3 patients built');
-  click($('[data-ala-step=export]')); click($('[data-ala=ex-make]'));
+  click($('[data-ala-step=export]')); change($('[data-ala-exid=pseudo]')); click($('[data-ala=ex-make]'));
   const cwFile = await press('[data-ala=ex-cwsave]');
   ok(!!cwFile && !!readBook(cwFile.data).sheets.Exams, 'setup: the crosswalk is saved with its Exams sheet');
   const firstIds = new Map(S.ex.cw.patients);
 
   // A6-2: the crosswalk saved for this build opens the export; one saved for an earlier build does not
   S.ex.cw.savedSize = S.ex.cw.patients.size;
-  await feed('#ala-cwfile', fake('SYN-cw.xlsx', cwFile.data));
+  await feed('#ala-cwfile', fake('SYN-cw.zip', cwFile.data));
   ok([...firstIds].every(([m, id]) => S.ex.cw.patients.get(m) === id) && !dis('[data-ala=ex-save]') && /It lists the exam IDs of this build/.test(main()), 'A6-2: the crosswalk saved for this build loads and opens the export');
   w.ALA.ui.addBook({ order: ['S'], sheets: { S: { rows: ROWS2, offset: 0 } } }, { name: 'SYN-fixb.xlsx', size: 1, sha256: 'b'.repeat(64) });
   rebuild();
   ok(dis('[data-ala=ex-save]'), 'A6-2: after a rebuild that adds an earlier report the export is locked');
-  await feed('#ala-cwfile', fake('SYN-cw-old-build.xlsx', cwFile.data));
+  await feed('#ala-cwfile', fake('SYN-cw-old-build.zip', cwFile.data));
   ok(dis('[data-ala=ex-save]'), 'A6-2: loading the crosswalk saved for the earlier build keeps the export locked');
   ok(/Its exam IDs are not the ones of this build/.test(main()) && /save the crosswalk again/.test(main()), 'A6-2: the page says the exam IDs differ and the crosswalk must be saved again');
   ok([...firstIds].every(([m, id]) => S.ex.cw.patients.get(m) === id), 'A6-2: the study IDs from the file are kept');

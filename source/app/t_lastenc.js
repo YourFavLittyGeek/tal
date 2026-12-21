@@ -1,5 +1,5 @@
 // Last encounter finder (Dec 19 2026): made-up data only. Includes checks for audit fixes LE-1 to LE-15.
-const RT = require('./core.js'); require('./tools-a.js'); require('./tools-b.js'); require('./sample2.js');
+const RT = require('./core.js'); require('./tools-a.js'); require('./tools-b.js'); require('./fixtures/sample2.js');
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; console.log('FAIL', m); } };
 const run = (main, P, other) => RT.runTool(RT.byId.lastenc, { main, other }, { today: '2026-12-19', ...P });
 const T = (rows) => RT.table(['MRN', 'Encounter Date'], rows);

@@ -1,6 +1,6 @@
 // Tool 6 Exposure windows repro checks. Made-up data only. Run: node 06-exposure-windows-repro.js <path to source/app>
 const path = require('path'); const D = path.resolve(process.argv[2] || '.');
-const RT = require(path.join(D, 'core.js')); require(path.join(D, 'tools-a.js')); require(path.join(D, 'sample2.js'));
+const RT = require(path.join(D, 'core.js')); require(path.join(D, 'tools-a.js')); require(path.join(D, 'fixtures/sample2.js'));
 const C = (rows) => ({ cols: ['MRN', 'Anchor'], rows });
 const M = (rows, cols) => ({ cols: cols || ['MRN', 'Drug', 'Start', 'Stop'], rows });
 const P0 = { mrn: 'MRN', anchor: 'Anchor', mrn2: 'MRN', drug: 'Drug', xs: 'Start', xe: 'Stop', supply: '', filter: 'apixaban\nwarfarin', by: 'any', look: 90, grace: 0, nostop: 'ongoing' };

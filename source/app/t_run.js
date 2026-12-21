@@ -1,4 +1,4 @@
-const RT=require('./core.js');require('./tools-a.js');require('./tools-b.js');require('./sample2.js');
+const RT=require('./core.js');require('./tools-a.js');require('./tools-b.js');require('./fixtures/sample2.js');
 const ws=RT.sampleWorkspace();const T=ws.tables;
 const ctx={ws};
 const runs=[

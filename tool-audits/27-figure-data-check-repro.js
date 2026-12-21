@@ -3,7 +3,7 @@
 const path = require('path'); const D = path.resolve(process.argv[2] || '.');
 const crypto = require('crypto');
 const U = require(path.join(D, 'sgs/src/util/sha256.js')); const A = require(path.join(D, 'sgs/src/data/adapter.js'));
-const RT = require(path.join(D, 'core.js')); require(path.join(D, 'tools-a.js')); require(path.join(D, 'tools-b.js')); require(path.join(D, 'sample2.js'));
+const RT = require(path.join(D, 'core.js')); require(path.join(D, 'tools-a.js')); require(path.join(D, 'tools-b.js')); require(path.join(D, 'fixtures/sample2.js'));
 const roles = (t) => A.describeTable(t, null).columns.map((c) => `${c.name}: ${c.role}${c.levels ? ' [' + c.levels.slice(0, 4).join(', ') + (c.levels.length > 4 ? ` … ${c.levels.length} levels` : '') + ']' : ''}${c.nNonNumeric ? ' (' + c.nNonNumeric + ' text left out)' : ''}`).join(' | ');
 const R = {};
 // 0 SHA-256 against Node's own, including non-ASCII text and long input

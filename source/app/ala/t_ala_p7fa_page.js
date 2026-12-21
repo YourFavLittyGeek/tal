@@ -6,7 +6,7 @@
 // Run from the folder that holds the built index.html: NODE_PATH=<folder with jsdom> node ala/t_ala_p7fa_page.js
 const { JSDOM } = require('jsdom');
 const fs = require('fs');
-const html = fs.readFileSync('index.html', 'utf8');
+const html = fs.readFileSync('index.test.html', 'utf8');
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else fail++; console.log(`${c ? 'OK  ' : 'FAIL'} ${m}`); };
 const STALE = 'that build was set aside';
 const FILL = 'The ventricles are normal in size. No acute territorial infarct. The dural venous sinuses are patent.';

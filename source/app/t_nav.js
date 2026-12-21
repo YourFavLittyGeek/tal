@@ -1,5 +1,5 @@
 const {JSDOM}=require('jsdom');
-const html=require('fs').readFileSync('./index.html','utf8');
+const html=require('fs').readFileSync('./index.test.html','utf8');
 const dom=new JSDOM(html,{runScripts:'dangerously',pretendToBeVisual:true,beforeParse(w){w.ResizeObserver=class{observe(){}unobserve(){}disconnect(){}};w.TextEncoder=require('util').TextEncoder;w.matchMedia=()=>({matches:true,addEventListener(){}});}});
 setTimeout(()=>{const w=dom.window,d=w.document;w.scrollTo=()=>{};const click=e=>e.dispatchEvent(new w.MouseEvent('click',{bubbles:true}));
 click(d.querySelector('.rt-top [data-act=menu]'));console.log('open',d.body.classList.contains('nav-open'));

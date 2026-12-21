@@ -1,5 +1,5 @@
 // Drug at event (Dec 20 2026; upgrades Exposure windows, id 'exposure'). Made-up data only.
-const RT = require('./core.js'); global.XlsxW = require('./xlsxw.js'); require('./tools-a.js'); require('./tools-b.js'); require('./sample2.js');
+const RT = require('./core.js'); global.XlsxW = require('./xlsxw.js'); require('./tools-a.js'); require('./tools-b.js'); require('./fixtures/sample2.js');
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; console.log('FAIL', m); } };
 const T = (cols, rows) => RT.table(cols, rows);
 const MC = ['MRN', 'Medication', 'Start Date', 'End Date'];
@@ -177,7 +177,7 @@ const one = (rows, P, ev = E1, enc) => run(ev, T(MC, rows), { drugs: 'aspirin', 
   const r = RT.runPipeline(ws, steps); ok(r.every((x) => !x.error) && r[2].params.start === 'Index Date' && r[1].table.rows.length === 36, 'pipeline: Cohort -> Drug at event -> Time-to-event still works: ' + r.map((x) => x.error || 'ok').join());
   const kept = RT.runPipeline(ws, [{ id: 'z', tool: 'exposure', params: { mrn: 'MRN', anchor: 'Index Date', mrn2: 'MRN', drug: 'Medication', xs: 'Start Date', xe: 'Stop Date', filter: 'apixaban', by: 'class', look: 90, grace: 0, nostop: 'ongoing' }, inputs: { other: 'Medications' } }]);
   ok(!kept[0].error && kept[0].table.cols.some((c) => /at anchor$/.test(c)), 'a saved pipeline step with the older settings still loads and runs');
-  if (RT.toXlsx) RT.toXlsx([{ name: 'Result', table: o.table }, ...o.extras]).then((b) => { ok(b && b.length > 2000, 'saves to Excel'); done(); }).catch((e) => { ok(false, 'xlsx ' + e.message); done(); }); else done(); }
+  if (RT.toXlsx) RT.bundle([{ name: 'Result', table: o.table }, ...o.extras], 'x').then((b) => { ok(b.data.length > 2000 && b.files.length === 1 + o.extras.length, 'saves to Excel, one file per table'); done(); }).catch((e) => { ok(false, 'xlsx ' + e.message); done(); }); else done(); }
 
 // 14. audit fixes (Dec 20 2026, DA-1 to DA-12)
 { // DA-1 inverted EHR names, singular and plural group word
