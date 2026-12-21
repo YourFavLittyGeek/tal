@@ -2,7 +2,7 @@
 // Run from the folder that holds the built index.html: node ala/t_ala_ui.js   (needs the jsdom package)
 const { JSDOM } = require('jsdom');
 const fs = require('fs');
-const html = fs.readFileSync('index.html', 'utf8');
+const html = fs.readFileSync('index.test.html', 'utf8');
 const errs = [];
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else fail++; console.log(`${c ? 'OK  ' : 'FAIL'} ${m}`); };
 const dom = new JSDOM(html, { runScripts: 'dangerously', pretendToBeVisual: true, url: 'https://example.org/',
@@ -42,7 +42,7 @@ setTimeout(async () => {
   ok(/Exact duplicate: kept in the timeline but not counted/.test($('#rt-main').textContent) && /MRN missing: not given to any patient/.test($('#rt-main').textContent), 'reasons for not counting are listed');
   let saved = null; w.RT.save = async (name, bytes) => { saved = { name, n: bytes && bytes.length }; return { ok: true, msg: 'saved' }; };
   click($('[data-ala=save-quality]')); await new Promise((r) => setTimeout(r, 300));
-  ok(saved && /^ala-data-quality-\d{4}-\d\d-\d\d\.xlsx$/.test(saved.name) && saved.n > 1000, 'data-quality report saved as .xlsx');
+  ok(saved && /^ala-data-quality-\d{4}-\d\d-\d\d\.zip$/.test(saved.name) && saved.n > 1000, 'data-quality report saved as a .zip of one-sheet Excel files');
   click($('[data-ala-step=patients]'));
   ok($$('.ala-plist tr[data-ala-pat]').length === 8, 'patient list has 8 patients');
   click($('tr[data-ala-pat="SYN0001"]'));

@@ -1,7 +1,7 @@
 // Tool 19 Propensity matcher repro checks. Made-up patients only. Run: node 19-propensity-matcher-repro.js <path to source/app>
 // Logistic regression and OLS were compared with statsmodels by 19-regression-vs-statsmodels (genreg.js + cmpreg.py); see the audit.
 const path = require('path'); const D = path.resolve(process.argv[2] || '.');
-const RT = require(path.join(D, 'core.js')); require(path.join(D, 'tools-a.js')); require(path.join(D, 'tools-b.js')); require(path.join(D, 'sample2.js'));
+const RT = require(path.join(D, 'core.js')); require(path.join(D, 'tools-a.js')); require(path.join(D, 'tools-b.js')); require(path.join(D, 'fixtures/sample2.js'));
 const T = (cols, rows) => ({ cols, rows });
 let s = 5; const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
 const make = (n, f) => Array.from({ length: n }, (_, i) => f(i));

@@ -6,7 +6,7 @@
 // Run from the folder that holds the built index.html: node ala/t_ala_ui6fix2.js
 const { JSDOM } = require('jsdom');
 const fs = require('fs');
-const html = fs.readFileSync('index.html', 'utf8');
+const html = fs.readFileSync('index.test.html', 'utf8');
 const errs = []; const saved = [];
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else fail++; console.log(`${c ? 'OK  ' : 'FAIL'} ${m}`); };
 const okBridge = { use: async (k) => (k === 'downloads' ? { save: async (f) => { saved.push(f); } } : null) };
@@ -25,9 +25,9 @@ const dis = (sel) => { const e = $(sel); return !e || e.disabled; };
 async function press(sel) { const n = saved.length; click($(sel)); for (let i = 0; i < 80 && saved.length === n; i++) await wait(25); await wait(30); return saved.length > n ? saved[saved.length - 1] : null; }
 const fake = (name, data) => ({ name, size: data.length, arrayBuffer: async () => data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), text: async () => new TextDecoder().decode(data) });
 async function feed(sel, file) { const el = $(sel); Object.defineProperty(el, 'files', { value: [file], configurable: true }); el.dispatchEvent(new w.Event('change', { bubbles: true })); for (let i = 0; i < 40; i++) await wait(25); }
-const readBook = (data) => w.TalRead.readBuffer(w.XLSX, data, { mode: 'iso' });
+const SV = require('../fixtures/saved.js'); const readBook = (data) => SV.book(data, (b) => w.TalRead.readBuffer(w.XLSX, b, { mode: 'iso' })); // a save is one-sheet files; opened together here
 const rebuild = () => { click($('[data-ala-step=columns]')); click($('[data-ala=build]')); click($('[data-ala-step=export]')); };
-const writeBook = async (book, edit) => { const named = book.order.map((n) => ({ name: n, table: { cols: book.sheets[n].rows[0], rows: book.sheets[n].rows.slice(1) } })); if (edit) edit(named); return Buffer.from(await w.RT.toXlsx(named)); };
+const writeBook = async (book, edit) => { const named = book.order.map((n) => ({ name: n, table: { cols: book.sheets[n].rows[0], rows: book.sheets[n].rows.slice(1) } })); if (edit) edit(named); return Buffer.from((await w.RT.bundle(named, 'SYN-set')).data); };
 const REP = [['MRN', 'Exam Date', 'Modality', 'Report'],
   ['SYN-T1', '2019-01-10', 'CTA', 'There is a 5 mm saccular aneurysm of the left MCA bifurcation.'],
   ['SYN-T1', '2021-01-10', 'CTA', 'There is a 5 mm aneurysm of the right MCA bifurcation.'],
@@ -46,7 +46,7 @@ setTimeout(async () => {
   const S = w.ALA._state;
   S.step = 'columns'; w.RTApp.go('home'); w.RTApp.go('view:ala'); click($('[data-ala=build]'));
   ok(S.built && S.built.cohort.patients.length === 3 && S.built.procedures.events.length === 3, 'setup: 3 patients and 3 procedure rows built');
-  click($('[data-ala-step=export]')); click($('[data-ala=ex-make]'));
+  click($('[data-ala-step=export]')); change($('[data-ala-exid=pseudo]')); click($('[data-ala=ex-make]'));
   const cwFile = await press('[data-ala=ex-cwsave]');
   const cwBook = readBook(cwFile.data);
   const savedMap = new Map(cwBook.sheets.Exams.rows.slice(1).map((r) => [String(r[0]), String(r[2])]));
@@ -56,7 +56,7 @@ setTimeout(async () => {
   const t1 = tIds.find((r) => /^ALA-[0-9A-Z]{8}-T1$/.test(String(r[0])) && S.ex.cw.patients.get('SYN-T1') === String(r[0]).slice(0, 12));
   ok(t1 && evDate.get(String(t1[2])) === '2018-01-01', 'A7-2: in the saved crosswalk, SYN-T1\'s T1 is its first procedures-table row (2018)');
   // A7-2: the crosswalk is loaded, then a merge decision re-runs the analysis with no rebuild
-  rebuild(); await feed('#ala-cwfile', fake('SYN-cw.xlsx', cwFile.data));
+  rebuild(); await feed('#ala-cwfile', fake('SYN-cw.zip', cwFile.data));
   ok(!dis('[data-ala=ex-save]'), 'setup: the matching crosswalk unlocks the export');
   click($('[data-ala-step=review]')); $('#ala-ini').value = 'qa'; click($('[data-ala=rv-ini]'));
   const P = S.built.longitMachine.patients.find((p) => p.mrn === 'SYN-T1'); const [a1, a2] = P.aneurysms;
@@ -70,7 +70,7 @@ setTimeout(async () => {
   // A7-2 defence: if the exam IDs the export would write ever differ from the ones the crosswalk was saved with, the export locks
   S.ex.cwExams = '["changed"]'; w.ALA.ui.rerunLongit(); click($('[data-ala-step=export]'));
   ok(dis('[data-ala=ex-save]') && /no longer matches/.test(main()), 'A7-2: when the exam IDs change after a re-run, the export locks and says why');
-  await feed('#ala-cwfile', fake('SYN-cw.xlsx', cwFile.data));
+  await feed('#ala-cwfile', fake('SYN-cw.zip', cwFile.data));
   ok(!dis('[data-ala=ex-save]'), 'A7-2: loading the crosswalk again unlocks it');
   // A7-10: "Save results" needs the identifiable tick too
   change($('[data-ala-exid=ident]')); $('#ala-exack').checked = true; change($('#ala-exack'));
@@ -78,7 +78,7 @@ setTimeout(async () => {
   const tf = await press('[data-ala=va-tpl]'); const tb = readBook(tf.data);
   const named = tb.order.map((n) => ({ name: n, table: { cols: tb.sheets[n].rows[1], rows: tb.sheets[n].rows.slice(2) } }));
   const lab = named.find((x) => x.name === 'Reference labels').table; const ip = lab.cols.indexOf('Present'); for (const r of lab.rows) r[ip] = 'no';
-  await feed('#ala-vafile', fake('SYN-labels.xlsx', Buffer.from(await w.RT.toXlsx(named)))); click($('[data-ala=va-run]'));
+  await feed('#ala-vafile', fake('SYN-labels.zip', Buffer.from((await w.RT.bundle(named, 'SYN-labels')).data))); click($('[data-ala=va-run]'));
   ok(!!(S.va.result && S.va.result.ok), 'setup: identifiable labels loaded and compared');
   const vr0 = await press('[data-ala=va-save]');
   ok(!!vr0, 'A7-10: with the tick, "Save results" saves');
@@ -86,11 +86,11 @@ setTimeout(async () => {
   ok(dis('[data-ala=ex-save]'), 'setup: with the tick removed, the identifiable export is locked');
   click($('[data-ala-step=valid]'));
   const vr = await press('[data-ala=va-save]');
-  ok(!vr && /study IDs are not ready/.test(main()), 'A7-10: with the tick removed, "Save results" saves nothing and says why');
+  ok(!vr && /patient IDs are not ready/.test(main()), 'A7-10: with the tick removed, "Save results" saves nothing and says why');
   click($('[data-ala-step=export]')); change($('[data-ala-exid=pseudo]'));
   // A8-2: the report-sentences warning states what is taken out, without "any value written after MRN"
   change($('#ala-exexc'), 'sentences');
-  ok(/record numbers written after an MRN label \(5 or more digits/.test(main()) && !/any value written after/.test(main()) && /About sheet lists the exact rules/.test(main()), 'A8-2: the report-sentences warning no longer says any value after "MRN" is taken out');
+  ok(/record numbers written after an MRN label \(5 or more digits/.test(main()) && !/any value written after/.test(main()) && /About file lists the exact rules/.test(main()), 'A8-2: the report-sentences warning no longer says any value after "MRN" is taken out');
   change($('#ala-exexc'), 'none');
   // A7-11: Clear all warns again when something new is not saved
   click($('[data-ala-step=review]')); const rs = await press('[data-ala=rv-save]');
@@ -108,7 +108,7 @@ setTimeout(async () => {
   // another action between the two presses disarms Clear all
   w.ALA.ui.addBook({ order: ['Reports'], sheets: { Reports: { rows: REP, offset: 0 } } }, { name: 'SYN-u7-reports.xlsx', size: 1, sha256: 'c'.repeat(64) });
   S.step = 'columns'; w.RTApp.go('home'); w.RTApp.go('view:ala'); click($('[data-ala=build]'));
-  click($('[data-ala-step=export]')); click($('[data-ala=ex-make]'));
+  click($('[data-ala-step=export]')); change($('[data-ala-exid=pseudo]')); click($('[data-ala=ex-make]'));
   click($('[data-ala-step=files]')); click($('[data-ala=clear]'));
   const n0 = S.files.length;
   const other = d.createElement('button'); other.dataset.ala = 'lnext'; $('#rt-main').firstElementChild.appendChild(other); click(other);

@@ -24,9 +24,12 @@
     else { body = new Uint8Array(rawLen); let o = 0; for (const u of keep) { body.set(u, o); o += u.length; } }
     return { name: enc.encode(name), crc: (c ^ 0xffffffff) >>> 0, rawLen, body, method: cs ? 8 : 0 };
   }
+  const TOOBIG = 'The file would be over 4 GB, which is more than an .xlsx or .zip file can hold here. Save fewer columns, or save the table as .csv.';
   function zip(entries) {
     const parts = [], central = [];
     let off = 0;
+    for (const f of entries) if (f.rawLen > 0xfffffffe) throw new Error(TOOBIG);
+    if (entries.reduce((t, f) => t + f.body.length + 2 * f.name.length + 76, 22) > 0xfffffffe) throw new Error(TOOBIG);
     const dosTime = 0, dosDate = ((2026 - 1980) << 9) | (12 << 5) | 15;
     for (const f of entries) {
       const { name, crc, body, rawLen, method } = f;
@@ -113,16 +116,14 @@
     used.add(k.toLowerCase());
     return k;
   }
-  // tables: [{name, head, rows, meta}] -> Promise<Uint8Array>
-  // opts.onProgress(fraction 0..1). A sheet longer than Excel allows is split into parts.
+  // tables: [{name, head, rows, meta}], exactly one -> Promise<Uint8Array>
+  // TAL writes one sheet per file. A table with more rows than one sheet holds becomes several files: use files() or bundle().
+  // opts.onProgress(fraction 0..1)
   const MAXR = 1048575;
   async function build(tables, opts) {
-    const used = new Set();
-    const T = [];
-    for (const t of tables) {
-      if (t.rows.length <= MAXR) { T.push({ ...t, name: cleanName(t.name, used) }); continue; }
-      for (let k = 0, part = 1; k < t.rows.length; k += MAXR, part++) T.push({ ...t, rows: t.rows.slice(k, k + MAXR), name: cleanName(`${String(t.name || 'Sheet').slice(0, 24)} part ${part}`, used) });
-    }
+    if (tables.length !== 1) throw new Error('One sheet per file: save each table as its own file.');
+    if (tables[0].rows.length > MAXR) throw new Error(`One Excel sheet holds at most ${MAXR.toLocaleString('en-US')} rows below the header; this table has ${tables[0].rows.length.toLocaleString('en-US')}. Save it in parts.`);
+    const T = [{ ...tables[0], name: cleanName(tables[0].name, new Set()) }];
     const total = Math.max(1, T.reduce((s, t) => s + t.rows.length, 0));
     let done = 0;
     const prog = opts && opts.onProgress;
@@ -140,7 +141,47 @@
     if (prog) prog(1);
     return zip(entries);
   }
-  const api = { build, crc32 };
+  const slug = (x) => String(x == null ? '' : x).normalize('NFC').replace(/[\x00-\x1f<>:"/\\|?*]+/g, ' ').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').toLowerCase().slice(0, 60) || 'table';
+  // one table per file; a table over the sheet limit is cut into part files, each with the header row
+  // -> [{name: 'base.xlsx' or 'base-02-side-table.xlsx', data}]
+  async function files(tables, base, opts) {
+    const P = [];
+    tables.forEach((t, i) => {
+      const stem = tables.length === 1 ? base : `${base}-${String(i + 1).padStart(2, '0')}-${slug(t.name)}`;
+      const n = Math.max(1, Math.ceil(t.rows.length / MAXR));
+      for (let k = 0; k < n; k++) P.push({ file: n === 1 ? `${stem}.xlsx` : `${stem}-part-${k + 1}-of-${n}.xlsx`, t: n === 1 ? t : { ...t, rows: t.rows.slice(k * MAXR, (k + 1) * MAXR) } });
+    });
+    const total = Math.max(1, P.reduce((s, p) => s + p.t.rows.length, 0)); let before = 0; const out = []; const prog = opts && opts.onProgress;
+    for (const p of P) { out.push({ name: p.file, data: await build([p.t], prog ? { onProgress: (f) => prog(Math.min(1, (before + f * p.t.rows.length) / total)) } : undefined) }); before += p.t.rows.length; }
+    return out;
+  }
+  // the same files ready to save: one .xlsx, or a .zip holding one .xlsx per table (browsers block many downloads at once)
+  // -> {name, data, mime, files: [names]}
+  async function bundle(tables, base, opts) {
+    const F = await files(tables, base, opts);
+    if (F.length === 1) return { name: F[0].name, data: F[0].data, mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', files: [F[0].name] };
+    return { name: `${base}.zip`, data: zip(F.map((f) => ({ name: enc.encode(f.name), crc: crc32(f.data), rawLen: f.data.length, body: f.data, method: 0 }))), mime: 'application/zip', files: F.map((f) => f.name) };
+  }
+  // the files inside a .zip that bundle() wrote (stored, not compressed), so a saved set can be loaded back without unpacking it
+  function unbundle(bytes) {
+    const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes); const v = new DataView(b.buffer, b.byteOffset, b.byteLength), dec = new TextDecoder(); const out = [];
+    for (let p = 0; p + 30 <= b.length && v.getUint32(p, true) === 0x04034b50;) {
+      const method = v.getUint16(p + 8, true), flags = v.getUint16(p + 6, true), size = v.getUint32(p + 18, true), n = v.getUint16(p + 26, true), e = v.getUint16(p + 28, true); const at = p + 30 + n + e;
+      if (method !== 0 || (flags & 8) || at + size > b.length) throw new Error('This .zip was not saved by TAL. Unpack it and choose the files inside.');
+      out.push({ name: dec.decode(b.subarray(p + 30, p + 30 + n)), data: b.slice(at, at + size) }); p = at + size;
+    }
+    if (!out.length) throw new Error('This .zip has no files TAL can read. Unpack it and choose the files inside.');
+    return out;
+  }
+  // CSV as bytes, written in pieces so a very large table never becomes one string longer than the browser allows
+  function csvBytes(head, rows, text) {
+    const q = (v) => { const x = text ? text(v) : v == null ? '' : String(v); return /[",\n\r]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x; };
+    const parts = [enc.encode('\ufeff' + head.map(q).join(','))];
+    for (let i = 0; i < rows.length; i += 5000) { let x = ''; for (let k = i; k < Math.min(rows.length, i + 5000); k++) { x += '\r\n'; const r = rows[k]; for (let j = 0; j < r.length; j++) x += (j ? ',' : '') + q(r[j]); } parts.push(enc.encode(x)); }
+    const out = new Uint8Array(parts.reduce((s, p) => s + p.length, 0)); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; }
+    return out;
+  }
+  const api = { build, files, bundle, unbundle, csvBytes, slug, crc32, MAX_ROWS: MAXR };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.XlsxW = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1,5 +1,7 @@
 # TAL harmonizer: pipelines saved before Dec 15, migrated to approval
 
+> **Superseded, Dec 21, 2026:** no saved pipelines used the old settings, so the old engine and the migration preview described here were removed.
+
 Dec 16, 2026. Your decision: Option 1, require approval. Made-up data only. Not pushed to GitHub.
 
 ## 1. Audit of every way earlier settings could run (before the change)

@@ -1,5 +1,5 @@
 // Sheet merger regression tests (audit 02, Dec 2026). Made-up data only. Run: node t_merge.js
-const RT = require('./core.js'); require('./tools-a.js'); require('./tools-b.js'); require('./sample2.js');
+const RT = require('./core.js'); require('./tools-a.js'); require('./tools-b.js'); require('./fixtures/sample2.js');
 // Second pass (Dec 16 2026): text dates are now read per column and an undecided column asks. These fixtures were written
 // month first, as the old default read them, so the test answers "month first" the way a user would. The per-column rule
 // itself is tested in t_dates.js.

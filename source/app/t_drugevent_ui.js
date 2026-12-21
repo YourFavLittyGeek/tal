@@ -2,7 +2,7 @@
 // Run from the built app folder: node t_drugevent_ui.js (exit code 1 on any failure).
 const { JSDOM } = require('jsdom');
 const fs = require('fs');
-const html = fs.readFileSync('index.html', 'utf8');
+const html = fs.readFileSync('index.test.html', 'utf8');
 const errs = [], saved = [];
 let fails = 0, n = 0;
 const ok = (c, m) => { n++; console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; };
@@ -53,7 +53,9 @@ setTimeout(async () => {
   click(cat.closest('.rt-choose').querySelector('[data-chooseapply]')); await sleep(80);
   ok(/Route: Vaginal \| exclude/.test($('[data-p=cats]').value), 'route choice written to its setting');
   click($('[data-act=saveout]')); await sleep(500);
-  ok(saved.length === 1 && /\.xlsx$/.test(saved[0].filename) && saved[0].data.length > 1000, 'Save all as .xlsx works');
+  { const P = require('./fixtures/saved.js').parts(saved[0].data); ok(saved.length === 1 && /\.zip$/.test(saved[0].filename) && P.length > 1 && P.every((x) => /\.xlsx$/.test(x.name) && x.data.length > 1000), 'Save all tables works: one Excel file per table'); }
+  saved.length = 0; click($('[data-act=savexlsx]')); await sleep(400);
+  ok(saved.length === 1 && /\.xlsx$/.test(saved[0].filename) && saved[0].data.length > 1000, 'Save shown table works: one Excel file');
   // pipeline step, with Apply inside the step
   S.ws.start = 'Stroke events'; w.RTApp.go('tool:exposure'); click($('[data-addstep=exposure]')); await sleep(20);
   const P = S.pipe; const k = P.steps.findIndex((s) => s.tool === 'exposure'); ok(k >= 0, 'added to the pipeline');

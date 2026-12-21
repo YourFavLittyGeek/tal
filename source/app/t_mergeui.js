@@ -1,6 +1,6 @@
 const { JSDOM } = require('jsdom');
 const fs = require('fs');
-const html = fs.readFileSync('index.html', 'utf8');
+const html = fs.readFileSync('index.test.html', 'utf8');
 const errs = [];
 const dom = new JSDOM(html, { runScripts: 'dangerously', pretendToBeVisual: true, url: 'https://example.org/',
   beforeParse(w) { w.matchMedia = () => ({ matches: true, addEventListener() {} }); w.scrollTo = () => {}; w.ResizeObserver = class { observe() {} disconnect() {} }; w.TextEncoder = TextEncoder; w.HTMLElement.prototype.scrollIntoView = () => {}; w.onerror = (m) => errs.push(String(m)); } });
@@ -18,7 +18,7 @@ setTimeout(async () => {
   click($('[data-act=runtool]')); await new Promise((r) => setTimeout(r, 50));
   ok(/Choose a table for "Second table"/.test(d.body.textContent), 'running without a second table asks for it');
   // 2. sample data: merge runs, tiles and missing sheet shown
-  w.RTApp.loadSample(); w.RTApp.S.toolState = {}; w.RTApp.go('tool:merge');
+  w.RTApp.S.toolState = {}; w.RTApp.loadSample(); w.RTApp.go('tool:merge');
   ok($('select[data-inp="other"]').value === 'PHQ-9 survey', 'sample data: second table pre-chosen as before');
   click($('[data-act=runtool]')); await new Promise((r) => setTimeout(r, 80));
   const res = $('#rt-res').textContent;

@@ -1,0 +1,9 @@
+/* How many reports ALA can handle: node --max-old-space-size=4096 fixtures/bench-ala.js 1000,5000,20000 (made-up reports, 4 per patient) */
+require('../core.js'); const A = '../ala/'; const ING = require(A + 'ingest.js'), COH = require(A + 'cohort.js'), X = require(A + 'extract.js'), VAL = require(A + 'validate_input.js'), PT = require(A + 'pretreat.js');
+const R = ['There is a 5 mm saccular aneurysm of the left MCA bifurcation.', 'The left MCA bifurcation aneurysm has enlarged, now measuring 6 mm.', 'Status post coil embolization of the left MCA bifurcation aneurysm.', 'The coiled left MCA bifurcation aneurysm is completely occluded. No new aneurysm.'];
+for (const n of (process.argv[2] || '1000,5000,20000').split(',').map(Number)) {
+  const rows = [['MRN', 'Exam Date', 'Modality', 'Report']]; for (let i = 0; i < n; i++) rows.push([String(1e7 + (i >> 2)), `202${i & 3}-0${1 + (i >> 2) % 9}-13`, 'CTA', R[i & 3] + ' Study ' + i + '.']);
+  const t0 = Date.now(); const srcs = ING.sourcesFromBook({ order: ['S'], sheets: { S: { rows, offset: 0 } } }, { name: 'b.xlsx', size: 1, sha256: 'x' }); const mappings = {}, include = {}; for (const s of srcs) { mappings[s.sourceId] = ING.guessMapping(s.cols, s.rows); include[s.sourceId] = true; }
+  const res = ING.buildReports(srcs, { mappings, include, dateAnswers: {}, today: Date.UTC(2026, 11, 18) }); const t1 = Date.now(); const found = VAL.check(res.reports), co = COH.build(res.reports); VAL.summary(srcs, include, res.reports, co, found); const t2 = Date.now(); const ex = X.cohort(res.reports); const t3 = Date.now(); PT.run(co, ex, { events: [] }); const t4 = Date.now();
+  console.log(JSON.stringify({ reports: n, read: (t1 - t0) / 1e3, checks: (t2 - t1) / 1e3, findings: (t3 - t2) / 1e3, across: (t4 - t3) / 1e3, total: (t4 - t0) / 1e3, mb: Math.round(process.memoryUsage().heapUsed / 1048576) }));
+}

@@ -2,7 +2,7 @@
 // Run from the built app folder: node t_lastenc_ui.js (exit code 1 on any failure).
 const { JSDOM } = require('jsdom');
 const fs = require('fs');
-const html = fs.readFileSync('index.html', 'utf8');
+const html = fs.readFileSync('index.test.html', 'utf8');
 const errs = [], saved = [];
 let fails = 0, n = 0;
 const ok = (c, m) => { n++; console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; };
@@ -40,7 +40,9 @@ setTimeout(async () => {
   ok(/Done/.test($('#rt-tstatus').textContent), 'anchor mode runs: ' + $('#rt-tstatus').textContent.slice(0, 80));
   ok([...d.querySelectorAll('#rt-res th')].some((x) => x.textContent === 'Days from last encounter to anchor'), 'days to anchor column shown');
   click($('[data-act=saveout]')); await sleep(400);
-  ok(saved.length === 1 && /\.xlsx$/.test(saved[0].filename) && saved[0].data.length > 1000, 'Save all as .xlsx works');
+  { const P = require('./fixtures/saved.js').parts(saved[0].data); ok(saved.length === 1 && /\.zip$/.test(saved[0].filename) && P.length > 1 && P.every((x) => /\.xlsx$/.test(x.name) && x.data.length > 1000), 'Save all tables works: one Excel file per table'); }
+  saved.length = 0; click($('[data-act=savexlsx]')); await sleep(400);
+  ok(saved.length === 1 && /\.xlsx$/.test(saved[0].filename) && saved[0].data.length > 1000, 'Save shown table works: one Excel file');
   // pipeline step
   w.RTApp.S.ws.start = 'Encounters'; w.RTApp.go('tool:lastenc'); click($('[data-addstep=lastenc]')); await sleep(20);
   const P = w.RTApp.S.pipe; const k = P.steps.findIndex((s) => s.tool === 'lastenc'); ok(k >= 0, 'added to the pipeline');

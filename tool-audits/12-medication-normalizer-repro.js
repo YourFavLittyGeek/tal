@@ -1,6 +1,6 @@
 // Tool 12 Medication normalizer repro checks. Made-up medication text only. Run: node 12-medication-normalizer-repro.js <path to source/app>
 const path = require('path'); const D = path.resolve(process.argv[2] || '.');
-const RT = require(path.join(D, 'core.js')); require(path.join(D, 'tools-a.js')); require(path.join(D, 'sample2.js'));
+const RT = require(path.join(D, 'core.js')); require(path.join(D, 'tools-a.js')); require(path.join(D, 'fixtures/sample2.js'));
 const run = (meds, P = {}, sig) => RT.runTool(RT.byId.medsnorm, { main: { cols: sig ? ['Medication', 'Sig'] : ['Medication'], rows: meds.map((m, i) => (sig ? [m, sig[i]] : [m])) } }, { col: 'Medication', sig: sig ? 'Sig' : '', custom: '', ...P }, {});
 const cols = (o) => { const c = o.table.cols; const ix = (n) => c.indexOf(n); return o.table.rows.map((r) => `"${r[0]}"${c.includes('Sig') ? ' + "' + r[1] + '"' : ''} -> ${r[ix('Generic name')] || '(none)'} [${r[ix('Drug class')] || ''}] dose ${r[ix('Dose')]} ${r[ix('Dose unit')]} x${r[ix('Times per day')]} = ${r[ix('Daily dose')]}${r[ix('As needed')] ? ' PRN' : ''}`).join('\n   '); };
 const R = {};

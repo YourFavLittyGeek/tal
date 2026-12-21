@@ -1,6 +1,6 @@
 // Tool 20 Sensitivity runner repro checks. Made-up patients only. Run: node 20-sensitivity-runner-repro.js <path to source/app>
 const path = require('path'); const D = path.resolve(process.argv[2] || '.');
-const RT = require(path.join(D, 'core.js')); require(path.join(D, 'tools-a.js')); require(path.join(D, 'tools-b.js')); require(path.join(D, 'sample2.js'));
+const RT = require(path.join(D, 'core.js')); require(path.join(D, 'tools-a.js')); require(path.join(D, 'tools-b.js')); require(path.join(D, 'fixtures/sample2.js'));
 const T = (cols, rows) => ({ cols, rows });
 let s = 3; const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
 const show = (o) => o.table.rows.map((r) => `${r[0]}: n ${r[1]}, est ${r[3]} (${r[4]}-${r[5]})${r[7] ? ' [' + r[7] + ']' : ''}`).join(' | ');

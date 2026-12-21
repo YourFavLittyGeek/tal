@@ -66,7 +66,7 @@
 
   /* ---------- column mapping ---------- */
   const NAME_GUESS = {
-    mrn: { re: [/^\s*mrn\s*$/i, /\bmrn\b/i, /medical\s*record/i, /clinic\s*(no|num|number)\b/i, /patient\s*(id|number|no)\b/i, /^\s*id\s*$/i], not: /date|dob|birth/i },
+    mrn: { re: [/^\s*mrn\s*$/i, /(^|[^a-z])mrn([^a-z]|$)/i, /medical\s*record/i, /clinic\s*(no|num|number)\b/i, /patient\s*(id|number|no)\b/i, /^\s*id\s*$/i], not: /date|dob|birth/i },
     date: { re: [/(exam|study|scan|imaging|service|procedure)\s*date|date\s*of\s*(exam|study|scan|service|procedure)/i, /^\s*date\s*$/i, /date/i], not: /birth|\bdob\b|sign|dictat|transcri|final/i },
     report: { re: [/^\s*report\s*$/i, /report\s*text|full\s*report|narrative|report\s*body/i, /\breport\b|impression|findings|\btext\b/i], not: /date|\bid\b|status|type|number|\bno\b/i },
     modality: { re: [/^\s*modality\s*$/i, /modality|exam\s*(type|name|desc)|study\s*(type|name|desc)|procedure\s*(type|name|desc)/i], not: /date/i },

@@ -1,6 +1,6 @@
 // Tool 10 Logic checker repro checks. Made-up data only. Run: node 10-logic-checker-repro.js <path to source/app>
 const path = require('path'); const D = path.resolve(process.argv[2] || '.');
-const RT = require(path.join(D, 'core.js')); require(path.join(D, 'tools-a.js')); require(path.join(D, 'sample2.js'));
+const RT = require(path.join(D, 'core.js')); require(path.join(D, 'tools-a.js')); require(path.join(D, 'fixtures/sample2.js'));
 const run = (cols, rows, P = {}) => RT.runTool(RT.byId.logic, { main: { cols, rows } }, { id: cols[0], auto: true, rules: [], action: 'flag', ...P }, {});
 const iss = (o) => o.table.rows.map((r) => r[0] + ': ' + (r[r.length - 1] || '(none)')).join(' ; ');
 const R = {};

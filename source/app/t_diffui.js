@@ -1,6 +1,6 @@
 const { JSDOM } = require('jsdom');
 const fs = require('fs');
-const html = fs.readFileSync('index.html', 'utf8');
+const html = fs.readFileSync('index.test.html', 'utf8');
 const errs = [];
 const dom = new JSDOM(html, { runScripts: 'dangerously', pretendToBeVisual: true, url: 'https://example.org/',
   beforeParse(w) { w.matchMedia = () => ({ matches: true, addEventListener() {} }); w.scrollTo = () => {}; w.ResizeObserver = class { observe() {} disconnect() {} }; w.TextEncoder = TextEncoder; w.HTMLElement.prototype.scrollIntoView = () => {}; w.onerror = (m) => errs.push(String(m)); } });
@@ -11,7 +11,7 @@ setTimeout(async () => {
   const $ = (s) => d.querySelector(s), click = (el) => el.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
   let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; console.log('FAIL:', m); } console.log((c ? 'OK   ' : 'FAIL ') + m); };
   // sample data: v2 is pre-chosen as the new version, v1 as the old
-  w.RTApp.loadSample(); w.RTApp.S.toolState = {}; w.RTApp.go('tool:diff');
+  w.RTApp.loadSample(); w.RTApp.go('tool:diff');
   ok($('select[data-inp="main"]').value === 'Cohort v2' && $('select[data-inp="other"]').value === 'Cohort v1', 'sample data: Cohort v2 is the new version, v1 the old');
   click($('[data-act=runtool]')); await new Promise((r) => setTimeout(r, 80));
   const res = $('#rt-res').textContent;

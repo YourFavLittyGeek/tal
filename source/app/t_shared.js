@@ -1,6 +1,6 @@
 // Shared fixes A-K regression tests (tool-audits/99-all-recommendations.md, findings from audits 04-22). Made-up data only.
 // Run: node t_shared.js
-const RT = require('./core.js'); try { require('./stats.js'); } catch (e) {} require('./tools-a.js'); require('./tools-b.js'); require('./sample2.js');
+const RT = require('./core.js'); try { require('./stats.js'); } catch (e) {} require('./tools-a.js'); require('./tools-b.js'); require('./fixtures/sample2.js');
 const H = RT.H || globalThis.TALHarmon || (() => { try { return require('./harmon.js'); } catch (e) { return null; } })();
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else fail++; console.log(`${c ? 'OK  ' : 'FAIL'} ${m}`); };
 const err = (f) => { try { f(); return ''; } catch (e) { return e.message; } };

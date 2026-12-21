@@ -84,7 +84,7 @@ ok(ln && ln.rows.length === 5 && ln.rows.some((x) => x[0] === 'Hb%' && /Left out
 const us = sheet(T, 'Unit choices');
 ok(us && us.rows.length >= 4 && us.head.some((h) => /source/i.test(h)), 'C Unit choices sheet lists each unit with a source column');
 const rv = sheet(T, 'Review summary').rows.map((x) => x.join(' | ')).join('\n');
-ok(/left out by lab name/i.test(rv) && /Rows saved in this workbook \| 4 /.test(rv), 'C Review summary counts rows left out by name and says 4 rows saved');
+ok(/left out by lab name/i.test(rv) && /Rows saved \| 4 /.test(rv), 'C Review summary counts rows left out by name and says 4 rows saved');
 const dH = det.head;
 ok(dH[dH.length - 1] === 'Conversion source' && det.rows.some((x) => String(x[dH.length - 1] || '').length > 3), 'C Clean rows detail ends with a Conversion source column, filled for the converted row');
 const meth = E.methodsText(r, {});

@@ -100,6 +100,12 @@ a{color:var(--accent)}
 /* forms */
 .rt-form{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:12px 16px}
 .rt-f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mute)}
+.rt-pickrow{display:flex;gap:6px;align-items:stretch}
+.rt-pickrow select{flex:1 1 auto;min-width:0}
+.rt-import{cursor:pointer;white-space:nowrap;flex:0 0 auto}
+.rt-import:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+.rt-f.over,.rt-start.over{outline:2px dashed var(--accent);outline-offset:4px;border-radius:8px}
+.rt-li .rt-import{margin-top:4px;align-self:flex-start}
 .rt-f>b{color:var(--ink);font-weight:550;font-size:13.5px}
 .rt-f.wide{grid-column:1/-1}
 .rt-f .key{font-family:var(--mono);font-size:11px;color:var(--mute)}
@@ -316,33 +322,8 @@ body.rt-dragging,body.rt-dragging *{cursor:grabbing!important;-webkit-user-selec
 .rt-in-chip.flow{color:var(--mute);background:transparent}
 .rt-in-chip.miss{border-color:var(--bad);color:var(--bad)}
 /* harmonizer mapping editor */
-.rt-maptop{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin:12px 0 6px}
-.rt-maptop .rt-row{margin:0}
-.rt-map{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:10px 0;background:var(--glass2)}
-.rt-map>summary{cursor:pointer;list-style:none;display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;min-height:32px}
-.rt-map>summary::-webkit-details-marker{display:none}
-.rt-maphd{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:8px}
-.rt-maphd select{margin-left:6px}
-.rt-mapcats{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
 .rt-mapq{width:100%;max-width:320px;margin:0 0 8px}
-.rt-map .rt-tw{max-height:420px}
-.rt-map td{vertical-align:top}
-.rt-mapin{width:100%;min-width:140px;font:inherit;padding:4px 8px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--ink)}
-.rt-map tr.miss td:first-child{color:var(--bad);font-weight:600}
-.rt-map tr[hidden]{display:none}
-@media (pointer:coarse){.rt-mapin{min-height:40px}}
-.rt-tpl{margin:8px 0 10px;border-top:1px solid var(--line);padding-top:8px}
-.rt-tpl>summary{cursor:pointer;min-height:32px;display:flex;align-items:center;gap:8px}
-.rt-tplbody{display:grid;gap:8px;margin-top:6px}
-.rt-tplbody p{margin:0}
-.rt-tcats{display:grid;gap:6px}
-.rt-tcat{display:grid;grid-template-columns:minmax(120px,1fr) minmax(160px,2fr) auto;gap:6px;align-items:center}
-.rt-tcat input,.rt-tplbody [data-tname],.rt-tplopts input{font:inherit;padding:5px 8px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--ink);min-width:0}
 .rt-tex{grid-column:1/-1;margin:-2px 0 4px}
-.rt-tplopts{display:flex;flex-wrap:wrap;gap:10px}
-.rt-tplopts label{display:flex;flex-direction:column;gap:3px}
-@media (max-width:640px){.rt-tcat{grid-template-columns:1fr auto}.rt-tcat [data-tc-words]{grid-column:1/-1;grid-row:2}}
-@media (pointer:coarse){.rt-tcat input,.rt-tplopts input,.rt-tplopts select{min-height:40px}}
 /* harmonizer: generic groups */
 .rt-hpick,.rt-hg{margin-top:12px}
 .rt-hpcs{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}
@@ -472,3 +453,10 @@ body.rt-dragging,body.rt-dragging *{cursor:grabbing!important;-webkit-user-selec
 .rt-happr{margin-top:10px}
 .rt-hadvice{padding:8px 10px;border-radius:10px;background:var(--hover);border:1px solid var(--line2)}
 .rt-hhist ul{margin:6px 0;padding-left:18px;display:grid;gap:4px}
+
+.rt-adv{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
+.rt-adv>summary{cursor:pointer;font-weight:600;font-size:13.5px;padding:4px 0 10px}
+.rt-bgbar{position:fixed;bottom:20px;right:20px;z-index:60;display:flex;align-items:center;gap:10px;max-width:calc(100vw - 40px);background:var(--glass2);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);border:1px solid var(--line2);border-radius:12px;padding:10px 14px;box-shadow:var(--shadow);font-size:13.5px}
+.rt-spin{width:14px;height:14px;border:2px solid var(--line2);border-top-color:var(--accent);border-radius:50%;animation:rtspin 1s linear infinite;flex:none}
+@keyframes rtspin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.rt-spin{animation:none}}

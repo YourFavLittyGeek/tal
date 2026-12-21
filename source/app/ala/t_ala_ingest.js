@@ -275,7 +275,7 @@ console.log('--- Audit fixes: sheet with no header row (ALA-04) ---');
   ok(!odd.headerless, 'a header name that contains a number is still a header');
   const q = VAL.summary([s], { [s.sourceId]: true }, [], null, null);
   ok(VAL.qualityTables(q, null).find((x) => x.name === 'Sheets').table.rows[0][3] === 'none (first row read as data)', 'data-quality report says the sheet had no header row');
-  for (const { file, book } of require('./sample.js').books()) for (const x of ING.sourcesFromBook(book, file)) ok(!x.headerless, `made-up example sheet "${x.label}" still has its header row`);
+  for (const { file, book } of require('../fixtures/ala/sample.js').books()) for (const x of ING.sourcesFromBook(book, file)) ok(!x.headerless, `made-up example sheet "${x.label}" still has its header row`);
 }
 
 console.log('--- Audit fixes: two files with the same name and size, no fingerprint (ALA-05) ---');

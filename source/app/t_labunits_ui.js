@@ -2,7 +2,7 @@
 // Run from the built app folder: node t_labunits_ui.js (exit code 1 on any failure).
 const { JSDOM } = require('jsdom');
 const fs = require('fs');
-const html = fs.readFileSync('index.html', 'utf8');
+const html = fs.readFileSync('index.test.html', 'utf8');
 const errs = [], saved = [];
 let fails = 0, n = 0;
 const ok = (c, m) => { n++; console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; };
@@ -49,12 +49,10 @@ setTimeout(async () => {
   click($('#runBtn')); await sleep(1500);
   const num = (key) => { const b = d.querySelector(`#revBox [data-rk="${key}"] b`); return b ? Number(b.textContent) : 0; };
   ok(num('imported') === 6 && num('unitConv') === 1 && num('unitOut') === 1 && num('unitKept') === 1, 'UI results: 6 rows kept by name, 1 converted, 1 left out by unit, 1 blank kept');
-  saved.length = 0; click($('#saveData')); await sleep(2500);
-  const xf = saved.find((f) => /\.xlsx$/.test(f.filename));
+  saved.length = 0; click($('#saveAll')); await sleep(2500);
+  const xf = saved.find((f) => /\.zip$/.test(f.filename));
   if (xf) {
-    const tmp = require('os').tmpdir() + '/t_labunits_ui_' + process.pid + '.xlsx'; fs.writeFileSync(tmp, Buffer.from(xf.data));
-    const txt = require('child_process').execFileSync('python3', ['-c', 'import sys,zipfile;z=zipfile.ZipFile(sys.argv[1]);print("\\n".join(z.read(n).decode() for n in z.namelist() if n.startswith("xl/")))', tmp]).toString();
-    fs.unlinkSync(tmp);
+    const txt = require('./fixtures/saved.js').xml(xf.data);
     ok(/Lab names/.test(txt) && /Unit choices/.test(txt) && /from the definition of the units/.test(txt), 'UI the workbook has Lab names and Unit choices with the factor source');
     ok(!/T07|T08|T05/.test(txt), 'UI left-out rows (Hb%, MCV, mg/dL) are not in the saved workbook');
   } else ok(false, 'UI workbook saved');
@@ -64,23 +62,18 @@ setTimeout(async () => {
   $('#fixedDate').value = '2024-01-04'; fire($('#fixedDate'), 'change');
   $('#before').value = '2'; fire($('#before'), 'change'); $('#after').value = '2'; fire($('#after'), 'change');
   click(d.querySelector('.chip[data-step="4"]')); click($('#runBtn')); await sleep(1500);
-  // one fixed date: every MRN in the lab file is an anchor (6, shown as study IDs because de-identifying is on by default)
+  // one fixed date: every MRN in the lab file is an anchor (6, shown by MRN, the default)
   const mrows = () => [...$('#mrnTable').querySelectorAll('tbody tr')];
   ok(!$('#mrnWrap').hidden && mrows().length === 6 && /6 MRNs in the anchor dates\. 6 have a result in the lab file, 5 after cleaning, 4 inside the window/.test($('#mrnNote').textContent), 'UI results per MRN: 6 MRNs; 6 with a result, 5 after cleaning (mg/dL left out), 4 inside the 2-day window');
-  ok(mrows().filter((tr) => tr.cells[5].textContent === '0').length === 2 && mrows().every((tr) => tr.cells[0].textContent.startsWith('S')), 'UI 2 MRNs have no result inside the window (Jan 1, and the left-out mg/dL row); IDs are study IDs');
+  ok(mrows().filter((tr) => tr.cells[5].textContent === '0').length === 2 && mrows().every((tr) => /^T0\d/.test(tr.cells[0].textContent)), 'UI 2 MRNs have no result inside the window (Jan 1, and the left-out mg/dL row); patients are shown by MRN');
   $('#mrnZero').checked = true; fire($('#mrnZero'), 'change'); await sleep(50);
   ok(mrows().length === 2, 'UI "only MRNs with no result inside the window" shows those 2');
   ok([...$('#winTable').querySelectorAll('tbody tr')].some((tr) => /Your window: 2 days before, 2 after/.test(tr.textContent)) && /7 days each side/.test($('#winTable').textContent), 'UI the window coverage table shows each window size and yours');
   ok(/1 to 25 g\/dL/.test($('#plTable').textContent) && /Yes/.test($('#plTable').textContent), 'UI the plausibility limits used are shown (1 to 25 g/dL, used)');
-  saved.length = 0; click($('#saveData')); await sleep(2500);
-  const xf2 = saved.find((f) => /\.xlsx$/.test(f.filename));
+  saved.length = 0; click($('#saveAll')); await sleep(2500);
+  const xf2 = saved.find((f) => /\.zip$/.test(f.filename));
   if (xf2) {
-    const tmp = require('os').tmpdir() + '/t_labunits_ui2_' + process.pid + '.xlsx'; fs.writeFileSync(tmp, Buffer.from(xf2.data));
-    const out = require('child_process').execFileSync('python3', ['-c', `
-import sys,zipfile,re
-z=zipfile.ZipFile(sys.argv[1]); wb=z.read('xl/workbook.xml').decode()
-print('|'.join(re.findall(r'<sheet [^>]*name="([^"]+)"',wb)))`, tmp]).toString();
-    fs.unlinkSync(tmp);
+    const out = require('./fixtures/saved.js').xml(xf2.data);
     ok(/MRN coverage/.test(out) && /Window coverage/.test(out) && /Plausibility limits/.test(out), 'UI the workbook has the MRN coverage, Window coverage and Plausibility limits sheets');
   } else ok(false, 'UI workbook saved (anchor run)');
   ok(errs.length === 0, 'UI no script errors' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));

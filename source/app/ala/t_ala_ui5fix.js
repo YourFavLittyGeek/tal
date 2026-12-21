@@ -3,7 +3,7 @@
 // P5-5 (separation label and result), and the low items P5-10 and P5-11 (not-used values, dashboard notes), the L4 warning and its "check" badge beside the value (fix4). Run from the folder that holds the built index.html: node ala/t_ala_ui5fix.js
 const { JSDOM } = require('jsdom');
 const fs = require('fs');
-const html = fs.readFileSync('index.html', 'utf8');
+const html = fs.readFileSync('index.test.html', 'utf8');
 const errs = []; const saved = [];
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else fail++; console.log(`${c ? 'OK  ' : 'FAIL'} ${m}`); };
 const okBridge = { use: async (k) => (k === 'downloads' ? { save: async (f) => { saved.push(f); } } : null) };

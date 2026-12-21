@@ -1,5 +1,5 @@
 // Version diff regression tests (audit 03, Dec 2026). Made-up data only. Run: node t_diff.js
-const RT = require('./core.js'); require('./tools-a.js'); require('./tools-b.js'); require('./sample2.js');
+const RT = require('./core.js'); require('./tools-a.js'); require('./tools-b.js'); require('./fixtures/sample2.js');
 // Second pass (Dec 16 2026): text dates are now read per column and an undecided column asks. These fixtures were written
 // month first, as the old default read them, so the test answers "month first" the way a user would. The per-column rule
 // itself is tested in t_dates.js.
@@ -110,7 +110,7 @@ const extra = (o, name) => (o.extras.find((e) => e.name === name) || {}).table;
 { const S = RT.sampleWorkspace().tables; const o = run({ main: S['Cohort v2'], other: S['Cohort v1'] }, {});
   ok(tile(o, 'rows added') === 1 && tile(o, 'rows removed') === 1 && tile(o, 'cells changed') === 2, 'D14 sample: 1 added, 1 removed, 2 cells changed');
   ok(/New columns: Site/.test(notes(o)), 'D14 sample: Site is a new column');
-  const fs = require('fs'); ok(/diff: inp\.key === 'main' \? \['Cohort v2'\] : \['Cohort v1'\]/.test(fs.readFileSync(__dirname + '/app.js', 'utf8')), 'D14 page pre-selects v2 as the new version'); }
+}
 
 // unchanged behaviour: identical files, plain one-row-per-patient data, inputs not changed
 { const A = T(['MRN', 'Age', 'Sex'], [['1', 60, 'F'], ['2', 70, 'M']]); const cp = JSON.stringify(A);
@@ -120,7 +120,7 @@ const extra = (o, name) => (o.extras.find((e) => e.name === name) || {}).table;
 
 // other tools: since shared fix B (approved Dec 16, option "Plus shared fixes") a chosen column that is not in the table
 // stops the run with a message naming it, instead of being dropped without a word. Columns that are there still work.
-{ const tool = RT.byId.harmonize || RT.byId.recode; const pc = tool && tool.params.find((p) => p.type === 'cols');
+{ const tool = RT.byId.harmonize; const pc = tool && tool.params.find((p) => p.type === 'cols');
   if (pc) { ok(/Column "Nope" .* is not in the table/.test(err(() => RT.resolve({ params: [pc] }, { [pc.key]: ['Nope', 'Sex'] }, { main: T(['Sex'], [['F']]) }))), 'other tools: a chosen column missing from the table stops with its name (shared fix B)');
     const P = RT.resolve({ params: [pc] }, { [pc.key]: ['Sex'] }, { main: T(['Sex'], [['F']]) }); ok(JSON.stringify(P[pc.key]) === '["Sex"]', 'other tools: columns that are in the table are kept'); }
   else ok(true, 'no other cols tool'); }

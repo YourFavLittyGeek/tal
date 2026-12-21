@@ -1,4 +1,4 @@
-const RT=require('./core.js');require('./tools-a.js');require('./tools-b.js');require('./sample2.js');
+const RT=require('./core.js');require('./tools-a.js');require('./tools-b.js');require('./fixtures/sample2.js');
 const ws=RT.sampleWorkspace();const T=ws.tables;
 const ctx={ws};
 const runs=[
@@ -11,11 +11,8 @@ const runs=[
  ['exposure',{main:T['Cohort'],other:T['Medications']},{}],
  ['tte',{main:T['Cohort'],other:T['Diagnoses']},{edate:'Diagnosis Date'}],
  ['pdc',{main:T['Pharmacy fills']},{}],
- ['recode',{main:T['Cohort']},{col:'Smoking status'}],
- ['recode',{main:T['Cohort']},{col:'Race',preset:'race'}],
  ['harmonize',{main:T['Cohort']},{cols:['Diabetes','Heart failure','Sex']}],
  ['harmonize',{main:T['Cohort']},{}],
- ['harmonize',{main:T['Cohort']},{cols:['Race'],raceStd:'2024',split:true,out:'add',style:'codes',map:[{col:'Race',from:'Other',to:'Some other race'}]}],
  ['logic',{main:T['Cohort']},{}],
  ['dupes',{main:T['Patient registry']},{min:0.85}],
  ['medsnorm',{main:T['Medications']},{}],

@@ -1,6 +1,6 @@
 // Tool 23 De-identifier repro checks. Made-up data only. Run: node 23-deidentifier-repro.js <path to source/app>
 const path = require('path'); const D = path.resolve(process.argv[2] || '.');
-const RT = require(path.join(D, 'core.js')); require(path.join(D, 'tools-a.js')); require(path.join(D, 'tools-b.js')); require(path.join(D, 'sample2.js'));
+const RT = require(path.join(D, 'core.js')); require(path.join(D, 'tools-a.js')); require(path.join(D, 'tools-b.js')); require(path.join(D, 'fixtures/sample2.js'));
 const T = (cols, rows) => ({ cols, rows });
 const run = (t, p = {}, other) => RT.runTool(RT.byId.deid, other ? { main: t, other } : { main: t }, p, {});
 const R = {};

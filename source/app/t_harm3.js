@@ -1,7 +1,7 @@
 // Generic harmonizer as a pipeline step, made-up sample data only.
 const { JSDOM } = require('jsdom');
 const fs = require('fs');
-const html = fs.readFileSync('index.html', 'utf8');
+const html = fs.readFileSync('index.test.html', 'utf8');
 const errs = [];
 const dom = new JSDOM(html, { runScripts: 'dangerously', pretendToBeVisual: true, url: 'https://example.org/',
   beforeParse(w) { w.matchMedia = () => ({ matches: true, addEventListener() {} }); w.scrollTo = () => {}; w.ResizeObserver = class { observe() {} disconnect() {} }; w.TextEncoder = TextEncoder; w.HTMLElement.prototype.scrollIntoView = () => {}; w.onerror = (m) => errs.push(String(m)); } });
@@ -13,7 +13,7 @@ setTimeout(async () => {
     const $ = (s) => d.querySelector(s), $$ = (s) => [...d.querySelectorAll(s)], click = (el) => el.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
     const change = (el, v) => { if (v !== undefined) el.value = v; el.dispatchEvent(new w.Event('change', { bubbles: true })); };
     const A = w.RTApp, S = A.S;
-    A.loadTemplate(1); A.go('pipeline'); A.runPipe();
+    A.loadSample(); A.loadTemplate(1); A.go('pipeline'); A.runPipe();
     const P = S.pipe; const i = P.steps.findIndex((s) => s.tool === 'harmonize');
     ok(i >= 0, 'template has a harmonize step');
     click(d.querySelector(`.rt-mapn[data-sel="${P.steps[i].id}"]`));

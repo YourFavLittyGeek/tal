@@ -5,14 +5,14 @@
   const St = root.RTStats || require('./stats.js');
   const E = RT.E;
   const { esc } = RT;
-  const MRN = /^(mrn|patient.?(id|number|no)|pat.?id|clinic.?(no|number)|record.?id|subject.?id|study.?id|id)$/i;
-  const MRN2 = /mrn|patient|subject|record/i;
+  const MRN = RT.MRN_COL; // the MRN first, a study ID or plain ID only when there is no MRN
+  const MRN2 = /^(?!.*(name|date|age|sex|gender|class|type|status|birth|dob|visit|encounter)).*(patient|subject|record)/i;
   const mrnP = (of, label) => ({ key: of === 'other' ? 'mrn2' : 'mrn', label: label || 'Patient ID (MRN)', type: 'col', of, guess: MRN, need: true });
   const guessMrn = (t) => RT.guessCol(t.cols, MRN) || RT.guessCol(t.cols, MRN2);
 
   /* ================= Lab data ================= */
   const LABP = (of = 'main') => [
-    { key: 'lmrn', label: 'Patient ID (MRN)', type: 'col', of, guess: /mrn|patient|subject/i, need: true },
+    { key: 'lmrn', label: 'Patient ID (MRN)', type: 'col', of, guess: [MRN, MRN2], need: true },
     { key: 'llab', label: 'Lab name', type: 'col', of, guess: /lab|test|component|analyte|name/i, not: /date|unit|range|value/i, help: 'Leave empty if the file holds one lab only.' },
     { key: 'lval', label: 'Result value', type: 'col', of, guess: /value|result|^num/i, not: /date|unit|range|name/i, need: true },
     { key: 'lunit', label: 'Unit', type: 'col', of, guess: /unit/i },
@@ -64,16 +64,17 @@
       { key: 'restore', label: 'Values to restore after a plausibility limit (optional)', type: 'textarea', def: '', help: 'One per line: source row number | reason. Only for values left out by a plausibility limit; they are marked for review.' },
       { key: 'fixdate', label: 'One anchor date for everyone (if no anchor table)', type: 'date', def: '', ifNoIn: 'other', help: 'For example 2024-01-31. Leave empty to clean only.' },
       { key: 'dup', label: 'Repeats (clean only)', type: 'select', def: 'none', ifNoIn: 'other', options: [['none', 'Keep all'], ['exact', 'Remove exact repeats'], ['day', 'One result per patient, lab and day (first)']] },
-      { key: 'amrn', label: 'Anchor table: patient ID', type: 'col', of: 'other', guess: /mrn|patient|subject|id/i, ifIn: 'other' },
+      { key: 'amrn', label: 'Anchor table: patient ID', type: 'col', of: 'other', guess: [MRN, MRN2], ifIn: 'other' },
       { key: 'adate', label: 'Anchor table: anchor date', type: 'col', of: 'other', guess: /date|index|anchor|start|mri|scan/i, ifIn: 'other' },
       { key: 'before', label: 'Days before', type: 'num', def: 90, ifMatch: true }, { key: 'after', label: 'Days after', type: 'num', def: 90, ifMatch: true },
+      { key: 'conflict', label: 'Two different values at the same time', type: 'select', def: 'first', ifMatch: true, options: [['first', 'Keep the first row in the file'], ['mean', 'Use their mean'], ['max', 'Use the highest'], ['min', 'Use the lowest'], ['blank', 'Leave the value empty']] },
       { key: 'pick', label: 'Value to keep', type: 'select', def: 'nearest', ifMatch: true, options: [['nearest', 'Nearest to the anchor date'], ['first', 'First in the window'], ['last', 'Last in the window'], ['min', 'Lowest'], ['max', 'Highest'], ['mean', 'Mean'], ['median', 'Median']] },
       { key: 'multi', label: 'More than one anchor date per patient', type: 'select', def: 'first', ifIn: 'other', options: [['first', 'Use the earliest'], ['last', 'Use the latest'], ['each', 'Use every date']] }],
     run(I, P) {
       const t = withQual(I.main, P), A = I.other;
       const fixed = !A && P.fixdate ? RT.date(String(P.fixdate)) : null; // second pass: 03/04/2024 typed here asks instead of guessing
       if (!A && P.fixdate && !fixed) throw new Error(`"${P.fixdate}" is not a date. Use a date like 2024-01-31.`);
-      const win = { before: Math.max(0, +P.before || 0), after: Math.max(0, +P.after || 0), pick: P.pick || 'nearest', prefer: 'before', calendar: true, conflict: 'first' };
+      const win = { before: Math.max(0, +P.before || 0), after: Math.max(0, +P.after || 0), pick: P.pick || 'nearest', prefer: 'before', calendar: true, conflict: P.conflict || 'first' };
       if (!A && !fixed) {
         const res = labRun(t, P, { anchorMode: 'none', dup: { exact: P.dup !== 'none' && !!P.dup, perDay: P.dup === 'day', keep: 'first' } });
         const T = E.tables(res, {});
@@ -119,7 +120,7 @@
       { key: 'mixdate', label: 'Second key: when one table has only a date and the other a date and time', type: 'select', def: 'flag', options: [['flag', 'Do not match them; flag as ambiguous'], ['day', 'Match them by calendar day']] }],
     run(I, P) {
       const A = I.main, B = I.other;
-      // Dec 2026 audit fixes (C1, H1-H4, M1-M3, L1-L3) and Selim's final ID and date rules (Dec 15): see tool-audits/02-sheet-merger-fixes-report.md
+      // Dec 2026 audit fixes (C1, H1-H4, M1-M3, L1-L3) and the project owner's final ID and date rules (Dec 15): see tool-audits/02-sheet-merger-fixes-report.md
       const colOf = (t, name, label, which) => { if (name == null || name === '') return -1; const j = RT.ci(t, name); if (j < 0) throw new Error(`Column "${name}" (${label}) is not in the ${which} table. Choose it again.`); return j; };
       const a1 = colOf(A, P.k1, 'key', 'first'), b1 = colOf(B, P.k2, 'key', 'second'), a2 = colOf(A, P.k1b, 'second key', 'first'), b2 = colOf(B, P.k2b, 'second key', 'second');
       if ((a2 >= 0) !== (b2 >= 0)) throw new Error('A second key was chosen for only one table. Choose it for both tables, or for neither.');
@@ -147,7 +148,7 @@
       const pick = (r) => bIdx.map((j) => (r ? r[j] : null));
       const rows = []; const seenB = new Set(); const ambB = new Set(); const aCount = new Map(); const aFirst = new Map(); const aFound = new Set();
       let both = 0, onlyA = 0, noKeyA = 0, ambA = 0, crossA = 0;
-      const multiKeys = new Set(); const ambRowsA = [];
+      const multiKeys = new Set(); const ambRowsA = new Set();
       for (const r of A.rows) {
         const kk = keyOf(r, a1, a2);
         let list = null, amb = false;
@@ -158,7 +159,7 @@
           if (exact.length) list = policy === 'day' && other.length ? [...exact, ...other] : exact;
           else if (other.length) { if (policy === 'day') { list = other; crossA++; } else { amb = true; other.forEach((b) => ambB.add(b)); } }
         }
-        if (!kk) noKeyA++; else if (list) { list.forEach((b) => seenB.add(b)); aFound.add(kk.k); both++; if (list.length > 1) multiKeys.add(kk.k); } else if (amb) { ambA++; ambRowsA.push(r); } else onlyA++;
+        if (!kk) noKeyA++; else if (list) { list.forEach((b) => seenB.add(b)); aFound.add(kk.k); both++; if (list.length > 1) multiKeys.add(kk.k); } else if (amb) { ambA++; ambRowsA.add(r); } else onlyA++;
         if (!list && P.how === 'inner') continue;
         const use = !list ? [null] : P.many === 'all' ? list : [list[0]];
         for (const b of use) { const row = [...r, ...pick(b)]; if (P.many === 'count') row.push(list ? list.length : 0); rows.push(row); }
@@ -174,12 +175,16 @@
       const mRows = [];
       const AMB = 'Ambiguous: date only vs date and time, not matched';
       const line = (ra, rb, found, n) => [ra ? ra[a1] : null, ...(a2 >= 0 ? [ra ? ra[a2] : null] : []), rb ? rb[b1] : null, ...(b2 >= 0 ? [rb ? rb[b2] : null] : []), found, n];
-      for (const [k, ra] of aFirst) if (!aFound.has(k) && !ambRowsA.includes(ra)) mRows.push(line(ra, null, 'First table only', aCount.get(k)));
+      for (const [k, ra] of aFirst) if (!aFound.has(k) && !ambRowsA.has(ra)) mRows.push(line(ra, null, 'First table only', aCount.get(k)));
       for (const ra of ambRowsA) mRows.push(line(ra, null, 'First table: ' + AMB, 1));
       for (const k of onlyB) { const list = bmap.get(k); const isAmb = list.some((b) => ambB.has(b)); mRows.push(line(null, list[0], isAmb ? 'Second table: ' + AMB : 'Second table only', list.length)); }
       for (const r of A.rows) if (!keyOf(r, a1, a2)) mRows.push(line(r, null, a2 >= 0 ? 'First table, blank key: not matched' : 'First table, no ID: not matched', 1));
       for (const b of bNoKey) mRows.push(line(null, b, b2 >= 0 ? 'Second table, blank key: not matched' : 'Second table, no ID: not matched', 1));
       const missT = RT.table(mCols, mRows);
+      // IDs that would match if leading zeros were ignored: reported, never joined
+      const noZero = (k) => { const at = k.indexOf('|'), id = at < 0 ? k : k.slice(0, at); return /^0*\d+$/.test(id) ? id.replace(/^0+(?=\d)/, '') + (at < 0 ? '' : k.slice(at)) : null; };
+      const zB = new Map(); for (const k of onlyB) { const z = noZero(k); if (z != null) (zB.get(z) || zB.set(z, []).get(z)).push(k); }
+      const zeroPairs = []; if (zB.size) for (const [k, ra] of aFirst) { if (aFound.has(k)) continue; const z = noZero(k); for (const kb of (z != null && zB.get(z)) || []) zeroPairs.push([RT.str(ra[a1]), RT.str(bmap.get(kb)[0][b1])]); }
       const repA = [...aCount.values()].filter((n) => n > 1).length;
       const ids = aCount.size, found = aFound.size;
       const pct = ids ? Math.round((found / ids) * 1000) / 10 : 0;
@@ -187,12 +192,13 @@
       const notes = [];
       if (I.main === I.other) notes.push('The first and second table are the same table. Check that this is what you want.');
       if (noKeyA || bNoKey.length) notes.push(`${noKeyA} first-table rows and ${bNoKey.length} second-table rows have a blank ${a2 >= 0 ? 'key' : 'ID'}; they were not matched to anything (listed in "Who is missing where").`);
+      if (zeroPairs.length) notes.push(`${zeroPairs.length} ID${zeroPairs.length > 1 ? 's' : ''} did not match only because of leading zeros (for example "${zeroPairs[0][0]}" and "${zeroPairs[0][1]}"). TAL did not join them: they are listed in "Differ by leading zeros". If they are the same patients, fix the zeros in one file.`);
       if (ambA) notes.push(`${ambA} first-table rows were not matched because one table had only a date and the other a date and time on that day (listed as ambiguous in "Who is missing where"). Choose "Match them by calendar day" to match them.`);
       if (crossA) notes.push(`${crossA} first-table rows were matched by calendar day between a date-only value and a date and time, as chosen.`);
       if (multiKeys.size && P.many === 'first') notes.push(`${multiKeys.size} keys had more than one row in the second table; the first row in file order was used. Sort the second table first, or change "When the second table has several rows" to keep all.`);
       if (repA) notes.push(`${repA} keys appear on more than one row of the first table${P.many === 'all' && multiKeys.size ? '; with "Keep all", keys repeated in both tables give one row for every pair' : ''}.`);
       if (a2 >= 0) notes.push(asDate ? `The second key was compared as a date: ${dateRule}; date only against date and time: ${policy === 'day' ? 'matched by calendar day (your choice)' : 'not matched, flagged as ambiguous'}.` : 'The second key was compared as text, ignoring letter case.');
-      return { table: { cols, rows }, extras: [{ name: 'Who is missing where', table: missT }],
+      return { table: { cols, rows }, extras: [{ name: 'Who is missing where', table: missT }, ...(zeroPairs.length ? [{ name: 'Differ by leading zeros', table: RT.table(['ID in first table', 'ID in second table'], zeroPairs) }] : [])],
         report: [RT.tiles([[both, 'first-table rows matched'], [onlyA, 'first-table rows not found'], [noKeyA, 'first-table rows with a blank key'], ...(asDate ? [[ambA, 'first-table rows ambiguous (date vs date and time)']] : []), [onlyB.length, 'keys only in the second table'], [multiKeys.size, 'keys with several rows in the second table']]), ...notes.map((n) => RT.note(n))],
         log: [`Joined on ${P.k1}${a2 >= 0 ? ' + ' + P.k1b : ''} = ${P.k2}${b2 >= 0 ? ' + ' + P.k2b : ''}. IDs compared exactly after trimming spaces: leading zeros and letter case count, numbers are not rounded, a blank ID never matches.${a2 >= 0 ? (asDate ? ` Second key compared as a date: ${dateRule}; date only against date and time ${policy === 'day' ? 'matched by calendar day (chosen)' : 'not matched and flagged as ambiguous'}.` : ' Second key compared as text, ignoring letter case.') : ''}`,
           `Kept: ${P.how}. ${found} of ${ids} first-table keys (${pct}%) were found in the second table.${P.many === 'first' && multiKeys.size ? ' Where the second table had several rows, the first row in file order was used.' : ''}`] };
@@ -203,9 +209,10 @@
     desc: 'Compares two pulls of the same export and lists every added row, removed row and changed cell.',
     inputs: [{ key: 'main', label: 'New version' }, { key: 'other', label: 'Old version' }],
     params: [{ key: 'keys', label: 'Columns that identify a row', type: 'cols', guess: MRN, help: 'For one row per patient, the MRN. For long data, add the date and lab or code.' }, { key: 'tol', label: 'Ignore number differences smaller than', type: 'num', def: 0 },
-      { key: 'mixdate', label: 'Date keys: when one version has only a date and the other a date and time', type: 'select', def: 'flag', options: [['flag', 'Do not match them; flag as ambiguous'], ['day', 'Match them by calendar day']] }],
+      { key: 'mixdate', label: 'Date keys: when one version has only a date and the other a date and time', type: 'select', def: 'flag', options: [['flag', 'Do not match them; flag as ambiguous'], ['day', 'Match them by calendar day']] },
+      { key: 'fold', label: 'Ignore spaces and letter case in values ("A " = "a")', type: 'bool', def: false }, { key: 'numtext', label: 'Ignore how a number is written ("1.00" = 1)', type: 'bool', def: false }],
     run(I, P) {
-      // Dec 2026 audit fixes D1-D14 with Selim's ID and date rules: see tool-audits/03-version-diff-fixes-report.md
+      // Dec 2026 audit fixes D1-D14 with the project owner's ID and date rules: see tool-audits/03-version-diff-fixes-report.md
       const N = I.main, O = I.other;
       const keys = (P.keys || []).filter((k) => k != null && k !== '');
       if (!keys.length) throw new Error('Choose the columns that identify a row (for example the MRN).');
@@ -234,13 +241,16 @@
       const shared = []; N.cols.forEach((c, iN) => { if (keySetN.has(iN)) return; const iO = RT.ci(O, c); if (iO < 0 || kO.includes(iO)) return;
         const kind = sample(N, iN, isDateVal) && sample(O, iO, isDateVal) ? 'date' : sample(N, iN, isNumVal) && sample(O, iO, isNumVal) ? 'num' : 'text'; shared.push({ c, iN, iO, kind }); });
       const eps = 1e-9 * Math.max(1, tol);
+      const txt = (v) => { const x = RT.str(v).trim(); return P.fold ? x.replace(/\s+/g, ' ').toLowerCase() : x; };
       const cmp = (a, b, kind) => {
         const ba = blank(a), bb = blank(b); if (ba && bb) return 'same'; if (ba || bb) return 'changed';
-        const sa = RT.str(a).trim(), sb = RT.str(b).trim(); if (sa === sb) return 'same';
-        if (kind === 'num' && isNumVal(a) && isNumVal(b)) { const d = Math.abs(+sa - +sb); return d === 0 || d < tol - eps ? 'same' : 'changed'; }
+        const sa = txt(a), sb = txt(b); if (sa === sb) return 'same';
+        if ((kind === 'num' || P.numtext) && isNumVal(a) && isNumVal(b)) { const d = Math.abs(+sa - +sb); return d === 0 || d < tol - eps ? 'same' : 'changed'; }
         if (kind === 'date') { const da = dt(a), db = dt(b); if (da && db && da.t === db.t && (da.t ? da.min === db.min : da.day === db.day)) return 'samedate'; }
         return 'changed';
       };
+      // one text per row that is equal exactly when no cell changed (used to pair repeated keys quickly; not possible with a number tolerance)
+      const sigOf = (r, side) => JSON.stringify(shared.map((s) => { const v = r[s[side]]; if (blank(v)) return 0; if ((s.kind === 'num' || P.numtext) && isNumVal(v)) return ['n', String(+RT.str(v).trim() + 0)]; if (s.kind === 'date') { const d = dt(v); if (d) return [d.t ? 't' : 'd', d.t ? d.min : d.day]; } return txt(v); }));
       const sameRow = (r, o) => shared.every((s) => cmp(r[s.iN], o[s.iO], s.kind) !== 'changed');
       // pair keys that differ only by a date-only value against a date and time on the same day
       const onlyN = [...GN.m.keys()].filter((k) => !GO.m.has(k)), onlyO = [...GO.m.keys()].filter((k) => !GN.m.has(k));
@@ -275,8 +285,12 @@
         if (!oe) { if (ambN.has(k)) { for (const r of e.rows) { out.push([...kvN(r), 'Ambiguous: date only vs date and time, not compared', '', '', '']); arRows.push(['Ambiguous (new version)', ...rowN(r)]); } } else for (const r of e.rows) { addRow(r, 'Added'); added++; } continue; }
         if (e.rows.length === 1 && oe.rows.length === 1) { compare(e.rows[0], oe.rows[0]); continue; }
         // repeated key: identical rows are paired first; the rest are listed as added or removed
-        const left = [...oe.rows]; const extraN = []; let pairs = 0;
-        for (const r of e.rows) { const i = left.findIndex((o) => sameRow(r, o)); if (i >= 0) { left.splice(i, 1); pairs++; } else extraN.push(r); }
+        let left = [...oe.rows]; const extraN = []; let pairs = 0;
+        if (!tol) {
+          const q = new Map(); left.forEach((o, i) => { const g = sigOf(o, 'iO'); (q.get(g) || q.set(g, { at: 0, l: [] }).get(g)).l.push(i); }); const gone = new Set();
+          for (const r of e.rows) { const x = q.get(sigOf(r, 'iN')); if (x && x.at < x.l.length) { gone.add(x.l[x.at++]); pairs++; } else extraN.push(r); }
+          left = left.filter((_, i) => !gone.has(i));
+        } else for (const r of e.rows) { const i = left.findIndex((o) => sameRow(r, o)); if (i >= 0) { left.splice(i, 1); pairs++; } else extraN.push(r); }
         extraN.forEach((r) => { addRow(r, 'Added (repeated key)'); addedRep++; }); left.forEach((o) => { remRow(o, 'Removed (repeated key)'); removedRep++; });
         repRows.push([...kvN(e.rows[0]), oe.rows.length, e.rows.length, pairs, extraN.length, left.length]);
       }
@@ -299,6 +313,8 @@
       if (sameDateCells) notes.push(`${sameDateCells} cells hold the same date written another way; they are listed as "Same date, other format" and not counted as changes.`);
       if (dateVals.length) notes.push(`Value columns compared as dates: ${dateVals.join(', ')}.`);
       notes.push(`Numbers are compared as numbers only in number columns${tol ? `, ignoring differences smaller than ${tol}` : ''}; text with a leading zero (such as a ZIP code) and code columns are compared as text, so "02134" and "2134" differ.`);
+      if (P.fold) notes.push('Values that differ only in spaces or letter case were not listed, as chosen. Keys are still compared exactly.');
+      if (P.numtext) notes.push('Values that are the same number written another way (1.00 and 1) were not listed, as chosen.');
       notes.push('In a pipeline, the next step receives this change list, not the data.');
       const nChanged = Object.values(perCol).reduce((a, b) => a + b, 0);
       return { table: RT.table(outCols, out),
@@ -316,6 +332,7 @@
     params: [{ key: 'mrn', label: 'Cohort: patient ID', type: 'col', guess: MRN, need: true }, { key: 'start', label: 'Cohort: follow-up start (index date)', type: 'col', guess: /index|start|baseline|anchor/i, need: true },
       { key: 'end', label: 'Cohort: follow-up end date', type: 'col', guess: /end|last|censor|exit/i, need: true }, { key: 'ev', label: 'Cohort: event column (1/0 or Yes/No)', type: 'col', need: true },
       { key: 'mrn2', label: 'Exposure: patient ID', type: 'col', of: 'other', guess: MRN, need: true }, { key: 'xs', label: 'Exposure: start date', type: 'col', of: 'other', guess: /start|begin|from/i, not: /^days\b/i, need: true }, { key: 'xe', label: 'Exposure: stop date (blank = still on)', type: 'col', of: 'other', guess: /stop|end|to\b/i, not: /^days\b/i },
+      { key: 'stopday', label: 'The stop date is', type: 'select', def: 'off', options: [['off', 'The first day off the drug'], ['last', 'The last day the drug was taken (one more exposed day)']] },
       { key: 'keep', label: 'Copy the other cohort columns to every period', type: 'bool', def: true }],
     run(I, P) {
       const C = I.main, X = I.other, cm = RT.ci(C, P.mrn), cs = RT.ci(C, P.start), ce = RT.ci(C, P.end), cv = RT.ci(C, P.ev);
@@ -326,7 +343,7 @@
       const per = new Map();
       X.rows.forEach((x, i) => {
         const m = RT.mrn(x[xm]); const why = !m ? 'no patient ID' : !cohortIds.has(m) ? 'patient not in the cohort' : RT.date(x[xs]) == null ? 'start date missing or unreadable' : xe >= 0 && !RT.blank(x[xe]) && RT.date(x[xe]) == null ? 'stop date unreadable' : xe >= 0 && RT.date(x[xe]) != null && RT.date(x[xe]) < RT.date(x[xs]) ? 'stop before start' : '';
-        if (why) { notUsed.push([i + 1, RT.str(x[xm]), RT.str(x[xs]), xe >= 0 ? RT.str(x[xe]) : '', why]); return; }
+        if (why) { notUsed.push([i + 2, RT.str(x[xm]), RT.str(x[xs]), xe >= 0 ? RT.str(x[xe]) : '', why]); return; }
         (per.get(m) || per.set(m, []).get(m)).push([x, i]);
       });
       const other = P.keep ? C.cols.map((c, j) => j).filter((j) => ![cm, cs, ce, cv].includes(j)) : [];
@@ -341,7 +358,7 @@
         if (why) { cohortNot.push([ri + 2, RT.str(r[cm]), RT.str(r[cs]), RT.str(r[ce]), RT.str(r[cv]), why]); return; }
         const T = RT.days(s, e); nPat++; if (ev) nEv++;
         const m = RT.mrn(r[cm]); if (!m) blankC++;
-        const ivs = (m ? per.get(m) || [] : []).map(([x, i]) => { const a = RT.date(x[xs]); const b = xe >= 0 ? RT.date(x[xe]) : null; if (RT.days(s, a) < 0) preClip++; const v = [Math.max(0, RT.days(s, a)), b == null ? T : Math.min(T, RT.days(s, b))]; if (v[1] > v[0]) usedRow.add(i); return v; }).filter((v) => v[1] > v[0]).sort((a, b) => a[0] - b[0]);
+        const ivs = (m ? per.get(m) || [] : []).map(([x, i]) => { const a = RT.date(x[xs]); const b = xe >= 0 ? RT.date(x[xe]) : null; if (RT.days(s, a) < 0) preClip++; const v = [Math.max(0, RT.days(s, a)), b == null ? T : Math.min(T, RT.days(s, b) + (P.stopday === 'last' ? 1 : 0))]; if (v[1] > v[0]) usedRow.add(i); return v; }).filter((v) => v[1] > v[0]).sort((a, b) => a[0] - b[0]);
         const merged = []; for (const v of ivs) { const l = merged[merged.length - 1]; if (l && v[0] <= l[1]) l[1] = Math.max(l[1], v[1]); else merged.push([...v]); }
         if (merged.length) nExp++;
         const cuts = [0]; for (const [a, b] of merged) cuts.push(a, b); cuts.push(T);
@@ -351,7 +368,7 @@
           rows.push([r[cm], a, b, on, b === T ? ev : 0, ...other.map((j) => r[j])]);
         }
       });
-      for (const [, list] of per) for (const [x, i] of list) if (!usedRow.has(i)) notUsed.push([i + 1, RT.str(x[xm]), RT.str(x[xs]), xe >= 0 ? RT.str(x[xe]) : '', 'outside follow-up, or the patient was not used']);
+      for (const [, list] of per) for (const [x, i] of list) if (!usedRow.has(i)) notUsed.push([i + 2, RT.str(x[xm]), RT.str(x[xs]), xe >= 0 ? RT.str(x[xe]) : '', 'outside follow-up, or the patient was not used']);
       notUsed.sort((a, b) => a[0] - b[0]);
       const why = new Map(); notUsed.forEach((r) => why.set(r[4], (why.get(r[4]) || 0) + 1));
       const cwhy = new Map(); cohortNot.forEach((r) => { const k = r[5].replace(/^event value .*/, 'event value not 1/0 or yes/no'); cwhy.set(k, (cwhy.get(k) || 0) + 1); });
@@ -361,7 +378,7 @@
       if (blankC) tvNotes.push(`${blankC} cohort row${blankC > 1 ? 's have' : ' has'} no patient ID; ${blankC > 1 ? 'they get' : 'it gets'} no exposure (a blank ID never matches).`);
       if (preClip) tvNotes.push(`${preClip} exposure row${preClip > 1 ? 's' : ''} started before the follow-up start; exposure was counted from day 0.`);
       tvNotes.push(`Columns used: patient ID "${P.mrn}", follow-up start "${P.start}", end "${P.end}", event "${P.ev}"; exposure ID "${P.mrn2}", start "${P.xs}", stop "${P.xe || '(none: still on)'}". Every exposure row counts; filter the exposure table to your drug first.`);
-      tvNotes.push('Open choice, not yet decided: the stop date is taken as the first day off the drug (an exposure that starts and stops on the same day gives no exposed time). If your stop dates mean the last day taken, every exposure here is one day short. An exposure that starts on the event day is not counted as exposed at the event.');
+      tvNotes.push(`${P.stopday === 'last' ? 'The stop date is taken as the last day on the drug, so that day is exposed.' : 'The stop date is taken as the first day off the drug (an exposure that starts and stops on the same day gives no exposed time). If your stop dates mean the last day taken, change "The stop date is".'} An exposure that starts on the event day is not counted as exposed at the event.`);
       const outCols = ['MRN', 'Start (days)', 'Stop (days)', 'Exposed', 'Event']; for (const j of other) outCols.push(RT.uniq(C.cols[j], outCols)); // S10: no clashing names
       const extras = [];
       if (cohortNot.length) extras.push({ name: 'Cohort rows not used', table: RT.table(['Cohort row', 'Patient ID', 'Start', 'End', 'Event', 'Reason'], cohortNot) });
@@ -383,7 +400,8 @@
       { key: 'terms', label: 'Codes or words, one per line or comma-separated', type: 'textarea', def: 'I63\nI61\nI60', help: 'Codes: I63 matches I63.0, I63.512... Ranges like I60-I69 work.' },
       { key: 'which', label: 'Use', type: 'select', def: 'first', options: [['first', 'The first qualifying date'], ['last', 'The last qualifying date (with 2 or more events needed: the first event of the last qualifying run)']] },
       { key: 'minN', label: 'Events needed', type: 'num', def: 1, help: 'A whole number, 1 or more. For example 2 outpatient codes to confirm a diagnosis.' }, { key: 'within', label: '...within this many days', type: 'num', def: 365 },
-      { key: 'count', label: 'With 2 or more events needed, count', type: 'select', def: 'rows', options: [['rows', 'Every matching row (as before)'], ['days', 'Separate days only']], help: 'Open choice: confirmation rules often need separate days (separate encounters).' },
+      { key: 'count', label: 'With 2 or more events needed, count', type: 'select', def: 'days', options: [['days', 'Separate days only'], ['rows', 'Every matching row (two rows on one day count as 2)']] },
+      { key: 'neg', label: '"Text contains": negated text ("no stroke")', type: 'select', def: 'skip', options: [['skip', 'Do not count it'], ['count', 'Count it']] },
       { key: 'from', label: 'Only events on or after', type: 'date' }, { key: 'to', label: 'Only events on or before', type: 'date' }],
     run(I, P) {
       const t = I.main, im = RT.ci(t, P.mrn), id = RT.ci(t, P.date), iw = RT.ci(t, P.what);
@@ -396,9 +414,11 @@
       const res = P.how === 'regex' ? terms.map((x, k) => { try { return new RegExp(x, 'i'); } catch (e) { throw new Error(`Pattern ${k + 1} ("${x}") is not a valid pattern. Check its brackets and special characters.`); } }) : null;
       const hit = (v) => (P.how === 'code' ? RT.codeHit(v, terms) : P.how === 'text' ? terms.some((x) => RT.lc(v).includes(x.toLowerCase())) : res.some((re) => re.test(RT.str(v))));
       const lo = RT.date(P.from), hi = RT.date(P.to); let badDate = 0;
-      const ev = t.rows.filter((r) => hit(r[iw])).map((r) => ({ m: RT.mrn(r[im]), d: RT.date(r[id]), w: RT.str(r[iw]) })).filter((x) => { if (x.d == null) { badDate++; return false; } return (lo == null || x.d >= lo) && (hi == null || x.d <= hi + RT.DAY - 1); });
+      const negRows = []; let nNeg = 0; const low = terms.map((x) => String(x).toLowerCase());
+      const use = (r, i) => { if (!hit(r[iw])) return false; if (P.how !== 'text' || !RT.negatedText(r[iw], low)) return true; nNeg++; if (negRows.length < 5000) negRows.push([i + 2, RT.mrn(r[im]) || '', RT.str(r[iw]).slice(0, 300)]); return P.neg === 'count'; };
+      const ev = t.rows.filter(use).map((r) => ({ m: RT.mrn(r[im]), d: RT.date(r[id]), w: RT.str(r[iw]) })).filter((x) => { if (x.d == null) { badDate++; return false; } return (lo == null || x.d >= lo) && (hi == null || x.d <= hi + RT.DAY - 1); });
       const rows = []; const N = +P.minN, W = +P.within || 0; const blankEv = ev.filter((x) => !x.m).length; // shared fix A: blank IDs never form a patient
-      const byDay = P.count === 'days'; let sameDayOnly = 0;
+      const byDay = P.count === 'days' && W > 0; let sameDayOnly = 0; // within 0 days = the same day, so rows are counted
       const runs = (L) => { const ok = []; for (let i = 0; i + N - 1 < L.length; i++) if (RT.days(L[i].d, L[i + N - 1].d) <= W) ok.push(i); return ok; };
       const oneADay = (L) => { const seen = new Set(); return L.filter((x) => { const k = RT.dayOf(x.d); if (seen.has(k)) return false; seen.add(k); return true; }); };
       for (const [m, all] of RT.groupBy(ev, (x) => x.m)) {
@@ -411,14 +431,14 @@
         rows.push([m, RT.iso(list[pickI].d), list[pickI].w, list.length, RT.iso(list[0].d), RT.iso(list[list.length - 1].d)]);
       }
       const allM = new Set(t.rows.map((r) => RT.mrn(r[im])).filter(Boolean));
-      return { table: RT.table(['MRN', 'Index date', 'Matched on', 'Qualifying events', 'First qualifying', 'Last qualifying'], rows),
-        report: [RT.tiles([[allM.size, 'patients in the table'], [rows.length, 'with an index date'], [ev.length, 'matching events'], [badDate, 'matches with no usable date'], [blankEv, 'matches with a blank patient ID (not used)']]), RT.note(N > 1 ? `Index = the first of ${N} qualifying events within ${W} days, counting ${byDay ? 'separate days only' : 'every matching row'}${P.which === 'last' ? '; "last" gives the first event of the last qualifying run' : ''}. Open choices, not yet decided: whether to count separate days, and whether the index should be the first or the confirming event.` : ''), RT.note(sameDayOnly ? `${sameDayOnly} patient${sameDayOnly > 1 ? 's' : ''} met the ${N}-event rule only through events on the same day. Choose "Separate days only" if your definition needs separate encounters.` : ''), ...(P.how === 'code' && terms.some((x) => typeof x !== 'string') ? [RT.note(`Code ranges read as: ${RT.codeText(terms.filter((x) => typeof x !== 'string'))} (every code from the first to the last, inclusive).`)] : [])] };
+      return { table: RT.table(['MRN', 'Index date', 'Matched on', 'Qualifying events', 'First qualifying', 'Last qualifying'], rows), extras: negRows.length ? [{ name: 'Negated text', table: RT.table(['Row in table', 'Patient ID', 'Text'], negRows) }] : [],
+        report: [RT.tiles([[allM.size, 'patients in the table'], [rows.length, 'with an index date'], [ev.length, 'matching events'], [badDate, 'matches with no usable date'], [blankEv, 'matches with a blank patient ID (not used)']]), RT.note(N > 1 ? `Index = the first of ${N} qualifying events within ${W} days, counting ${byDay ? 'separate days only' : 'every matching row'}${P.which === 'last' ? '; "last" gives the first event of the last qualifying run' : ''}. The index is the first event of the pair, not the confirming one.` : ''), RT.note(nNeg ? `${nNeg} matching row${nNeg > 1 ? 's look' : ' looks'} negated ("no", "denies", "without"...) and ${nNeg > 1 ? 'were' : 'was'} ${P.neg === 'count' ? 'still counted, as you chose' : 'not counted'}. See "Negated text".` : ''), RT.note(sameDayOnly ? `${sameDayOnly} patient${sameDayOnly > 1 ? 's' : ''} met the ${N}-event rule only through events on the same day. Choose "Separate days only" if your definition needs separate encounters.` : ''), ...(P.how === 'code' && terms.some((x) => typeof x !== 'string') ? [RT.note(`Code ranges read as: ${RT.codeText(terms.filter((x) => typeof x !== 'string'))} (every code from the first to the last, inclusive).`)] : [])] };
     },
   });
-  /* Last encounter finder (Dec 19 2026, Selim's design): cleans long date-times to short dates (YYYYMMDD or YYYYDDMM),
+  /* Last encounter finder (Dec 19 2026, the project owner's design): cleans long date-times to short dates (YYYYMMDD or YYYYDDMM),
      removes blank dates first, then unreadable dates, placeholder dates (year 9999, years before 1900) and dates after today,
      and keeps each MRN's latest remaining encounter, on or before today or on or before the MRN's anchor date.
-     Dates are compared by calendar day. Audit fixes LE-1 to LE-15 (Dec 19 2026, Selim's "Fix all 15") are marked LE-n. */
+     Dates are compared by calendar day. Audit fixes LE-1 to LE-15 (Dec 19 2026, the project owner's "Fix all 15") are marked LE-n. */
   const LE_WEEKDAY = /^(mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?,?\s+/i;
   const LE_MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
   const leYmd = (y, mo, d, h = 0, mi = 0, se = 0) => {
@@ -830,6 +850,7 @@ nextstellis|estetrol+drospirenone`;
   const deLast = (a, f) => { for (let i = a.length - 1; i >= 0; i--) if (f(a[i])) return a[i]; return undefined; };
   const DE_ASPFREE = /\b(aspirin free|non aspirin|no aspirin)\b/;
   const deRead = (raw, norm) => { // one reading of a name: listed products (longest first, each piece of text used once), then the shared drug list
+    const mine = norm.own && norm.own(raw); if (mine) return new Set(mine.generic.split(/\s*[/+]\s*/).filter(Boolean)); // your own list comes first
     const out = new Set(); let s = ' ' + deNorm(raw) + ' ', took = false;
     for (const k of DE_PKEYS) { const w = ' ' + k + ' '; let at; while ((at = s.indexOf(w)) >= 0) { took = true; for (const g of DE_PROD.get(k)) out.add(g); s = s.slice(0, at) + ' ' + '\u0001'.repeat(k.length) + ' ' + s.slice(at + w.length); } }
     // DB-1: with no listed product the shared list reads the name as written (it needs the "-" or "/" of a combination);
@@ -864,10 +885,17 @@ nextstellis|estetrol+drospirenone`;
   const deNumIn = (v) => { if (typeof v === 'number') return isFinite(v) ? v : null; const m = /^\s*(\d+(?:\.\d+)?)\s*(?:d|days?)?\s*$/i.exec(RT.str(v)); return m ? +m[1] : null; };
   const deIntIn = (v) => { if (typeof v === 'number') return isFinite(v) && v >= 0 && Math.floor(v) === v ? v : null; const m = /^\s*(\d+)(?:\.0+)?\s*$/.exec(RT.str(v)); return m ? +m[1] : null; };
 
+  // Your own drug list (Dec 21): an optional table for every tool that reads drug names. One row per name; it is checked before the built-in list.
+  const DRUGLIST = { key: 'list', label: 'Your drug list (optional: name, generic, class, group)', need: false };
+  const NOTNAME = /generic|ingredient|class|group|categor|\bid\b|code|ndc|rxcui|date|dose|strength/i;
+  const drugListParams = () => [
+    { key: 'lname', label: 'Drug list: name as written (brand or other name)', type: 'col', of: 'list', ifIn: 'list', guess: [/brand|trade|synonym|as.?written/i, /name|medication|drug|product/i], not: NOTNAME, help: 'Several names in one cell can be separated by commas.' },
+    { key: 'lgen', label: 'Drug list: generic name', type: 'col', of: 'list', ifIn: 'list', guess: /generic|ingredient/i, help: 'Leave empty if the list has only one column of names; each name is then its own generic name.' },
+    { key: 'lcls', label: 'Drug list: class', type: 'col', of: 'list', ifIn: 'list', guess: /class/i }, { key: 'lgrp', label: 'Drug list: group', type: 'col', of: 'list', ifIn: 'list', guess: /group|categor/i }];
   // the older Exposure windows rules, kept so setups saved before Dec 20 2026 give the same answers
   function legacyExposure(I, P) {
     P = { filter: 'apixaban\nrivaroxaban\ndabigatran\nedoxaban\nwarfarin', by: 'class', nostop: 'ongoing', look: 90, ...Object.fromEntries(Object.entries(P).filter(([, v]) => v !== undefined)) };
-    const A = I.main, M = I.other, norm = medNormalizer('');
+    const A = I.main, M = I.other, norm = medNormalizer('', ownDrugs(I.list, P));
     if (P.look === '' || P.look == null || !isFinite(+P.look) || +P.look < 0) throw new Error('Fill in the look-back window as a number of days, 0 or more.'); // E14
       const typed = RT.lines(String(P.filter || '').replace(/,/g, '\n'));
       const want = typed.map((w) => (norm(w).generic || w).toLowerCase()); const known = typed.map((w) => !!norm(w).generic);
@@ -929,7 +957,7 @@ nextstellis|estetrol+drospirenone`;
   RT.tool({
     id: 'exposure', group: 'cohort', name: 'Drug at event', icon: 'pill',
     desc: 'Says Yes, No or Unknown for whether each patient was on a drug of interest at their event date (for example estrogen at a stroke, or aspirin at a fibroid diagnosis). Cleans the medication rows first (blanks, dates, drug names, route, status), merges refills into periods, and counts every removed or changed row with its reason.',
-    inputs: [{ key: 'main', label: 'Event dates (MRN and event date; can be the medication table itself)' }, { key: 'other', label: 'Medications (MRN, drug, start and stop)' }, { key: 'enc', label: 'Encounters (optional: MRN and visit date, to tell No from Unknown)', need: false }],
+    inputs: [{ key: 'main', label: 'Event dates (MRN and event date; can be the medication table itself)' }, { key: 'other', label: 'Medications (MRN, drug, start and stop)' }, { key: 'enc', label: 'Encounters (optional: MRN and visit date, to tell No from Unknown)', need: false }, DRUGLIST],
     params: [
       { key: 'mrn', label: 'Event table: patient ID (MRN)', type: 'col', guess: [MRN, MRN2], need: true },
       { key: 'anchor', label: 'Event table: event date', type: 'col', guess: [/event|stroke|diagnos|index|anchor|onset|admi/i, /date|time/i], not: /birth|dob|death|died|start|stop|end|order/i, need: true },
@@ -938,39 +966,40 @@ nextstellis|estetrol+drospirenone`;
       { key: 'xs', label: 'Medications: start date', type: 'col', of: 'other', guess: [/start|begin/i, /order.?date|fill|disp/i], not: /review|reconcil/i, need: true },
       { key: 'xe', label: 'Medications: stop date', type: 'col', of: 'other', guess: /stop|end|discontinu/i, not: /reason/i },
       { key: 'drugs', label: 'Drug of interest: ingredients, brands or group words, one per line', type: 'textarea', def: 'aspirin', rows: 3, help: 'For example "aspirin", or "estrogen" for every estrogen (estradiol, conjugated estrogens, ethinyl estradiol and others). Brands and combinations are matched by ingredient, so Excedrin counts as aspirin. All the names you keep count as one drug.' },
-      { key: 'label', label: 'Name for the result columns (blank = the first line above)', type: 'text', def: '' },
+      { key: 'label', adv: true, label: 'Name for the result columns (blank = the first line above)', type: 'text', def: '' },
       { key: 'names', label: 'Drug names: keep or exclude (filled in by the Apply button)', type: 'textarea', def: '', rows: 3, help: 'One per line: name as written | keep or exclude. Names not listed use the default shown in "Drug names found".' },
-      { key: 'route', label: 'Medications: route (optional)', type: 'col', of: 'other', guess: /^route|route$/i },
-      { key: 'form', label: 'Medications: dose form (optional)', type: 'col', of: 'other', guess: /^(dose.?)?form$|dosage.?form|formulation/i },
-      { key: 'status', label: 'Medications: order status (optional)', type: 'col', of: 'other', guess: /status/i, not: /date/i },
-      { key: 'dcreason', label: 'Medications: discontinue reason (optional)', type: 'col', of: 'other', guess: /(discontinu|stop|cancel).*reason|reason/i },
-      { key: 'oclass', label: 'Medications: order class (optional: outpatient, inpatient, historical)', type: 'col', of: 'other', guess: /order.?class|class.*order|^class$|order.?type/i },
+      { key: 'route', adv: true, label: 'Medications: route (optional)', type: 'col', of: 'other', guess: /^route|route$/i },
+      { key: 'form', adv: true, label: 'Medications: dose form (optional)', type: 'col', of: 'other', guess: /^(dose.?)?form$|dosage.?form|formulation/i },
+      { key: 'status', adv: true, label: 'Medications: order status (optional)', type: 'col', of: 'other', guess: /status/i, not: /date/i },
+      { key: 'dcreason', adv: true, label: 'Medications: discontinue reason (optional)', type: 'col', of: 'other', guess: /(discontinu|stop|cancel).*reason|reason/i },
+      { key: 'oclass', adv: true, label: 'Medications: order class (optional: outpatient, inpatient, historical)', type: 'col', of: 'other', guess: /order.?class|class.*order|^class$|order.?type/i },
       { key: 'cats', label: 'Route, form, status and class: keep or exclude (filled in by the Apply button)', type: 'textarea', def: '', rows: 3, help: 'One per line: Column: value | keep or exclude. Values not listed use the default shown in "Values found".' },
-      { key: 'review', label: 'Medications: reconciliation or last reviewed date (optional)', type: 'col', of: 'other', guess: /review|reconcil|verified/i },
-      { key: 'odate', label: 'Medications: order date and time (optional)', type: 'col', of: 'other', guess: /order.?(date|time|dt)|ordered/i, not: /class|type|status/i },
-      { key: 'enctype', label: 'Medications: encounter type (optional)', type: 'col', of: 'other', guess: /enc.*type|visit.?type|encounter.?class|patient.?class|setting/i },
-      { key: 'encdate', label: 'Medications: encounter date (optional)', type: 'col', of: 'other', guess: /(enc|encounter|visit|admi\w*|contact).*(date|time|dt)/i, not: /type|class/i },
-      { key: 'supply', label: 'Medications: days supply (optional)', type: 'col', of: 'other', guess: /suppl/i },
-      { key: 'refills', label: 'Medications: number of refills (optional)', type: 'col', of: 'other', guess: /refill/i },
+      { key: 'review', adv: true, label: 'Medications: reconciliation or last reviewed date (optional)', type: 'col', of: 'other', guess: /review|reconcil|verified/i },
+      { key: 'odate', adv: true, label: 'Medications: order date and time (optional)', type: 'col', of: 'other', guess: /order.?(date|time|dt)|ordered/i, not: /class|type|status/i },
+      { key: 'enctype', adv: true, label: 'Medications: encounter type (optional)', type: 'col', of: 'other', guess: /enc.*type|visit.?type|encounter.?class|patient.?class|setting/i },
+      { key: 'encdate', adv: true, label: 'Medications: encounter date (optional)', type: 'col', of: 'other', guess: /(enc|encounter|visit|admi\w*|contact).*(date|time|dt)/i, not: /type|class/i },
+      { key: 'supply', adv: true, label: 'Medications: days supply (optional)', type: 'col', of: 'other', guess: /suppl/i },
+      { key: 'refills', adv: true, label: 'Medications: number of refills (optional)', type: 'col', of: 'other', guess: /refill/i },
       { key: 'emrn', label: 'Encounters: patient ID (MRN)', type: 'col', of: 'enc', guess: [MRN, MRN2], ifIn: 'enc' },
       { key: 'edate', label: 'Encounters: visit date', type: 'col', of: 'enc', guess: [/encounter.*(date|time)|(date|time).*encounter|visit.*date|contact.*date/i, /date|time/i], not: /birth|dob|death|died/i, ifIn: 'enc' },
-      { key: 'order', label: 'Dates like 03/04/2025', type: 'select', def: 'data', options: [['data', 'Use the Data page setting (month first if it is set to work it out)'], ['mdy', 'Month first (US): March 4, 2025'], ['dmy', 'Day first: 3 April 2025'], ['auto', 'Find it from the values (TAL asks when it cannot tell)']] },
-      { key: 'today', label: 'Today\'s date (leave empty for this computer\'s date)', type: 'date', def: '', help: 'A stop date after this day is treated as "no stop yet". Fill it in to repeat a run exactly later.' },
-      { key: 'sameday', label: 'A drug started on the event day', type: 'select', def: 'not', options: [['not', 'Does not count (it may have been given because of the event)'], ['counts', 'Counts as on the drug']] },
-      { key: 'blackout', label: 'Also ignore starts in the days just before the event (blackout days)', type: 'num', def: 1, help: '1 = a start the day before the event does not count. 0 = no blackout.' },
-      { key: 'acute', label: 'Orders from the event\'s own hospital or ED visit: ignore orders from such a visit up to this many days before the event', type: 'num', def: 1, help: 'Needs the encounter type column. Rows whose encounter type is ED, inpatient, admission or observation and whose encounter or order date is from this many days before the event onward are ignored for that event.' },
-      { key: 'grace', label: 'Grace days after a stop date', type: 'num', def: 0 },
-      { key: 'gap', label: 'Merge orders of the drug with gaps up to (days)', type: 'num', def: 30 },
-      { key: 'openend', label: 'Orders with no stop date (blank, year 9999 or after today)', type: 'select', def: 'supply', options: [['supply', 'End at days supply × (refills + 1) when given; otherwise still on'], ['on', 'Still on (ignore days supply)']] },
-      { key: 'maxopen', label: 'Longest an open order can last (days; blank = no limit)', type: 'num', def: '', help: 'For example 365: an order with no stop date and no supply ends 365 days after it started.' },
-      { key: 'loose', label: 'Loose version: any order in this many days before the event', type: 'num', def: 90 },
-      { key: 'unk', label: 'Unknown instead of No when', type: 'select', def: 'auto', options: [['auto', 'No record of any kind in the lookback (no encounter in the Encounters table, if chosen, and no medication row of any drug)'], ['never', 'Never (always Yes or No)']] },
-      { key: 'unkdays', label: 'Lookback for Unknown (days before the event)', type: 'num', def: 365 },
-      { key: 'unkcode', label: 'Unknown in the 1/0 columns', type: 'text', def: '', help: 'Blank by default. Type a value such as 9 or NA to use it instead.' },
-      { key: 'multi', label: 'More than one event date per patient', type: 'select', def: 'first', options: [['first', 'Use the earliest'], ['each', 'Every event as its own row']] },
-      { key: 'evcols', label: 'Columns of the event table in the result', type: 'select', def: 'auto', options: [['auto', 'All, unless the event table is the medication table (then MRN and event date only)'], ['all', 'All columns'], ['id', 'MRN and event date only']] },
-      { key: 'rules', label: 'Rules', type: 'select', def: 'auto', options: [['auto', 'Drug at event (setups saved with the older Exposure windows keep the older rules)'], ['new', 'Drug at event, always'], ['old', 'Older Exposure windows rules']] },
+      { key: 'order', adv: true, label: 'Dates like 03/04/2025', type: 'select', def: 'data', options: [['data', 'Use the Data page setting (month first if it is set to work it out)'], ['mdy', 'Month first (US): March 4, 2025'], ['dmy', 'Day first: 3 April 2025'], ['auto', 'Find it from the values (TAL asks when it cannot tell)']] },
+      { key: 'today', adv: true, label: 'Today\'s date (leave empty for this computer\'s date)', type: 'date', def: '', help: 'A stop date after this day is treated as "no stop yet". Fill it in to repeat a run exactly later.' },
+      { key: 'sameday', adv: true, label: 'A drug started on the event day', type: 'select', def: 'not', options: [['not', 'Does not count (it may have been given because of the event)'], ['counts', 'Counts as on the drug']] },
+      { key: 'blackout', adv: true, label: 'Also ignore starts in the days just before the event (blackout days)', type: 'num', def: 1, help: '1 = a start the day before the event does not count. 0 = no blackout.' },
+      { key: 'acute', adv: true, label: 'Orders from the event\'s own hospital or ED visit: ignore orders from such a visit up to this many days before the event', type: 'num', def: 1, help: 'Needs the encounter type column. Rows whose encounter type is ED, inpatient, admission or observation and whose encounter or order date is from this many days before the event onward are ignored for that event.' },
+      { key: 'grace', adv: true, label: 'Grace days after a stop date', type: 'num', def: 0 },
+      { key: 'gap', adv: true, label: 'Merge orders of the drug with gaps up to (days)', type: 'num', def: 30 },
+      { key: 'openend', adv: true, label: 'Orders with no stop date (blank, year 9999 or after today)', type: 'select', def: 'supply', options: [['supply', 'End at days supply × (refills + 1) when given; otherwise still on'], ['on', 'Still on (ignore days supply)']] },
+      { key: 'maxopen', adv: true, label: 'Longest an open order can last (days; blank = no limit)', type: 'num', def: '', help: 'For example 365: an order with no stop date and no supply ends 365 days after it started.' },
+      { key: 'loose', adv: true, label: 'Loose version: any order in this many days before the event', type: 'num', def: 90 },
+      { key: 'unk', adv: true, label: 'Unknown instead of No when', type: 'select', def: 'auto', options: [['auto', 'No record of any kind in the lookback (no encounter in the Encounters table, if chosen, and no medication row of any drug)'], ['never', 'Never (always Yes or No)']] },
+      { key: 'unkdays', adv: true, label: 'Lookback for Unknown (days before the event)', type: 'num', def: 365 },
+      { key: 'unkcode', adv: true, label: 'Unknown in the 1/0 columns', type: 'text', def: '', help: 'Blank by default. Type a value such as 9 or NA to use it instead.' },
+      { key: 'multi', adv: true, label: 'More than one event date per patient', type: 'select', def: 'first', options: [['first', 'Use the earliest'], ['each', 'Every event as its own row']] },
+      { key: 'evcols', adv: true, label: 'Columns of the event table in the result', type: 'select', def: 'auto', options: [['auto', 'All, unless the event table is the medication table (then MRN and event date only)'], ['all', 'All columns'], ['id', 'MRN and event date only']] },
+      { key: 'rules', adv: true, label: 'Rules', type: 'select', def: 'auto', options: [['auto', 'Drug at event (setups saved with the older Exposure windows keep the older rules)'], ['new', 'Drug at event, always'], ['old', 'Older Exposure windows rules']] },
       // older Exposure windows settings, read only by the older rules
+      ...drugListParams(),
       { key: 'filter', label: 'Older rules: drugs', type: 'textarea', hide: true }, { key: 'by', label: 'Older rules: columns', type: 'text', hide: true },
       { key: 'look', label: 'Older rules: look-back', type: 'num', hide: true }, { key: 'nostop', label: 'Older rules: no stop', type: 'text', hide: true },
     ],
@@ -978,14 +1007,15 @@ nextstellis|estetrol+drospirenone`;
       if (P.rules === 'old' || (P.rules !== 'new' && P.look !== undefined)) {
         const o = legacyExposure(I, P);
         o.report = [...(o.report || []), RT.note(P.rules === 'old' ? 'Older Exposure windows rules were chosen in "Rules".' : 'This setup was saved with the older Exposure windows tool, so it used the older rules (a drug started on the anchor day counts; one column set per drug or class). Set "Rules" to "Drug at event, always" to use the new rules.')];
+        if (I.list) o.report.push(RT.note(ownDrugs(I.list, P).note));
         return o;
       }
-      return drugAtEvent(I, P);
+      const o = drugAtEvent(I, P); if (I.list) o.report.push(RT.note(ownDrugs(I.list, P).note)); return o;
     },
   });
 
   function drugAtEvent(I, P) {
-    const A = I.main, M = I.other, X = I.enc || null, norm = medNormalizer('');
+    const A = I.main, M = I.other, X = I.enc || null, norm = medNormalizer('', ownDrugs(I.list, P));
     const numP = (v, label, min, blankOk) => { if ((v === '' || v == null) && blankOk) return null; const n = +v; if (v === '' || v == null || !isFinite(n) || n < min || Math.floor(n) !== n) throw new Error(`Fill in "${label}" as a whole number of days, ${min} or more${blankOk ? ', or leave it blank' : ''}.`); return n; };
     const B = numP(P.blackout, 'blackout days', 0), AC = numP(P.acute, 'orders from the event\'s own visit', 0), GR = numP(P.grace, 'grace days', 0), GAP = numP(P.gap, 'merge gap', 0), LOOSE = numP(P.loose, 'loose version days', 0), UNKD = numP(P.unkdays, 'lookback for Unknown', 1), MAXO = numP(P.maxopen, 'longest an open order can last', 1, true);
     const sameDay = P.sameday === 'counts';
@@ -1014,6 +1044,7 @@ nextstellis|estetrol+drospirenone`;
     const tIng = new Set(), tWords = [], explicitContra = new Set(); const typedHit = typed.map(() => 0);
     typed.forEach((w) => { const n = deNorm(w);
       if (DE_GROUPS[n]) { DE_GROUPS[n].forEach((g) => tIng.add(g)); tWords.push(...(n === 'estrogen' || n === 'estrogens' ? ['estrogen', 'estrogens'] : [n])); return; } // DA-1: singular and plural group word
+      const grp = norm.inGroup(w); if (grp.length) { grp.forEach((g) => g.split(/\s*[/+]\s*/).forEach((x) => tIng.add(x))); return; } // a class or group of your own list
       const ing = deIngredients(w, norm); if (ing.length) { ing.forEach((g) => { tIng.add(g); if (DE_CONTRA.has(g)) explicitContra.add(g); }); return; }
       tWords.push(n); });
     const nameChoice = deChoices(P.names);
@@ -1029,7 +1060,7 @@ nextstellis|estetrol+drospirenone`;
       const rw = DE_ROUTEWORDS.filter(([, re]) => re.test(nn)).map(([w]) => w); if (hit && rw.length) notes.push(`route in the name: ${rw.join(', ')}`);
       if (hit && ing.length > 1) notes.push('combination product');
       const ch = nameChoice.get(k); o = { shown: RT.str(raw).trim(), n: 0, ing, hit, def, choice: ch || (def === 'other' ? 'other' : def), set: !!ch, note: notes.join('; ') };
-      typed.forEach((w, j) => { const n2 = deNorm(w); if ((DE_GROUPS[n2] && (hitIng.some((g) => DE_GROUPS[n2].includes(g)) || hitWord.some((x) => DE_GROUPS[x] === DE_GROUPS[n2]))) || hitWord.includes(n2) || deIngredients(w, norm).some((g) => hitIng.includes(g))) o.tj = (o.tj || []).concat(j); });
+      typed.forEach((w, j) => { const n2 = deNorm(w); if ((DE_GROUPS[n2] && (hitIng.some((g) => DE_GROUPS[n2].includes(g)) || hitWord.some((x) => DE_GROUPS[x] === DE_GROUPS[n2]))) || hitWord.includes(n2) || [...norm.inGroup(w), ...deIngredients(w, norm)].some((g) => hitIng.includes(g))) o.tj = (o.tj || []).concat(j); });
       names.set(k, o); return o;
     };
     // values found in route, form, status, class and discontinue reason columns
@@ -1164,6 +1195,7 @@ nextstellis|estetrol+drospirenone`;
     };
     const cnt = { strict: { Yes: 0, No: 0, Unknown: 0, '': 0 }, loose: { Yes: 0, No: 0, Unknown: 0, '': 0 } }, whyN = new Map(), periodsOut = [], ignoredOut = [];
     const code = (a) => (a === 'Yes' ? 1 : a === 'No' ? 0 : a === 'Unknown' ? (String(P.unkcode ?? '').trim() === '' ? '' : (isFinite(+P.unkcode) && String(P.unkcode).trim() !== '' ? +P.unkcode : String(P.unkcode).trim())) : '');
+    let nOldOpen = 0; // Yes only because of an order with no stop date that began more than a year before the event
     const answer = (m, E) => {
       const rows = per.get(m) || [], cut = sameDay ? E : E - (1 + B) * RT.DAY, flags = [];
       // DA-3: an order from an ED or inpatient visit dated within the set days around the event is the event's own; DA-4: orders that start
@@ -1191,7 +1223,7 @@ nextstellis|estetrol+drospirenone`;
       const on = deLast(per2, (p) => covers(p, E)), lo = deLast(per2, (p) => covers(p, E - LOOSE * RT.DAY)); // DC-3: the period running at the event is the latest one
       let strict, loose, why = '';
       const asideWhy = aside.length ? (aside.some((p) => p.s === E) && !aside.some((p) => p.s < E) ? 'treatment started on the event day (does not count)' : `treatment started in the ${pl(B, 'day')} before the event (blackout)`) : '';
-      if (on) { strict = 'Yes'; if (on.e == null) flags.push('open order (no stop date)'); if (on.how.has('days supply')) flags.push('end set by days supply'); if (on.how.has('longest allowed length')) flags.push('end set by the longest allowed length'); if (on.hist) flags.push('historical order'); if (!(on.e == null || on.e >= E)) flags.push('on only through the grace days'); if (on.mem.some((x) => x.s > cut)) flags.push('renewed on or just before the event (part of the same treatment period)'); }
+      if (on) { strict = 'Yes'; if (on.e == null) { const yrs = RT.days(on.s, E); flags.push('open order (no stop date)'); if (yrs > 365) { flags.push('started over a year before the event'); nOldOpen++; } } if (on.how.has('days supply')) flags.push('end set by days supply'); if (on.how.has('longest allowed length')) flags.push('end set by the longest allowed length'); if (on.hist) flags.push('historical order'); if (!(on.e == null || on.e >= E)) flags.push('on only through the grace days'); if (on.mem.some((x) => x.s > cut)) flags.push('renewed on or just before the event (part of the same treatment period)'); }
       else {
         strict = 'No';
         if (!rows.length) { const w = outBy.get(m); why = w ? `No usable rows for the drug: ${[...w].map(([k, c]) => `${c} removed (${k.charAt(0).toLowerCase() + k.slice(1)})`).join(', ')}` : 'No rows for the drug'; }
@@ -1213,7 +1245,7 @@ nextstellis|estetrol+drospirenone`;
     };
     const addCols = ['Event date (YYYY-MM-DD)', `${label} at event`, `${label} at event (1/0)`, `${label} in ${LOOSE} days before`, `${label} in ${LOOSE} days before (1/0)`, `${label} period start`, `${label} period stop`, `${label} days since period start`, `${label} days since stop`, `${label} names in period`, `${label} why (No or Unknown)`, `${label} notes`];
     const baseCols = idOnly ? ['MRN'] : A.cols.slice();
-    const outRows = [];
+    const outRows = []; nOldOpen = 0;
     for (const m of evOrder) {
       const e = ev.get(m), list = !e.list.length ? [null] : P.multi === 'each' ? e.list : [e.list[0]];
       for (const x of list) {
@@ -1259,6 +1291,7 @@ nextstellis|estetrol+drospirenone`;
       unkMode === 'never' ? 'Unknown is not used: every event gets Yes or No.' : `Unknown replaces No only when the patient has no record of any kind in the ${pl(UNKD, 'day')} before the event: ${encs ? 'no encounter, ' : ''}no medication row of any drug dated in that time and no order running through it (an open order of any drug ends by days supply or the longest length, as for the drug of interest). A Yes, or a loose Yes, is never changed to Unknown.${encs ? '' : ' Choose an Encounters table to count visits too.'}`,
       'An order shows that the drug was prescribed, not that it was taken. Report the strict and the loose version, and check a sample of charts.',
     ];
+    if (nOldOpen) notes.unshift(`Check these: ${pl(nOldOpen, 'Yes answer')} ${nOldOpen === 1 ? 'rests' : 'rest'} on an order with no stop date that started more than a year before the event (see the notes column). Old orders are often never closed. Set "Longest an open order can last" to end them.`);
     if (skipped.length) notes.push(`Skipped because the column was not chosen: ${skipped.join('; ')}.`);
     if (unusedChoice.length) notes.push(`${pl(unusedChoice.length, 'choice line')} matched nothing and ${unusedChoice.length === 1 ? 'was' : 'were'} not used: ${unusedChoice.slice(0, 10).join(', ')}${unusedChoice.length > 10 ? ', …' : ''}. Check the spelling; route and status lines start with the step name (Route, Form, Status, Order class, Discontinue reason) or the column header.`);
     if (typedMiss.length) notes.push(`No drug name matched ${typedMiss.map((w) => `"${w}"`).join(', ')}. Check the spelling, or type a brand or ingredient.`);
@@ -1298,6 +1331,7 @@ nextstellis|estetrol+drospirenone`;
       { key: 'emrn', label: 'Events table: ID', type: 'col', of: 'other', guess: MRN }, { key: 'edate', label: 'Events table: date', type: 'col', of: 'other', guess: /date/i },
       { key: 'admin', label: 'Study end date (administrative censoring)', type: 'date' }, { key: 'maxd', label: 'Maximum follow-up (days, more than 0; blank = none)', type: 'num' },
       { key: 'death2', label: 'Death', type: 'select', def: 'censor', options: [['censor', 'Censors follow-up (event = 0)'], ['compete', 'Competing event (event = 2)'], ['event', 'Counts as the event']] },
+      { key: 'onidx', label: 'An event on the index date', type: 'select', def: 'no', options: [['no', 'Is not counted; follow-up goes on'], ['half', 'Counts, at half a day'], ['drop', 'Leaves the patient out']] },
       { key: 'unit', label: 'Time unit', type: 'select', def: 'days', options: [['days', 'Days'], ['months', 'Months'], ['years', 'Years']] },
       { key: 'group', label: 'Curve by group (optional)', type: 'col' }],
     run(I, P) {
@@ -1316,10 +1350,12 @@ nextstellis|estetrol+drospirenone`;
         // T1, T12: the earliest event after the index date from every source; earlier dates are counted, never allowed to hide a later event
         const evs = []; const ce0 = ce >= 0 ? rd(r[ce], 'event date') : null; if (ce0 != null) evs.push(ce0);
         if (evMap) for (const x of evMap.get(RT.mrn(r[cm])) || []) evs.push(x[1]);
-        let e = null; for (const d of evs) { const k = RT.days(s, d); if (k < 0) beforeIdx++; else if (k === 0) onIdx++; else if (e == null || d < e) e = d; }
+        let e = null, day0 = false; for (const d of evs) { const k = RT.days(s, d); if (k < 0) beforeIdx++; else if (k === 0) { onIdx++; day0 = true; } else if (e == null || d < e) e = d; }
         if (e != null) cand.push([e, 1, 'event']);
         const d = cd >= 0 ? rd(r[cd], 'death date') : null;
         if (d != null && RT.days(s, d) < 0) { blank('death before index date (check the dates)'); continue; } // T3
+        if (day0 && P.onidx === 'drop') { blank('event on the index date (left out, as chosen)'); continue; }
+        if (day0 && P.onidx === 'half') { T.push(RT.round(0.5 / div, 5)); Ev.push(1); End.push(RT.iso(s)); Why.push('event on the index date (half a day)'); continue; }
         if (d != null && RT.days(s, d) === 0) { blank('death on the index date (no follow-up time)'); continue; } // T2
         if (d != null) cand.push([d, P.death2 === 'compete' ? 2 : P.death2 === 'event' ? 1 : 0, 'death']);
         const l = cl >= 0 ? rd(r[cl], 'last follow-up date') : null; if (l != null) cand.push([l, 0, 'last follow-up']);
@@ -1342,7 +1378,7 @@ nextstellis|estetrol+drospirenone`;
       if (ce < 0 && !evMap) nts.push('No event source was chosen (no event date column and no events table), so every patient has Event 0 or a death code. Choose an event source if you need events.'); // T10
       if (bad) nts.push(`${bad} patient${bad > 1 ? 's have' : ' has'} no usable time (see End reason).`);
       if (beforeIdx) nts.push(`${beforeIdx} event date${beforeIdx > 1 ? 's' : ''} before the index date ${beforeIdx > 1 ? 'were' : 'was'} not used; a later event still counts.`);
-      if (onIdx) nts.push(`${onIdx} event${onIdx > 1 ? 's' : ''} on the index date ${onIdx > 1 ? 'were' : 'was'} not counted (open choice, not yet decided).`);
+      if (onIdx) nts.push(`${onIdx} event${onIdx > 1 ? 's' : ''} on the index date ${onIdx > 1 ? 'were' : 'was'} ${P.onidx === 'half' ? 'counted at half a day' : P.onidx === 'drop' ? 'found; those patients were left out' : 'not counted'} (see "An event on the index date").`);
       if (afterLast) nts.push(`${afterLast} patient${afterLast > 1 ? 's have' : ' has'} an event or death after the last follow-up date; follow-up ends at the earliest date, so that event is not counted (open choice, not yet decided).`);
       if (sameDay) nts.push(`${sameDay} patient${sameDay > 1 ? 's have' : ' has'} the event and death on the same day; ${P.death2 === 'compete' ? 'death (2) is kept and the event is not counted' : 'the event (1) is kept'} (open choice, not yet decided).`);
       const ur = Object.entries(unread); if (ur.length) nts.push(`Unreadable dates were treated as missing: ${ur.map(([k, n]) => `${n} ${k}`).join('; ')}.`);
@@ -1354,25 +1390,28 @@ nextstellis|estetrol+drospirenone`;
         { type: 'km', title: 'Kaplan-Meier: share without the event', curves, unit: P.unit }, ...nts.map((x) => RT.note(x))] };
     },
   });
+  // A drug column is never guessed from "name" or "med" alone: "Patient Name", "Medical Record" and "Provider Name" are not drugs
+  const DRUGCOL = [/^(drug|medication|medicine|med)s?([ _.-]?name)?$/i, /drug|medication|medicine|(^|[^a-z])meds?([^a-z]|$)|(^|[^a-z])(generic|brand|product|rx)[ _.-]?(name|desc\w*)/i];
+  const NOTDRUG = /patient|(^|[^a-z])pt([^a-z]|$)|record|\bmrn\b|mrn|first|last|provider|prescrib|physician|doctor|pharmac|date|time|dose|strength|route|form|status|reason|suppl|refill|quantity|qty|class|allerg|(^|[^a-z_])(id|code|number|no)$|_(id|code|number|no)$/i;
   RT.tool({
     id: 'pdc', group: 'cohort', name: 'Medication adherence', icon: 'calendar',
     desc: 'Proportion of days covered (PDC) and medication possession ratio from refill dates and days supply. Overlapping fills are shifted forward.',
-    inputs: [{ key: 'main', label: 'Refills (MRN, drug, fill date, days supply)' }],
-    params: [{ key: 'mrn', label: 'Patient ID', type: 'col', guess: MRN, need: true }, { key: 'drug', label: 'Drug name (optional)', type: 'col', guess: /drug|med|name/i }, { key: 'date', label: 'Fill date', type: 'col', guess: /fill|disp|date/i, need: true }, { key: 'sup', label: 'Days supply', type: 'col', guess: /suppl/i, need: true },
+    inputs: [{ key: 'main', label: 'Refills (MRN, drug, fill date, days supply)' }, DRUGLIST],
+    params: [{ key: 'mrn', label: 'Patient ID', type: 'col', guess: MRN, need: true }, { key: 'drug', label: 'Drug name (optional)', type: 'col', guess: DRUGCOL, not: NOTDRUG }, { key: 'date', label: 'Fill date', type: 'col', guess: /fill|disp|date/i, need: true }, { key: 'sup', label: 'Days supply', type: 'col', guess: /suppl/i, need: true },
       { key: 'by', label: 'Measure per', type: 'select', def: 'class', options: [['all', 'Patient (any drug)'], ['class', 'Patient and drug class'], ['drug', 'Patient and drug']] },
       { key: 'days', label: 'Period length from the first fill (days)', type: 'num', def: 365 }, { key: 'shift', label: 'Shift overlapping fills forward', type: 'bool', def: true }, { key: 'cut', label: 'Adherent at PDC of at least (0 to 1, for example 0.8)', type: 'num', def: 0.8 },
       { key: 'endobs', label: 'End of observation date (optional: death, leaving the plan, last data date)', type: 'col' }, { key: 'studyEnd', label: 'Data end date (optional)', type: 'date' },
-      { key: 'dupes', label: 'Identical fill rows (same patient, drug, date, supply)', type: 'select', def: 'keep', options: [['keep', 'Count each row (as before)'], ['once', 'Count them once']], help: 'Open choice: a repeated export row adds supply that was never dispensed.' },
-      { key: 'maxSup', label: 'Largest believable days supply', type: 'num', def: 365 }],
+      { key: 'dupes', label: 'Identical fill rows (same patient, drug, date, supply)', type: 'select', def: 'once', options: [['once', 'Count them once'], ['keep', 'Count each row']], help: 'A repeated export row adds supply that was never dispensed.' },
+      { key: 'maxSup', label: 'Largest believable days supply', type: 'num', def: 365 }, ...drugListParams()],
     run(I, P) {
-      const t = I.main, im = RT.ci(t, P.mrn), idr = RT.ci(t, P.drug), id = RT.ci(t, P.date), isu = RT.ci(t, P.sup), ie = RT.ci(t, P.endobs), norm = medNormalizer('');
+      const t = I.main, im = RT.ci(t, P.mrn), idr = RT.ci(t, P.drug), id = RT.ci(t, P.date), isu = RT.ci(t, P.sup), ie = RT.ci(t, P.endobs), own = ownDrugs(I.list, P), norm = medNormalizer('', own);
       if (P.days === '' || P.days == null || !(+P.days > 0) || !Number.isInteger(+P.days)) throw new Error('"Period length" must be a whole number of days, more than 0.'); // A7
       if (P.cut === '' || P.cut == null || !isFinite(+P.cut)) throw new Error('Fill in the adherence cut-off, for example 0.8.'); // A4
       if (+P.cut > 1 || +P.cut < 0) throw new Error(`The adherence cut-off is a share between 0 and 1 (for 80% type 0.8; it is ${P.cut}).`);
       const maxSup = P.maxSup === '' || P.maxSup == null ? 365 : +P.maxSup;
       const supplyDays = (v) => { if (typeof v === 'number') return isFinite(v) ? v : null; const m = /^\s*(-?\d+(?:\.\d+)?)\s*(?:d|days?)?\s*$/i.exec(RT.str(v)); return m ? +m[1] : null; };
       const plain = (txt) => RT.lc(txt).replace(/\s*\d+(?:\.\d+)?\s*(?:mg|mcg|µg|ug|g|ml|units?|iu|%)\b.*$/i, '').trim(); // A10: unlisted names grouped without strength
-      const notUsed = []; const recs = []; const seenRow = new Map(); let dup = 0, revs = 0;
+      const notUsed = []; const recs = []; const seenRow = new Map(); let dup = 0, revs = 0, multi = 0;
       t.rows.forEach((r, i) => {
         const n = idr >= 0 ? norm(r[idr]) : {}; const raw = idr >= 0 ? RT.str(r[idr]).trim() : '';
         const k = P.by === 'all' || idr < 0 ? 'All' : !raw ? '(no drug name)' : P.by === 'class' ? n.cls || n.generic || plain(raw) : n.generic || plain(raw);
@@ -1381,9 +1420,11 @@ nextstellis|estetrol+drospirenone`;
         if (why) { if (su != null && su < 0) revs++; notUsed.push([i + 2, RT.str(r[im]), raw, RT.str(r[id]), RT.str(r[isu]), why]); return; }
         const sig = [m, RT.lc(raw), RT.dayOf(d), su].join('\u0001'); const isDup = seenRow.has(sig); seenRow.set(sig, 1);
         if (isDup) { dup++; if (P.dupes === 'once') { notUsed.push([i + 2, RT.str(r[im]), raw, RT.str(r[id]), RT.str(r[isu]), 'identical to an earlier row (counted once)']); return; } }
-        recs.push({ m, d, s: Math.ceil(su), k, e: ie >= 0 ? RT.date(r[ie]) : null }); // A11: supply rounded up the same way for PDC and MPR
+        // a fill row that names two drugs counts as a fill of each one
+        const ks = n.multi && P.by !== 'all' ? [...new Set(n.list.map((x) => (P.by === 'class' ? x.cls || x.generic : x.generic)))] : [k]; if (n.multi && P.by !== 'all') multi++;
+        for (const kk of ks) recs.push({ m, d, s: Math.ceil(su), k: kk, e: ie >= 0 ? RT.date(r[ie]) : null }); // A11: supply rounded up the same way for PDC and MPR
       });
-      const dataEnd = RT.date(P.studyEnd); const lastFill = recs.length ? Math.max(...recs.map((x) => x.d)) : null;
+      const dataEnd = RT.date(P.studyEnd); const lastFill = recs.length ? recs.reduce((m, x) => (x.d > m ? x.d : m), -Infinity) : null;
       const rows = []; const L0 = +P.days; let shortened = 0, pastData = 0;
       for (const [, list] of RT.groupBy(recs, (x) => x.m + '|' + x.k)) {
         list.sort((a, b) => a.d - b.d); const start = RT.dayOf(list[0].d);
@@ -1401,9 +1442,13 @@ nextstellis|estetrol+drospirenone`;
       const nts = [];
       if (notUsed.length) nts.push(`${notUsed.length} fill row${notUsed.length > 1 ? 's were' : ' was'} not used: ${[...why].map(([k, n]) => `${n} ${k}`).join('; ')}. See "Fill rows not used".`);
       if (revs) nts.push(`${revs} row${revs > 1 ? 's have' : ' has'} negative supply. The fill ${revs > 1 ? 'they reverse' : 'it reverses'} still counts; remove reversed fills first if they were not dispensed.`);
-      if (dup && P.dupes !== 'once') nts.push(`${dup} fill row${dup > 1 ? 's are' : ' is'} identical to an earlier row and ${dup > 1 ? 'were' : 'was'} counted again (open choice, not yet decided). Choose "Count them once" if these are repeated export rows.`);
+      if (dup && P.dupes !== 'once') nts.push(`${dup} fill row${dup > 1 ? 's are' : ' is'} identical to an earlier row and ${dup > 1 ? 'were' : 'was'} counted again, as you chose. Choose "Count them once" if these are repeated export rows.`);
+      if (idr >= 0) nts.push(`Drug column used: "${t.cols[idr]}".`);
+      else if (P.by !== 'all') nts.push('No drug column was found or chosen, so all fills of a patient are counted together as one drug. Choose the drug column to measure each drug.');
+      if (multi) nts.push(`${multi} fill row${multi > 1 ? 's name' : ' names'} more than one drug and ${multi > 1 ? 'count' : 'counts'} as a fill of each.`);
       if (shortened) nts.push(`${shortened} period${shortened > 1 ? 's were' : ' was'} shortened to the end of observation.`);
       if (pastData) nts.push(`${pastData} period${pastData > 1 ? 's run' : ' runs'} past the last fill date in the file. If the data end there, days after it count as not covered; add an end of observation date or a data end date.`);
+      if (own) nts.push(own.note);
       nts.push('PDC caps each day at one supply; MPR is total days supplied divided by period days and can exceed 1. Days supply is rounded up to whole days. Open choice, not yet decided: the period starts at the first fill (not an index date). Switching drugs within a class carries leftover supply forward.');
       return { table: RT.table(['MRN', 'Drug or class', 'Fills in period', 'Period start', 'Period days', 'Days covered', 'PDC', 'MPR', 'Adherent'], rows), extras: notUsed.length ? [{ name: 'Fill rows not used', table: RT.table(['Fill row', 'Patient ID', 'Drug', 'Fill date', 'Days supply', 'Reason'], notUsed) }] : [],
         report: [RT.tiles([[rows.length, 'patient-drug periods'], [rows.length ? RT.round((ad / rows.length) * 100, 1) + '%' : '', `adherent (PDC ≥ ${P.cut})`], [rows.length ? RT.round(St.median(rows.map((r) => r[6])), 2) : '', 'median PDC'], [notUsed.length, 'fill rows not used']]), ...nts.map((x) => RT.note(x))] };
@@ -1415,228 +1460,13 @@ nextstellis|estetrol+drospirenone`;
   const Core = root.RTHarmCore || require('./harmcore.js');
   RT.HARM_CORE = Core;
   RT.HARM = HM;
-  const HOW = { template: 'Your template', rest: 'Not in template', rule: 'Built-in rule', typo: 'Typo fixed', spelling: 'Same words', multi: 'Several groups', notstated: 'Not stated', blank: 'Made blank', yours: 'Your mapping', unmatched: 'No match', check: 'Check this', rare: 'Rare value', same: 'Kept' };
-  RT.HARM_HOW = HOW;
-  const KIND_NAME = Object.fromEntries(HM.KIND_LIST.map(([k, l]) => [k, l]));
-  const harmTool = RT.tool({
-    id: 'harmonize-v1', group: 'clean', name: 'Category harmonizer (earlier version)', icon: 'equal', nav: false, pipe: false,
-    desc: 'Works on any column. It reads each column first, then sorts its values into categories using a template: ready-made ones for smoking, race, ethnicity, sex, yes/no and alcohol, or your own. Edit any template (rename, merge, add categories and spellings), build one from a column, save it and reuse it.',
-    inputs: [{ key: 'main', label: 'Table' }],
-    params: [{ key: 'cols', label: 'Columns (blank = every column that holds categories)', type: 'cols' },
-      { key: 'unk', label: 'Unknown, declined, not stated', type: 'select', def: 'cat', options: [['cat', 'Keep as their own category'], ['blank', 'Make them blank']] },
-      { key: 'blanks', label: 'Turn NA, N/A, ".", "-" and null into blanks', type: 'bool', def: true },
-      { key: 'num9', label: 'Also treat 99, 999, -999, 9999 as missing', type: 'bool', def: false },
-      { key: 'unmatched', label: 'Values no rule matched', type: 'select', def: 'keep', options: [['keep', 'Keep them as written (listed for review)'], ['blank', 'Make them blank'], ['Other', 'Call them Other']] },
-      { key: 'fuzzy', label: 'Fix typos and group close spellings', type: 'select', def: 'normal', options: [['normal', 'Yes (1 to 2 letters off)'], ['loose', 'Yes, more loosely'], ['off', 'No, exact spelling only (case and spacing still ignored)']] },
-      { key: 'raceStd', hide: true, label: 'Race categories', type: 'select', def: '1997', options: [['1997', '1997 federal standard (5 races; Hispanic is an ethnicity)'], ['2024', '2024 federal standard (adds Hispanic or Latino, and Middle Eastern or North African)']] },
-      { key: 'multi', hide: true, label: 'Cells naming several races', type: 'select', def: 'more', options: [['more', 'More than one race'], ['list', 'Keep the list, e.g. Asian; White']] },
-      { key: 'split', label: 'Also add a yes/no column for each race named', type: 'bool', def: false },
-      { key: 'smk', hide: true, label: 'Smoking groups', type: 'select', def: '3', options: [['3', 'Never, Former, Current, Unknown'], ['ever', 'Never, Ever, Unknown']] },
-      { key: 'style', label: 'Yes/no and sex columns', type: 'select', def: 'words', options: [['words', 'Words: Yes / No, Female / Male'], ['codes', 'Numbers: Yes = 1, No = 0, Female = 1, Male = 0']] },
-      { key: 'case', label: 'Other columns: how to write each group', type: 'select', def: 'keep', options: [['keep', 'As most rows write it'], ['title', 'Title Case'], ['lower', 'lower case'], ['upper', 'UPPER CASE']] },
-      { key: 'minn', label: 'Other columns: group values with fewer rows than this as Other (0 = off)', type: 'num', def: 0 },
-      { key: 'out', label: 'Write the result', type: 'select', def: 'replace', options: [['replace', 'In place of the column'], ['add', 'As a new column next to it']] },
-      { key: 'custom', label: 'Quick replacements, one per line: from = to', type: 'textarea', def: '', help: 'Applies to every chosen column. Use "Column: from = to" for one column. Leave "to" empty to make a value blank. Changes you make in the table under the results are kept too.' },
-      { key: 'map', label: 'Your mapping', type: 'list', hide: true, def: [] }, { key: 'kinds', label: 'Column kinds', type: 'obj', hide: true, def: null }, { key: 'tpl', label: 'Templates', type: 'obj', hide: true, def: null },
-      // settings of the old Free-text recoder, so its saved pipelines still run
-      { key: 'col', type: 'text', hide: true, def: '' }, { key: 'preset', type: 'text', hide: true, def: '' }, { key: 'rules', type: 'text', hide: true, def: '' }, { key: 'other', type: 'text', hide: true, def: '' }, { key: 'name', type: 'text', hide: true, def: '' }, { key: 'missing', type: 'bool', hide: true, def: true }],
-    run(I, P) {
-      const t = RT.copy(I.main);
-      const kinds = { ...(P.kinds || {}) }; const tpls = P.tpl && typeof P.tpl === 'object' ? P.tpl : {};
-      let cols = P.cols && P.cols.length ? P.cols.slice() : [];
-      let outMode = P.out, unmatched = P.unmatched;
-      if (P.col) { // old recoder step
-        if (!cols.length) cols = [P.col];
-        if (P.preset) kinds[P.col] = P.preset === 'custom' ? 'generic' : P.preset;
-        if (P.name) outMode = 'add';
-        if (P.other) unmatched = P.other === 'flag' ? 'blank' : P.other;
-      }
-      const kw = []; for (const line of RT.lines(P.rules)) { const m = line.match(/^([^:=]+)[:=](.*)$/); if (m) kw.push([m[1].trim(), m[2].split(',').map((w) => HM.norm(w)).filter(Boolean)]); }
-      // your mapping: rows from the table under the results, then quick replacements
-      const maps = new Map(); const mapFor = (c) => { const k = c.toLowerCase(); if (!maps.has(k)) maps.set(k, new Map()); return maps.get(k); };
-      for (const r of (Array.isArray(P.map) ? P.map : [])) if (r && r.from != null) mapFor(String(r.col || '*')).set(HM.norm(r.from), r.to == null ? '' : String(r.to));
-      for (const l of RT.lines(P.custom)) { const m = l.match(/^(?:([^:=]+):\s*)?(.*?)\s*=\s*(.*)$/); if (m) mapFor(m[1] ? m[1].trim() : '*').set(HM.norm(m[2]), m[3].trim()); }
-      const auto = !cols.length;
-      if (auto) cols = t.cols.slice();
-      const opt = { unk: P.unk, blanks: P.blanks !== false && P.missing !== false, num9: !!P.num9, fuzzy: P.fuzzy || 'normal', raceStd: P.raceStd, multi: P.multi, smk: P.smk, case: P.case === 'keep' ? '' : P.case, minn: +P.minn || 0, kw };
-      const results = [], clean = [];
-      for (const c of cols) {
-        const j = RT.ci(t, c); if (j < 0) continue;
-        const um = new Map([...(maps.get('*') || new Map()), ...(maps.get(c.toLowerCase()) || new Map())]);
-        const tp = tpls[c] || tpls[t.cols[j]] || null; const chosen = !!(tp || kinds[c]);
-        const res = HM.column(c, t.rows.map((r) => r[j]), { ...opt, kind: kinds[c] || 'auto', tpl: tp, map: um });
-        if (auto && res.kind === 'skip' && !chosen) continue;
-        if (auto && !chosen && res.kind === 'yesno' && res.rows.every((r) => r.raw === '0' || r.raw === '1')) { clean.push(c + ' (coded 1/0)'); continue; } // already coded, keep numbers for analysis
-        if (auto && !chosen && !res.profile.changed && !res.profile.unmatched && !res.profile.notStated && !res.profile.blankCodes) { clean.push(c); continue; } // already tidy
-        results.push({ col: t.cols[j], j, res });
-      }
-      const valueRows = [], profRows = [], unRows = [], blocks = [], mapOut = [];
-      let changedRows = 0, unmatchedRows = 0, notStated = 0, before = 0, after = 0;
-      const addCols = [];
-      for (const { col, j, res } of results) {
-        const lookup = new Map(res.rows.map((r) => [r.raw, r]));
-        const codes = P.style === 'codes' && (res.kind === 'sex' || res.kind === 'yesno');
-        const conv = (v) => { if (!codes) return v; if (res.kind === 'yesno') return v === 'Yes' ? 1 : v === 'No' ? 0 : v; return v === 'Female' ? 1 : v === 'Male' ? 0 : v; };
-        const vals = t.rows.map((r) => {
-          const cell = r[j]; if (cell == null || String(cell).trim() === '') return null;
-          const x = lookup.get(RT.str(cell).replace(/\s+/g, ' ').trim()); if (!x) return cell;
-          if (x.to === undefined) return unmatched === 'blank' ? null : unmatched === 'Other' ? 'Other' : x.raw;
-          return x.to == null ? null : conv(x.to);
-        });
-        if (outMode === 'add' || P.name) addCols.push([P.name && P.col === col ? P.name : `${col} (harmonized)`, j, vals]); else t.rows.forEach((r, i) => { r[j] = vals[i]; });
-        if (P.split && res.kind === 'race') {
-          const seen = new Set(); for (const x of res.rows) for (const c of (x.parts && x.parts.length ? x.parts : [x.to])) if (c) seen.add(c);
-          const cats = res.cats.filter((x) => seen.has(x) && !/^(More than one|Unknown)/.test(x));
-          for (const cat of cats) addCols.push([`${col}: ${cat}`, j, t.rows.map((r, i) => { const x = lookup.get(RT.str(I.main.rows[i][j]).replace(/\s+/g, ' ').trim()); if (!x || x.to == null || x.how === 'notstated') return null; const parts = x.parts && x.parts.length ? x.parts : [x.to]; return parts.includes(cat) ? 'Yes' : 'No'; })]);
-        }
-        const p = res.profile; before += p.distinctBefore; after += p.distinctAfter; unmatchedRows += p.unmatched; notStated += p.notStated; changedRows += p.changed;
-        for (const r of res.rows) {
-          if (res.kind === 'skip' && r.how === 'same') continue;
-          valueRows.push([col, res.tpl.name, r.raw, r.n, r.to === undefined ? (unmatched === 'blank' ? '(blank)' : unmatched === 'Other' ? 'Other' : `${r.raw} (no match)`) : r.to == null ? '(blank)' : r.to, HOW[r.how] || r.how, r.why]);
-          if (r.to === undefined) unRows.push([col, r.raw, r.n, r.why]);
-          if (r.to !== undefined && r.how !== 'same') mapOut.push({ col, from: r.raw, to: r.to == null ? '' : r.to });
-        }
-        profRows.push([col, res.tpl.name, res.kindWhy, p.rows, p.empty, p.blankCodes, p.notStated, p.distinctBefore, p.distinctAfter, p.unmatched]);
-        blocks.push({ col, kind: res.kind, tpl: res.tpl, chosen: !!(tpls[col]), kindName: res.tpl.name, kindWhy: res.kindWhy, cats: res.cats, profile: p,
-          rows: res.rows.slice(0, 300).map((r) => [r.raw, r.n, r.to === undefined ? null : r.to == null ? '' : r.to, r.how, r.why, r.to === undefined]), more: Math.max(0, res.rows.length - 300),
-          counts: (() => { const m = new Map(); for (const r of res.rows) { const k = r.to === undefined ? '(no match)' : r.to == null ? '(blank)' : r.to; m.set(k, (m.get(k) || 0) + r.n); } return [...m].sort((a, b) => b[1] - a[1]).slice(0, 12); })() });
-      }
-      // add new columns right after their source, last first so positions hold
-      addCols.sort((a, b) => b[1] - a[1]);
-      const byPos = new Map(); for (const [name, j, vals] of addCols) { if (!byPos.has(j)) byPos.set(j, []); byPos.get(j).push([name, vals]); }
-      for (const [j, list] of [...byPos].sort((a, b) => b[0] - a[0])) {
-        const names = list.map((x) => x[0]), valsets = list.map((x) => x[1]);
-        t.cols.splice(j + 1, 0, ...names); t.rows.forEach((r, i) => r.splice(j + 1, 0, ...valsets.map((v) => v[i])));
-      }
-      const extras = [{ name: 'Value map', table: RT.table(['Column', 'Template', 'Value as written', 'Rows', 'Becomes', 'How', 'Why'], valueRows) },
-        { name: 'Column profile', table: RT.table(['Column', 'Template', 'Why this template', 'Rows', 'Empty cells', 'Missing codes made blank', 'Not stated', 'Different values before', 'Different values after', 'Rows with no match'], profRows) }];
-      if (unRows.length) extras.push({ name: 'Values with no match', table: RT.table(['Column', 'Value as written', 'Rows', 'Why'], unRows) });
-      const enc = new TextEncoder();
-      return { table: t, extras,
-        report: [RT.tiles([[results.length, 'columns'], [`${before} → ${after}`, 'different values, before → after'], [changedRows, 'rows changed'], [notStated, 'rows not stated'], [unmatchedRows, 'rows with no match']]),
-          results.length ? { type: 'mapedit', cols: blocks, premade: HM.PREMADE } : RT.note('No columns with categories were found. Choose columns above.'),
-          results.length ? { type: 'files', files: [{ label: 'Save this mapping (.json)', name: 'harmonizer-mapping.json', mime: 'application/json', data: enc.encode(HM.mapToJson(mapOut)) }, { label: 'Save the templates used (.json)', name: 'harmonizer-templates.json', mime: 'application/json', data: enc.encode(JSON.stringify({ kind: 'tal-harmonizer-templates', version: 1, note: 'Category names and the spellings each one takes. Check that no spelling identifies a person before sharing this file.', templates: results.map((x) => ({ ...HM.tidyTemplate(x.res.tpl), column: x.col })) }, null, 1)) }] } : RT.note(''),
-          RT.note(`${unRows.length ? `${unmatchedRows} rows (${unRows.length} different values) matched no rule; they are marked in the table above and listed in "Values with no match". ` : ''}The mapping file lists each value as written and what it becomes, so it can be loaded for the next export. It holds the values from this table: check that none identifies a person before sharing it.`)],
-        log: [...(clean.length ? [`Already tidy, left as they are: ${clean.join(', ')}.`] : [])].concat(results.map(({ col, res }) => `${col}: ${res.kindWhy}; ${res.profile.distinctBefore} different values became ${res.profile.distinctAfter}.`)) };
-    },
-  });
-  // the Free-text recoder is now part of the harmonizer; old saved pipelines and links still work
-  RT.byId.recode = harmTool;
-  // Dec 16: settings saved before Dec 15 must not run around approval. The earlier engine is kept only to read, on a copy of the table,
-  // what it would have written (for the migration preview); its result is never returned. Every call by its old names
-  // ("harmonize-v1", "recode") goes through the approval-controlled harmonizer.
-  const legacyRun = harmTool.run;
-  harmTool.params.push({ key: 'recipes', type: 'obj', hide: true, def: null, label: 'recipes' }, { key: 'migration', type: 'obj', hide: true, def: null, label: 'migration' });
-  harmTool.run = (I, P, ctx) => RT.byId.harmonize.run(I, { ...P, legacyTool: P.legacyTool || true }, ctx);
-  RT.RECODE_PRESETS = HM.KINDS;
   /* The harmonizer: one flow for every column, no column types (Dec 15 redesign).
      1 pick columns, 2 see the groups, 3 edit them, 4 name number codes, 5 optional name suggestions, 6 recipe, 7 output and log. */
   const GHOW = { recipe: 'Your recipe', spelling: 'Same words', same: 'Same name', typo: 'Close spelling (check)', abbrev: 'Short form (check)', contains: 'Contains the name (check)', rule: 'Ready-made list (check)', wordorder: 'Same words, other order (check)', ambiguous: 'Fits more than one category', origin: 'A nationality or place, not a race', censored: 'A limit such as <5 (check)', range: 'In this range', unsorted: 'Not sorted yet', blank: 'Missing', notstated: 'Not stated', misscode: 'Missing code', code: 'Number code' };
   RT.HARM_GHOW = GHOW;
-  const LEG_DEF = Object.fromEntries(harmTool.params.map((p) => [p.key, p.def]));
-  const legacy = (P) => !P.recipes && !!(P.col || P.preset || P.rules || P.custom || P.split || (P.tpl && Object.keys(P.tpl).length) || (P.kinds && Object.keys(P.kinds).length) || (Array.isArray(P.map) && P.map.length)
-    || (P.style && P.style !== 'words') || (P.raceStd && P.raceStd !== '1997') || P.unk === 'blank' || (P.case && P.case !== 'keep') || +P.minn > 0 || (P.unmatched && P.unmatched !== 'keep'));
   const hid = (key, type, def) => ({ key, type, hide: true, def, label: key });
   const cellStr = (v) => (v == null ? null : RT.str(v));
-  // ---------- migration of settings saved before Dec 15 ----------
-  const MIG_COLS = ['Column', 'Migration status', 'Approval status', 'Mapping version', 'Data fingerprint', 'Earlier settings fingerprint', 'Flags for manual review', 'Migrated at', 'Approved at'];
-  const MISS_CAT = /^(unknown|unknown or not reported|not reported|not stated|not recorded|declined|refused|missing|prefer not to say|unknown or declined)$/i;
-  const NOT_LEG = ['recipes', 'migration', 'legacyTool'];
-  const migratePreview = (I, P) => {
-    const T0 = I.main; const t = RT.copy(T0);
-    const Q = { ...LEG_DEF }; for (const [k, v] of Object.entries(P)) if (v != null && v !== '') Q[k] = v;
-    for (const k of NOT_LEG) delete Q[k];
-    const settingsPrint = 's' + Core.hash(Core.stable(Q));
-    const tool = typeof P.legacyTool === 'string' && P.legacyTool ? P.legacyTool : (Q.col || Q.preset) && !(Q.cols && Q.cols.length) ? 'recode' : 'harmonize';
-    const from = tool === 'recode' ? 'Free-text recoder' : 'earlier harmonizer';
-    // what the earlier engine would write, read on a copy and never returned
-    let L = null, lerr = '';
-    try { L = legacyRun({ ...I, main: RT.copy(T0) }, { ...Q }); } catch (e) { lerr = e.message || String(e); }
-    const vm = L && Array.isArray(L.extras) ? L.extras.find((e) => e.name === 'Value map') : null;
-    const VC = vm ? vm.table.cols : []; const vi = (n) => VC.indexOf(n);
-    const vrows = vm ? vm.table.rows : [];
-    const cols = [];
-    for (const r of vrows) { const j = RT.ci(t, RT.str(r[vi('Column')])); if (j >= 0 && !cols.includes(t.cols[j])) cols.push(t.cols[j]); }
-    if (!vm) for (const c of [...(Array.isArray(Q.cols) ? Q.cols : []), Q.col].filter(Boolean)) { const j = RT.ci(t, c); if (j >= 0 && !cols.includes(t.cols[j])) cols.push(t.cols[j]); }
-    const okRows = !!(L && L.table && L.table.rows.length === T0.rows.length);
-    const added = okRows ? L.table.cols.filter((c) => RT.ci(T0, c) < 0) : [];
-    const key = (v) => (v == null ? '' : HM.clean(String(v)));
-    const recipes = {}, columns = [], prevRows = [];
-    for (const col of cols) {
-      const j = RT.ci(t, col); const cells = t.rows.map((r) => cellStr(r[j]));
-      const flags = [];
-      const mine = vrows.filter((r) => RT.lc(RT.str(r[vi('Column')])) === RT.lc(col));
-      // where the earlier engine wrote this column: in place, under its own new name, or next to it
-      let wcol = col;
-      if (Q.name && RT.lc(Q.col) === RT.lc(col)) { wcol = added.find((c) => RT.lc(c) === RT.lc(Q.name)) || null; flags.push(`The ${from} wrote this column into a new column named "${Q.name}". The new harmonizer writes in place of the column or as "${col} (harmonized)".`); }
-      else if (Q.out === 'add') { wcol = added.find((c) => RT.lc(c).startsWith(RT.lc(col)) && !/[:_]/.test(c.slice(col.length))) || null; flags.push(`The ${from} wrote the result as a new column next to "${col}". Choose "As a new column next to it" again if you want that.`); }
-      const wj = okRows && wcol ? RT.ci(L.table, wcol) : -1;
-      const wrote = new Map();
-      if (wj >= 0) T0.rows.forEach((r, i) => { const k = key(r[j]); if (k && !wrote.has(k)) { const v = L.table.rows[i][wj]; wrote.set(k, v == null ? '' : RT.str(v)); } });
-      if (!okRows) flags.push(lerr ? `The earlier settings could not be read (${lerr}), so the preview cannot show what they wrote.` : 'The earlier settings changed the number of rows, so the preview cannot line them up.');
-      // categories named by what the earlier engine wrote; only spellings you wrote yourself are kept as yours
-      const cats = [], byName = new Map(), toOf = new Map(), multiEx = [], blanked = [], missWords = new Set();
-      const tplMine = Q.tpl && typeof Q.tpl === 'object' && Object.keys(Q.tpl).some((k) => RT.lc(k) === RT.lc(col));
-      for (const r of mine) {
-        const raw = key(r[vi('Value as written')]); const to = String(r[vi('Becomes')] == null ? '' : r[vi('Becomes')]).trim(); const how = RT.str(r[vi('How')] || '');
-        if (!raw) continue;
-        if (how === HOW.multi) { multiEx.push(raw); continue; }
-        if (!to || to === '(blank)') { if (how !== HOW.notstated && how !== HOW.blank) blanked.push(raw); continue; }
-        if (how === HOW.notstated || MISS_CAT.test(to)) { if (wrote.get(raw)) missWords.add(wrote.get(raw)); continue; }
-        if (!byName.has(RT.lc(to))) { const c = { name: to, values: [], code: '' }; byName.set(RT.lc(to), c); cats.push(c); }
-        if (how === HOW.yours || (how === HOW.template && tplMine)) byName.get(RT.lc(to)).values.push(raw);
-        toOf.set(raw, to);
-      }
-      // earlier codes (such as 1 and 0) are carried over as codes, read from what the earlier engine actually wrote
-      let output = 'name';
-      if (Q.style && Q.style !== 'words') {
-        for (const c of cats) { const ws = new Set([...toOf].filter(([, to]) => to === c.name).map(([raw]) => wrote.get(raw)).filter((v) => v != null)); if (ws.size === 1) { const v = [...ws][0]; if (v !== '' && v !== c.name) c.code = v; } }
-        if (cats.some((c) => c.code)) { output = 'code'; const no = cats.filter((c) => !c.code).map((c) => c.name); if (no.length) flags.push(`The earlier settings wrote codes for some categories but none for ${no.join(', ')}. Choose their codes.`); }
-      }
-      if (+Q.minn > 0) flags.push(`The earlier settings put answers seen fewer than ${+Q.minn} times into "Other". The new harmonizer never merges answers by how often they occur: decide where they go.`);
-      if (Q.unmatched && Q.unmatched !== 'keep') flags.push(`The earlier settings made answers that matched nothing ${Q.unmatched === 'blank' ? 'blank' : `"${Q.other || 'Other'}"`}. The new harmonizer keeps them in "Not sorted yet" until you decide.`);
-      if (Q.split && /race|ethnic/i.test(col)) flags.push('The earlier settings added a yes/no (0/1) column for each race. In the new harmonizer you choose 0/1 columns in Codes; check how several races in one cell should count.');
-      if (Q.case && Q.case !== 'keep') flags.push(`The earlier settings changed letter case (${Q.case}). Category names are now written exactly as you name them.`);
-      if (blanked.length) flags.push(`The earlier settings made ${blanked.length} ${blanked.length === 1 ? 'answer' : 'answers'} blank that are not missing answers (for example "${blanked[0]}"). Decide whether they are missing or belong to a category.`);
-      if (multiEx.length) flags.push(`Cells with several answers (for example "${multiEx[0]}") were written as one category. Choose how several answers in one cell are read.`);
-      if (missWords.size) flags.push(`The earlier settings wrote missing answers as words (${[...missWords].slice(0, 3).map((x) => `"${x}"`).join(', ')}). The proposal leaves them blank until you choose how missing answers are written.`);
-      const recipe = HM.tidyRecipe({ src: 'mine', groups: cats.map((c) => ({ name: c.name, values: c.values, code: c.code })), output, missingOut: 'blank', origin: { from, tool, settings: settingsPrint, engine: 'harmonize-v1' } });
-      recipes[col] = recipe;
-      // the new proposal next to the earlier result, entry by entry
-      const res = HM.groupColumn(cells, { recipe, fuzzy: P.fuzzy, num9: !!P.num9, colName: col, parseDate: (s) => RT.date(s) });
-      const prop = new Map(); for (const g of res.groups || []) for (const v of g.values) prop.set(v[0], { g, how: v[2] });
-      const counts = new Map(); for (const c of cells) { const k = key(c); if (k) counts.set(k, (counts.get(k) || 0) + 1); }
-      let diff = 0, review = 0;
-      for (const [raw, n] of [...counts].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))) {
-        const pr = prop.get(raw); const lw = wj >= 0 ? (wrote.has(raw) ? wrote.get(raw) : '') : null;
-        let np = 'Not sorted yet', nv = null, why = '';
-        if (pr && !pr.g.unsorted) {
-          if (pr.g.missing) { nv = res.missingOut === 'name' ? pr.g.name : ''; np = `${pr.g.name} (missing, written ${nv === '' ? 'blank' : `"${nv}"`})`; }
-          else { const cd = Core.codeOf(pr.g); const useCode = res.output === 'code' && cd != null && cd !== ''; nv = useCode ? String(cd) : pr.g.name; np = useCode ? `${cd} = ${pr.g.name}` : pr.g.name; }
-          if (HM.CHECK_HOWS.has(pr.how) || pr.how === 'ambiguous' || pr.how === 'origin') why = `a suggestion to confirm (${String(GHOW[pr.how] || pr.how).replace(/ \(check\)$/, '').toLowerCase()})`;
-        } else why = pr && pr.how === 'origin' ? 'not sorted yet: a nationality or place, not a race' : pr && pr.how === 'ambiguous' ? 'not sorted yet: fits more than one category' : 'not sorted yet';
-        const same = lw != null && nv != null && nv === lw;
-        if (!same) { diff++; if (!why) why = 'differs from the earlier result'; }
-        if (why) review++;
-        prevRows.push([col, raw, n, lw == null ? '(could not be read)' : lw === '' ? '(blank)' : lw, np, same ? 'Yes' : 'No', why ? `Yes: ${why}` : 'No']);
-      }
-      columns.push({ col, flags, status: flags.length ? 'Needs manual review' : 'Migrated, waiting for approval', differ: diff, review, wroteTo: wcol || '' });
-    }
-    const record = { from, tool, settings: settingsPrint, engine: Core.ENGINE, status: 'migrated', columns: columns.map((c) => ({ col: c.col, status: c.status, flags: c.flags.slice() })) };
-    const migration = { from, tool, settingsPrint, recipes, columns, record };
-    const intro = `These settings were saved by the ${from} before Dec 15. They no longer run on their own, and nothing in this table was changed.`;
-    if (!cols.length) return { table: t, tableName: 'Unchanged', extras: [], migration, report: [RT.note(`${intro} They change no column of this table, so there is nothing to migrate.`)], log: [`Settings from the ${from}: they change no column of this table. Nothing was changed.`] };
-    const out = RT.byId.harmonize.run(I, { ...P, cols, recipes, migration: null, legacyTool: '', out: 'replace' });
-    const tl = (out.extras.find((e) => e.name === 'Transformation log') || { table: { rows: [] } }).table.rows;
-    const logRows = columns.map((c) => { const r = tl.find((x) => x[0] === c.col) || []; return [c.col, c.status, 'Waiting for approval', r[3] || '', r[4] || '', settingsPrint, c.flags.join(' | ') || 'None', 'Not yet: saved when you first edit or approve', '']; });
-    out.extras.unshift({ name: 'Migration preview', table: RT.table(['Column', 'Value as written', 'Rows', 'Earlier harmonizer wrote', 'New proposal', 'Same?', 'Needs review'], prevRows) },
-      { name: 'Migration log', table: RT.table(MIG_COLS, logRows) });
-    out.table = t; out.tableName = 'Unchanged'; out.migration = migration;
-    const nFlag = columns.filter((c) => c.flags.length).length;
-    out.report = [RT.note(`${intro} Each column below shows the new proposal; the "Migration preview" sheet puts it next to what the earlier settings wrote. Check and approve each column to apply it.${nFlag ? ` ${nFlag} ${nFlag === 1 ? 'column is' : 'columns are'} flagged for manual review (see "Migration log").` : ''}`), ...out.report];
-    out.log = [`Settings from the ${from} (fingerprint ${settingsPrint}) were not run. Nothing was changed; ${cols.length} ${cols.length === 1 ? 'column waits' : 'columns wait'} for approval.`, ...columns.flatMap((c) => c.flags.map((f) => `${c.col}: ${f}`)), ...out.log];
-    return out;
-  };
+  const OLDSET = 'This step was saved with an earlier version of the harmonizer. TAL no longer reads those settings, so they were left out. Choose the columns, check the groups and approve them again.';
   RT.tool({
     id: 'harmonize', group: 'clean', name: 'Category harmonizer', icon: 'equal',
     desc: 'Turns any column into clean categories, then into the codes you choose: words, several answers per cell, numbers into ranges and dates into periods.',
@@ -1645,15 +1475,9 @@ nextstellis|estetrol+drospirenone`;
       { key: 'fuzzy', label: 'Group close spellings and short forms', type: 'select', def: 'normal', options: [['normal', 'Yes (1 to 2 letters off)'], ['loose', 'Yes, more loosely'], ['off', 'No, same words only']] },
       { key: 'num9', label: 'Treat 99, 999, -999 and 9999 as missing', type: 'bool', def: false },
       { key: 'out', label: 'Write the result', type: 'select', def: 'replace', options: [['replace', 'In place of the column'], ['add', 'As a new column next to it']] },
-      hid('recipes', 'obj', null), hid('migration', 'obj', null), hid('legacyTool', 'text', ''),
-      // settings of the earlier harmonizer and the Free-text recoder, so their saved pipelines still run
-      hid('col', 'text', ''), hid('preset', 'text', ''), hid('rules', 'text', ''), hid('other', 'text', ''), hid('name', 'text', ''), hid('custom', 'text', ''), hid('missing', 'bool', true),
-      hid('tpl', 'obj', null), hid('kinds', 'obj', null), hid('map', 'list', []), hid('split', 'bool', false), hid('style', 'text', ''), hid('raceStd', 'text', ''), hid('multi', 'text', ''), hid('smk', 'text', ''),
-      hid('unk', 'text', ''), hid('blanks', 'bool', true), hid('unmatched', 'text', ''), hid('case', 'text', ''), hid('minn', 'num', 0)],
+      hid('recipes', 'obj', null), hid('oldset', 'bool', false)],
     run(I, P) {
       if (!['normal', 'loose', 'off'].includes(P.fuzzy)) P = { ...P, fuzzy: 'normal' };
-      // settings saved by the earlier harmonizer or the Free-text recoder: never run, only previewed next to the new proposal
-      if (!P.recipes && (legacy(P) || P.legacyTool)) return migratePreview(I, P);
       const t = RT.copy(I.main);
       const recs = P.recipes && typeof P.recipes === 'object' ? P.recipes : {};
       const want = (P.cols && P.cols.length ? P.cols : Object.keys(recs)).map((c) => { const j = RT.ci(t, c); return j < 0 ? null : t.cols[j]; }).filter(Boolean);
@@ -1663,7 +1487,7 @@ nextstellis|estetrol+drospirenone`;
         const items = t.cols.map((c, j) => ({ col: c, ...HM.profileColumn(t.rows.map((r) => cellStr(r[j])), { num9: P.num9 }) }));
         const rank = (x) => (x.hint === 'text' ? 0 : x.hint === 'codes' ? 1 : 2);
         items.sort((a, b) => rank(a) - rank(b) || ((b.distinct - (b.groups || b.distinct)) - (a.distinct - (a.groups || a.distinct))));
-        return { table: t, tableName: 'Unchanged', extras: [], report: [...(goneRec.length ? [RT.note(`Saved settings name ${goneRec.map((c) => `"${c}"`).join(', ')}, which ${goneRec.length > 1 ? 'are' : 'is'} not in this table. Nothing was changed; choose the columns again.`)] : []), { type: 'hpick', cols: items }], log: [goneRec.length ? `Saved columns not in this table: ${goneRec.join(', ')}. Nothing was changed.` : 'No columns chosen yet, so nothing was changed.'] };
+        return { table: t, tableName: 'Unchanged', extras: [], report: [...(P.oldset ? [RT.note(OLDSET)] : []), ...(goneRec.length ? [RT.note(`Saved settings name ${goneRec.map((c) => `"${c}"`).join(', ')}, which ${goneRec.length > 1 ? 'are' : 'is'} not in this table. Nothing was changed; choose the columns again.`)] : []), { type: 'hpick', cols: items }], log: [goneRec.length ? `Saved columns not in this table: ${goneRec.join(', ')}. Nothing was changed.` : 'No columns chosen yet, so nothing was changed.'] };
       }
       const blocks = [], logRows = [], mapRows = [], addCols = [], recOut = [], bookRows = [], notes = [], valRows = [], missRows0 = [], trRows = [], dictRows = []; const allCols = t.cols.slice();
       let changed = 0, missRows = 0, checkN = 0, unsortedN = 0, applied = 0, waiting = 0, blocked = 0;
@@ -1742,25 +1566,48 @@ nextstellis|estetrol+drospirenone`;
           { name: 'Data dictionary', table: RT.table(['Column', 'From', 'Type', 'Values', 'Note'], dictRows) },
           { name: 'Transformation log', table: RT.table(['Column', 'Status', 'Applied', 'Mapping version', 'Data fingerprint', 'Approved at', 'Rows'], trRows) },
           { name: 'Reproducibility', table: RT.table(['Item', 'Value'], meta) }],
-        report: [RT.tiles([[applied, 'columns applied'], [waiting, 'waiting for approval'], [blocked, 'with blocking errors'], [changed, 'cells changed'], [unsortedN, 'not sorted'], [checkN, 'to confirm']]),
+        report: [...(P.oldset ? [RT.note(OLDSET)] : []), ...(waiting + blocked > 0 && !applied ? [RT.note('Nothing has been changed yet. Each column waits for your approval: open a column below, check its groups, then press "Approve this version".')] : []), RT.tiles([[applied, 'columns applied'], [waiting, 'waiting for approval'], [blocked, 'with blocking errors'], [changed, 'cells changed'], [unsortedN, 'not sorted'], [checkN, 'to confirm']]),
           { type: 'groups', cols: blocks, file: { name: 'harmonizer-recipe.json', mime: 'application/json', data: enc.encode(HM.recipesToJson(recOut)) } }],
         log: [...notes, ...blocks.map((b) => b.kind === 'keep' ? `${b.col}: left unchanged.` : `${b.col}: ${b.distinct} entries became ${b.groups.filter((g) => !g.missing && !g.unsorted && !g.multi).length} ${KW[b.kind] || 'categories'}${b.groups.some((g) => g.missing) ? ' and missing kinds' : ''}.`)] };
-      if (P.migration && typeof P.migration === 'object' && Array.isArray(P.migration.columns)) {
-        const M = P.migration;
-        const rows = M.columns.map((c) => { const r = trRows.find((x) => x[0] === c.col) || [];
-          return [c.col, M.status === 'migrated' ? (c.flags && c.flags.length ? 'Migrated, flagged for manual review' : 'Migrated') : String(M.status || ''), r[2] === 'Yes' ? 'Approved' : r.length ? `Waiting for approval (${r[1]})` : 'Not in this step', r[3] || '', r[4] || '', M.settings || '', (c.flags || []).join(' | ') || 'None', M.at || '', r[2] === 'Yes' ? r[5] || '' : '']; });
-        RES.extras.push({ name: 'Migration log', table: RT.table(MIG_COLS, rows) });
-        RES.log.push(`Migrated from the ${M.from || 'earlier harmonizer'} on ${M.at || 'an earlier date'}; earlier settings ${M.settings || ''}. Only approved columns are applied.`);
-      }
       return RES;
     },
   });
+  // Limits for values that cannot be real (or are almost surely a typing or unit error). They are not clinical cut-offs. Users can edit them.
+  const RANGES = `systolic, sbp = 40 to 300
+diastolic, dbp = 20 to 200
+pulse pressure = 5 to 200
+heart rate, pulse, hr = 20 to 300
+respiratory rate, resp rate = 4 to 80
+temperature, temp = 25 to 45 or 77 to 113
+spo2, o2 sat, oxygen saturation = 30 to 100 or 0.3 to 1
+bmi, body mass index = 8 to 100
+weight = 0.3 to 900
+weight kg = 0.3 to 400
+height = 0.3 to 250
+height cm = 20 to 250
+nihss = 0 to 42
+gcs, glasgow coma scale = 3 to 15
+mrs, modified rankin = 0 to 6
+moca, mmse = 0 to 30
+phq9 = 0 to 27
+gad7 = 0 to 21
+barthel = 0 to 100
+aspects = 0 to 10`;
+  const nameWords = (x) => ' ' + String(x).toLowerCase().replace(/([a-z])(\d)/g, '$1 $2').replace(/(\d)([a-z])/g, '$1 $2').replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
+  const parseRanges = (text) => RT.lines(text).map((l) => l.trim()).filter(Boolean).map((l) => {
+    const m = l.match(/^([^=]+)=(.+)$/), spans = m ? m[2].split(/\bor\b/i).map((x) => x.match(/^\s*(-?\d+(?:\.\d+)?)\s*(?:to|-|–)\s*(-?\d+(?:\.\d+)?)\s*$/i)) : [null];
+    const names = m ? m[1].split(',').map((x) => nameWords(x)).filter((x) => x.trim()) : [];
+    if (!names.length || spans.some((x) => !x || +x[1] > +x[2])) throw new Error(`Allowed ranges: TAL could not read "${l}". Write it like: systolic, sbp = 40 to 300`);
+    return { names, spans: spans.map((x) => [+x[1], +x[2]]) };
+  });
   RT.tool({
     id: 'logic', group: 'clean', name: 'Logic checker', icon: 'check',
-    desc: 'Catches impossible rows: discharge before admission, death before the index date, age over 110, dates in the future, blanks in required columns, and your own rules.',
-    inputs: [{ key: 'main', label: 'Table' }],
+    desc: 'Catches impossible rows: discharge before admission, death before the index date, age over 110, vital signs and scale scores outside their range, dates in the future, blanks in required columns, and your own rules.',
+    inputs: [{ key: 'main', label: 'Table' }, { key: 'list', label: 'Your allowed ranges (optional: column name, lowest, highest)', need: false }],
     params: [{ key: 'id', label: 'Row ID column (for the report)', type: 'col', guess: MRN },
       { key: 'auto', label: 'Built-in checks', type: 'bool', def: true, help: 'Future dates, dates before 1900, ages outside 0–110, negative weights or heights, start after end in columns named like admission/discharge or start/stop.' },
+      { key: 'lname', label: 'Your ranges: column name', type: 'col', of: 'list', ifIn: 'list', guess: /name|variable|column|measure|test|lab|item/i, not: /low|high|min|max/i }, { key: 'llo', label: 'Your ranges: lowest', type: 'col', of: 'list', ifIn: 'list', guess: /low|min/i }, { key: 'lhi', label: 'Your ranges: highest', type: 'col', of: 'list', ifIn: 'list', guess: /high|max|upper/i },
+      { key: 'ranges', label: 'Allowed ranges (column words = low to high)', type: 'textarea', def: RANGES, help: 'A value outside its range is flagged. The words are looked for in column names. Edit, add or delete lines; empty the box to turn this off. These are wide limits to catch errors, not clinical cut-offs.' },
       { key: 'rules', label: 'Your rules: a row is wrong if...', type: 'list', def: [], fields: [{ key: 'a', label: 'Column', type: 'col' }, { key: 'op', label: 'is', type: 'select', options: [['<', 'less than'], ['>', 'more than'], ['before', 'a date before'], ['after', 'a date after'], ['=', 'equal to'], ['!=', 'not equal to'], ['blank', 'blank'], ['notblank', 'not blank']] }, { key: 'b', label: 'Column (or leave and type a value)', type: 'col' }, { key: 'v', label: 'Value', type: 'text' }] },
       { key: 'action', label: 'Rows with problems', type: 'select', def: 'flag', options: [['flag', 'Keep and add an Issues column'], ['drop', 'Remove them']] }],
     run(I, P) {
@@ -1787,6 +1634,24 @@ nextstellis|estetrol+drospirenone`;
           if (n) laterDeaths.push(`${n} row${n > 1 ? 's have' : ' has'} ${t.cols[b]} after ${t.cols[a]}. This can be correct (a death found later), so these are not listed as issues; check that follow-up was updated.`);
         }
       }
+      let ownNote = ''; const ranged = [], unranged = []; const RG = P.ranges ? parseRanges(P.ranges) : [];
+      if (I.list) { // your own ranges: they win over a built-in range for the same column
+        const L = I.list, jn = RT.ci(L, P.lname), jl = RT.ci(L, P.llo), jh = RT.ci(L, P.lhi); if (jn < 0 || jl < 0 || jh < 0) throw new Error('Choose the name, lowest and highest columns of your allowed ranges.');
+        let ok = 0; const bad = [];
+        L.rows.forEach((r, i) => { const nm = nameWords(RT.str(r[jn])), a = RT.num(r[jl]), b = RT.num(r[jh]); if (!nm.trim() && RT.blank(r[jl]) && RT.blank(r[jh])) return; if (!nm.trim() || a == null || b == null || a > b) { bad.push(i + 1); return; } RG.push({ names: [nm], spans: [[a, b]], mine: true }); ok++; });
+        if (!ok) throw new Error('Your allowed ranges have no row with a name, a lowest and a highest number.');
+        ownNote = `Your allowed ranges: ${ok} read and used before the built-in ones.${bad.length ? ` ${bad.length} row${bad.length > 1 ? 's were' : ' was'} not usable (no name, no number, or lowest above highest): row ${bad.slice(0, 10).join(', ')}.` : ''}`;
+      }
+      if (RG.length) t.cols.forEach((c, j) => {
+        const mine = RG.some((g) => g.mine && g.names.includes(nameWords(c)));
+        if (j === iid || dcols.includes(j) || !mine && /change|diff|delta|loss|gain|z.?score|percentile|variab|date|time|unit|categor|class|method|source/i.test(c)) return;
+        const keys = [nameWords(c), nameWords(String(c).replace(/([a-z])([A-Z])/g, '$1 $2'))]; let best = null, len = 0;
+        for (const g of RG) for (const n of g.names) { const w = n.length + (g.mine ? 1e6 : 0); if (w > len && keys.some((k) => k.includes(n))) { best = g; len = w; } } // the most specific words win
+        const vals = t.rows.map((r) => RT.num(r[j]));
+        if (!best) { if (!/^age\b|age.?(at|years)|mrn|\bid\b/i.test(c) && vals.some((v) => v != null)) unranged.push(c); return; }
+        const spanText = best.spans.map(([a, b]) => `${a} to ${b}`).join(' or '); ranged.push(`${c} (${spanText})`);
+        vals.forEach((v, i) => { if (v == null || best.spans.some(([a, b]) => v >= a && v <= b)) return; const x = `${c} = ${v}`; if (!issues[i].includes(x)) issues[i].push(x); });
+      });
       (P.rules || []).forEach((R, k) => {
         const a = RT.ci(t, R.a), b = RT.ci(t, R.b);
         if (a < 0) { notRun.push(`Rule ${k + 1}: column "${R.a || '(none)'}" is not in the table`); return; } // L1
@@ -1810,6 +1675,10 @@ nextstellis|estetrol+drospirenone`;
       if (notRun.length) nts.push(`${notRun.length} rule${notRun.length > 1 ? 's were' : ' was'} not run: ${notRun.join('; ')}. Choose the column again.`);
       if (unreadable.length) nts.push(unreadable.join('. ') + '.');
       nts.push(...laterDeaths);
+      const few = (l) => l.slice(0, 15).join(', ') + (l.length > 15 ? ` and ${l.length - 15} more` : '');
+      if (ownNote) nts.push(ownNote);
+      if (ranged.length) nts.push(`Ranges checked: ${few(ranged)}.`);
+      if (RG.length && unranged.length) nts.push(`Number columns with no range, so not checked: ${few(unranged)}. Add a line under "Allowed ranges" to check them.`);
       if (plannedHits) nts.push(`${plannedHits} future date${plannedHits > 1 ? 's are' : ' is'} in columns whose name suggests a planned date (next, due, scheduled...). They are listed as issues (open choice, not yet decided).`);
       nts.push('"Row in table" counts the header as row 1 and assumes no earlier step removed rows.');
       return { table: out, extras: [{ name: 'Issues found', table: RT.table(['Row in table', 'ID', 'Issue'], list) }],
@@ -1842,11 +1711,14 @@ nextstellis|estetrol+drospirenone`;
       const BIG = 400; const blocks = new Map(); const add = (k, i) => { if (!k) return; (blocks.get(k) || blocks.set(k, []).get(k)).push(i); };
       ppl.forEach((p, i) => { if (p.d != null) add('d' + p.d, i); add('s' + soundex(p.l) + p.y, i); add('f' + soundex(p.f) + soundex(p.l), i); });
       // D3: a big block is split again by the sound of either name (so swapped first and last names still meet), never skipped silently
-      const bigDates = []; let skipped = 0;
+      const bigDates = []; let skipped = 0, exactOnly = 0;
       for (const [k, list] of [...blocks]) if (list.length > BIG) {
         blocks.delete(k); if (k[0] === 'd') bigDates.push([RT.iso(ppl[list[0]].d), list.length]);
         const sub = new Map(); for (const i of list) for (const n of new Set([soundex(ppl[i].f), soundex(ppl[i].l)])) if (n) (sub.get(n) || sub.set(n, []).get(n)).push(i);
-        for (const [n, l2] of sub) { if (l2.length > BIG) { skipped += l2.length; continue; } blocks.set(k + '/' + n, l2); }
+        for (const [n, l2] of sub) { if (l2.length <= BIG) { blocks.set(k + '/' + n, l2); continue; }
+          // still too big: compare only records with the same full name (in either order)
+          exactOnly += l2.length; const same = new Map(); for (const i of l2) { const g = [ppl[i].f, ppl[i].l].sort().join('|'); (same.get(g) || same.set(g, []).get(g)).push(i); }
+          for (const [g, l3] of same) { if (l3.length < 2) continue; if (l3.length > BIG) skipped += l3.length; else blocks.set(k + '/' + n + '/' + g, l3); } }
       }
       const digits1 = (x, y) => { const a = String(x), b = String(y); if (a.length !== b.length) return false; let n = 0; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) n++; return n === 1; }; // D6
       const placeholder = /\b(baby|infant|newborn|unknown|unk|test|patient|doe|twin)\b/;
@@ -1855,10 +1727,11 @@ nextstellis|estetrol+drospirenone`;
         for (let x = 0; x < list.length; x++) for (let y = x + 1; y < list.length; y++) {
           const a = ppl[list[x]], b = ppl[list[y]]; if (a.m === b.m) continue; // D2: RT.mrn keeps leading zeros, so "00123" and "123" are different MRNs
           if ((!a.f && !a.l) || (!b.f && !b.l)) continue; // D5: a blank name is never "the same name"
-          const nm = Math.max((jw(a.f, b.f) + jw(a.l, b.l)) / 2, (jw(a.f, b.l) + jw(a.l, b.f)) / 2 - 0.02);
           let dob = '', ds = 0;
           if (a.d != null && a.d === b.d) { dob = 'same'; ds = 1; } else if (a.y === b.y && a.mo === b.da && a.da === b.mo) { dob = 'day and month swapped'; ds = 0.85; } else if (a.y === b.y && a.mo === b.mo && Math.abs(a.da - b.da) <= 1) { dob = 'one day apart'; ds = 0.7; } else if (a.mo === b.mo && a.da === b.da && Math.abs(a.y - b.y) === 1) { dob = 'year off by one'; ds = 0.7; } else if (a.y != null && b.y != null && a.mo === b.mo && a.da === b.da && digits1(a.y, b.y)) { dob = 'year differs in one digit'; ds = 0.6; }
-          if (!ds || nm < min - (ds === 1 ? 0.05 : 0)) continue;
+          if (!ds) continue; // dates first: they are quick to compare
+          const nm = Math.max((jw(a.f, b.f) + jw(a.l, b.l)) / 2, (jw(a.f, b.l) + jw(a.l, b.f)) / 2 - 0.02);
+          if (nm < min - (ds === 1 ? 0.05 : 0)) continue;
           const sx = a.sx && b.sx && a.sx !== b.sx ? 'sex differs' : '';
           const twin = dob === 'same' && a.l && a.l === b.l && a.f !== b.f ? 'possible twins (same birth date and last name, different first name)' : ''; // R1, open question Q1: still listed, with this note
           const ph = placeholder.test(`${a.f} ${a.l}`) || placeholder.test(`${b.f} ${b.l}`) ? 'placeholder-like name' : '';
@@ -1872,7 +1745,9 @@ nextstellis|estetrol+drospirenone`;
       if (blankMrn) nts.push(RT.note(`${blankMrn} row${blankMrn > 1 ? 's have' : ' has'} no MRN and ${blankMrn > 1 ? 'were' : 'was'} not compared.`));
       if (noName) nts.push(RT.note(`${noName} record${noName > 1 ? 's have' : ' has'} no name and ${noName > 1 ? 'were' : 'was'} not compared (two blank names are never treated as the same name).`));
       if (bigDates.length) nts.push(RT.note(`Many records share these birth dates, which may be placeholders: ${bigDates.map(([d, n]) => `${d} (${n})`).join(', ')}. They were compared within groups of similar names.`));
-      if (skipped) nts.push(RT.note(`${skipped} record placements were in groups too big to compare (more than ${BIG} records with the same birth date and the same sounding name) and were not compared. Check these by hand.`));
+      if (exactOnly) nts.push(RT.note(`Some groups had more than ${BIG} records that sound alike (${exactOnly} record placements). Inside them only records with the same full name were compared, so spelling slips there can be missed.`));
+      { const lat = ppl.some((p) => /\p{Script=Latin}/u.test(p.f + p.l)), non = ppl.filter((p) => /\p{L}/u.test((p.f + p.l).replace(/\p{Script=Latin}/gu, ''))).length; if (lat && non) nts.push(RT.note(`${non} name${non > 1 ? 's are' : ' is'} not in Latin letters. The same person written in two alphabets is not found; check those by birth date.`)); }
+      if (skipped) nts.push(RT.note(`${skipped} record placements were in groups too big to compare (more than ${BIG} records with the same full name) and were not compared. Check these by hand.`));
       const tw = out.filter((r) => /possible twins/.test(r[9])).length;
       if (tw) nts.push(RT.note(`${tw} pair${tw > 1 ? 's look' : ' looks'} like possible twins and ${tw > 1 ? 'are' : 'is'} still listed with a note (open choice: list or leave out, not yet decided).`));
       return { table: RT.table(['MRN A', 'MRN B', 'Name A', 'Name B', 'Birth date A', 'Birth date B', 'Name similarity', 'Birth date', 'Score', 'Notes'], out),
@@ -1880,15 +1755,38 @@ nextstellis|estetrol+drospirenone`;
     },
   });
   // medication normalizer shared with exposure and adherence tools
-  function medNormalizer(customText) {
+  function ownDrugs(L, P) {
+    if (!L) return null;
+    const c = (k) => (P[k] ? RT.ci(L, P[k]) : -1), jn = c('lname'), jg = c('lgen'), jc = c('lcls'), jr = c('lgrp');
+    if (jn < 0 && jg < 0) throw new Error('Choose the name column or the generic name column of your drug list.');
+    const out = [], seen = new Map(); let skipped = 0, clash = 0; const s = (r, j) => (j < 0 || RT.blank(r[j]) ? '' : RT.str(r[j]).trim());
+    for (const r of L.rows) {
+      const nm = s(r, jn), gen = (jg < 0 ? '' : s(r, jg)).toLowerCase(), names = nm.split(/[,;\n]/).map((x) => x.trim()).filter(Boolean);
+      if (jg >= 0 ? !gen : !names.length) { skipped++; continue; }
+      const cls = s(r, jc), group = s(r, jr) || cls;
+      for (const x of jg >= 0 ? [...names, gen] : names) { const k = x.toLowerCase(), v = { generic: gen || k, cls, group }; if (seen.has(k)) { if (seen.get(k) !== v.generic) clash++; continue; } seen.set(k, v.generic); out.push([k, v]); }
+    }
+    if (!out.length) throw new Error('Your drug list has no names in the chosen columns.');
+    return { entries: out, note: `Your drug list: ${out.length.toLocaleString('en-US')} names read and checked before the built-in list.${skipped ? ` ${skipped} row${skipped > 1 ? 's' : ''} with no ${jg >= 0 ? 'generic name' : 'name'} skipped.` : ''}${clash ? ` ${clash} name${clash > 1 ? 's are' : ' is'} listed with two different generic names; the first was used.` : ''}` };
+  }
+  function medNormalizer(customText, own) {
     const idx = new Map(); const add = (k, v) => { k = k.toLowerCase().trim(); if (k && !idx.has(k)) idx.set(k, v); };
     for (const l of RT.lines(customText)) { const m = l.match(/^(.*?)\s*=\s*([^|]*)(?:\|([^|]*))?(?:\|(.*))?$/); if (m) add(m[1], { generic: m[2].trim().toLowerCase(), cls: (m[3] || '').trim(), group: (m[4] || m[3] || '').trim() }); } // M8: name = generic | class | group
+    const listed = new Set(), ownIdx = new Map();
+    if (own) { // a row with no class or group takes them from the built-in list when the generic name is there
+      const built = new Map(REF.DRUGS.split('\n').map((l) => l.split('|')).map(([g, cls, group]) => [g, { cls, group }]));
+      for (const [k, v0] of own.entries) { const b = !v0.cls && !v0.group && built.get(v0.generic); const v = b ? { ...v0, ...b } : v0; add(k, v); listed.add(k); ownIdx.set(k, v); }
+    }
     for (const l of REF.DRUGS.split('\n')) { const [g, cls, grp, br] = l.split('|'); const v = { generic: g, cls, group: grp }; add(g, v); if (g.includes('/')) add(g.split('/').reverse().join('/'), v); for (const b of (br || '').split(',')) add(b, v); } // M3: a listed combination in either order
-    const keys = [...idx.keys()].sort((a, b) => b.length - a.length); const single = keys.filter((k) => !k.includes('/')), combos = keys.filter((k) => k.includes('/'));
-    const cache = new Map();
-    return (raw) => {
+    const allKeys = [...idx.keys()].sort((a, b) => b.length - a.length);
+    // a listed name can only be in a text that has its first word, so a long list stays quick: only those names are tried, longest first
+    const TOK = /[\p{L}0-9]+/gu, TOKA = /[a-z0-9]+/g, byWord = new Map(); allKeys.forEach((k, q) => { const w = (k.match(TOK) || [])[0]; if (w) (byWord.get(w) || byWord.set(w, []).get(w)).push(q); });
+    const near = (s) => { const at = []; for (const w of new Set([...(s.match(TOK) || []), ...(s.match(TOKA) || [])])) if (byWord.has(w)) for (const q of byWord.get(w)) at.push(q); return at.sort((a, b) => a - b).map((q) => allKeys[q]); };
+    const names = () => [...idx].filter(([k]) => /^\p{L}+$/u.test(k)); const cache = new Map(); const LET = /[\p{L}0-9]/u;
+    const findWord = (m, k) => { let at = m.indexOf(k); while (at >= 0) { if (!LET.test(m[at - 1] || ' ') && !LET.test(m[at + k.length] || ' ')) return at; at = m.indexOf(k, at + 1); } return -1; };
+    const norm = (raw) => {
       const s = RT.lc(raw); if (!s) return {}; if (cache.has(s)) return cache.get(s);
-      let v = idx.get(s), parts = null;
+      let v = idx.get(s), parts = null; const keys = near(s), single = keys.filter((k) => !k.includes('/')), combos = keys.filter((k) => k.includes('/'));
       if (!v) {
         const sc = ' ' + s.replace(/\s*[-+&]\s*/g, '/').replace(/[^\p{L}0-9/ ]/gu, ' ').replace(/\s*\/\s*/g, '/').replace(/\s+/g, ' ') + ' ';
         const ck = combos.find((x) => sc.includes(' ' + x + ' ')); if (ck) v = idx.get(ck); // M3: "carbidopa-levodopa" = levodopa/carbidopa
@@ -1902,9 +1800,32 @@ nextstellis|estetrol+drospirenone`;
         }
         if (!v) { const s2 = ' ' + s.replace(/[^a-z0-9/ ]/g, ' ').replace(/\s+/g, ' ') + ' '; const k = keys.find((x) => s2.includes(' ' + x + ' ')); if (k) v = idx.get(k); }
       }
+      // two or more different listed drugs written in one cell ("aspirin 81 mg, clopidogrel 75 mg") are all returned
+      let many = null;
+      if (v) {
+        let m = ' ' + s.replace(/[^\p{L}0-9/]/gu, ' ') + ' '; const hit = [];
+        for (const k of keys) { let at; const kk = k.replace(/[^\p{L}0-9/]/gu, ' '); if (!kk.trim()) continue; while ((at = findWord(m, kk)) >= 0) { hit.push([at, kk.length, idx.get(k)]); m = m.slice(0, at) + '\u0001'.repeat(kk.length) + m.slice(at + kk.length); } }
+        hit.sort((a, b) => a[0] - b[0]);
+        const parts0 = (x) => x.generic.split(/\s*[/+]\s*/); const list = [], have = new Set();
+        hit.forEach(([at, len, x], q) => {
+          const pre = s.slice(0, Math.max(0, at - 1)); // m starts with one added space
+          if (q && /\b(replac\w*|instead of|in place of|(switched|changed) from|allerg\w*( to)?|intoleran\w*( to)?|formerly|previously|not|no|without|stop\w*|discontinue\w*|avoid\w*|hold\w*)[\s:(]*$/i.test(pre)) return;
+          if (parts0(x).every((g) => have.has(g))) return; parts0(x).forEach((g) => have.add(g)); list.push({ ...x, at: Math.max(0, at - 1), len });
+        });
+        const known = new Set(parts0(v)); if (list.length > 1 && [...have].some((g) => !known.has(g))) many = list;
+        else if (list.length === 1 && !v.generic.includes('/') && !v.combo && !have.has(v.generic)) { const { at, len, ...only } = list[0]; v = only; } // "aspirin, allergic to clopidogrel" is aspirin
+      }
+      if (many) {
+        const uq = (f) => [...new Set(many.map(f).filter(Boolean))].join(' + '); parts = [...new Set(many.flatMap((x) => x.generic.split(/\s*[/+]\s*/)))];
+        const text = many.map((x, q) => { const from = q ? x.at : 0, to = many[q + 1] ? many[q + 1].at : s.length; const d = RT.parseDose(s.slice(from, to)); return x.generic + (d.dose != null ? ` ${d.dose} ${d.unit}` : ''); }).join('; ');
+        v = { generic: many.map((x) => x.generic).join(' + '), cls: uq((x) => x.cls), group: uq((x) => x.group), combo: true, multi: true, list: many.map(({ generic, cls, group }) => ({ generic, cls, group })), text };
+      }
       const o = v ? { ...v, matched: true, ...(parts ? { parts } : {}), ...(v.combo || v.generic.includes('/') ? { combo: true } : {}) } : { generic: '', cls: '', group: '', matched: false };
       cache.set(s, o); return o;
     };
+    norm.names = () => { const a = names(); return a.length > 5000 ? a.filter(([k]) => !listed.has(k)) : a; }; // spelling help stays quick with a very long list
+    norm.own = (raw) => ownIdx.get(RT.lc(raw).trim()); norm.inGroup = (w) => { const x = RT.lc(w).trim(); return [...new Set([...ownIdx.values()].filter((v) => x && (v.cls.toLowerCase() === x || v.group.toLowerCase() === x)).map((v) => v.generic))]; };
+    return norm;
   }
   RT.medNormalizer = medNormalizer;
   // M1, M5: "three times daily", "every 8 hours", "every other day"; the more specific wordings come before "daily"
@@ -1921,40 +1842,46 @@ nextstellis|estetrol+drospirenone`;
   RT.tool({
     id: 'medsnorm', group: 'clean', name: 'Medication normalizer', icon: 'pill',
     desc: 'Maps brand names to generic names (Eliquis → apixaban), adds drug class and group (DOAC, statin, antiplatelet...), and reads dose, frequency and daily dose from text like "5 mg BID".',
-    inputs: [{ key: 'main', label: 'Medication list' }],
-    params: [{ key: 'col', label: 'Medication name column', type: 'col', guess: /drug|medic|^meds?\b|description|^(drug|med\w*).?name/i, need: true }, { key: 'sig', label: 'Dose or instructions column (optional)', type: 'col', guess: /sig|dose|instruction|strength|direction/i },
-      { key: 'custom', label: 'Your own mappings: name = generic | class | group', type: 'textarea', def: '', help: 'Checked first. Example: ASA 81 = aspirin | Antiplatelet | Antithrombotic (the group is optional; without it the class is used)' }],
+    inputs: [{ key: 'main', label: 'Medication list' }, DRUGLIST],
+    params: [{ key: 'col', label: 'Medication name column', type: 'col', guess: [...DRUGCOL, /description/i], not: NOTDRUG, need: true }, { key: 'sig', label: 'Dose or instructions column (optional)', type: 'col', guess: /sig|dose|instruction|strength|direction/i },
+      { key: 'custom', label: 'Your own mappings: name = generic | class | group', type: 'textarea', def: '', help: 'Checked first. Example: ASA 81 = aspirin | Antiplatelet | Antithrombotic (the group is optional; without it the class is used)' }, ...drugListParams()],
     run(I, P) {
-      const t = RT.copy(I.main), j = RT.ci(t, P.col), js = RT.ci(t, P.sig), norm = medNormalizer(P.custom);
+      const t = RT.copy(I.main), j = RT.ci(t, P.col), js = RT.ci(t, P.sig), own = ownDrugs(I.list, P), norm = medNormalizer(P.custom, own);
       const G = [], C = [], Gr = [], D = [], U = [], F = [], DD = [], PR = [], NT = [], DN = []; const un = new Map(); const byGroup = new Map();
       // shared fix H (Tool 12 M4), flag only: text that says the drug is not taken is marked; the drug is still mapped as before
       const NOTTAKEN = /\b(allerg\w*|intoleran\w*|stopped|discontinued|d\/c'?d|held|on hold|not taking|no longer|refused|declined|never took)\b|^\s*no\s+\w/i;
-      let blanks = 0, matched = 0, nCombo = 0, nDiff = 0, nRange = 0, nLiquid = 0;
+      let blanks = 0, matched = 0, nCombo = 0, nDiff = 0, nRange = 0, nLiquid = 0, nMulti = 0;
       for (const r of t.rows) {
         if (RT.blank(r[j])) blanks++;
-        const n = norm(r[j]); G.push(n.generic || ''); C.push(n.cls || ''); Gr.push(n.group || ''); if (n.matched) matched++; if (n.combo) nCombo++;
+        const n = norm(r[j]); G.push(n.generic || ''); C.push(n.cls || ''); Gr.push(n.group || ''); if (n.matched) matched++; if (n.multi) nMulti++; else if (n.combo) nCombo++;
         if (!n.matched && !RT.blank(r[j])) un.set(RT.str(r[j]), (un.get(RT.str(r[j])) || 0) + 1);
-        if (n.group) byGroup.set(n.group, (byGroup.get(n.group) || 0) + 1);
+        for (const g of n.multi ? new Set(n.list.map((x) => x.group).filter(Boolean)) : n.group ? [n.group] : []) byGroup.set(g, (byGroup.get(g) || 0) + 1);
         // M2: the dose in the instructions comes first; the strength in the name is used only when the instructions give none
         const name = RT.str(r[j]), sig = js >= 0 ? RT.str(r[js]) : '';
         const dn = RT.parseDose(name), ds = RT.parseDose(sig), both = RT.parseDose(`${name} ${sig}`);
         let d = both, note = [];
         if (js >= 0 && ds.dose != null) { d = { ...both, dose: ds.dose, unit: ds.unit, daily: ds.dose != null && both.perDay != null && !both.range ? RT.parseDose(`${sig} ${name.replace(/(\d+(?:\.\d+)?)\s*(mg|mcg|µg|ug|g|units?|iu|ml|meq)\b/gi, '')}`).daily : null };
-          if (dn.dose != null && (dn.dose !== ds.dose || dn.unit !== ds.unit)) { note.push(`name says ${dn.dose} ${dn.unit}, instructions say ${ds.dose} ${ds.unit}; instructions used`); nDiff++; } }
-        if (both.range) { note.push('dose range (for example 1-2 tablets): no daily dose'); nRange++; }
-        if (d.unit === 'ml' || both.conc) { note.push('liquid: dose in ml or a concentration, not converted to mg'); nLiquid++; } // M6, question Q2 open
+          if (dn.dose != null && (dn.dose !== ds.dose || dn.unit !== ds.unit)) { note.push(`name says ${dn.dose} ${dn.unit}, instructions say ${ds.dose} ${ds.unit}; instructions used`); if (!n.multi) nDiff++; } }
+        if (n.multi) { d = { dose: null, unit: '', perDay: null, daily: null, prn: both.prn }; note = [`${n.list.length} drugs in this cell: ${n.text}. Dose and frequency left blank; split the row to use them`]; }
+        else if (both.range) { note.push('dose range (for example 1-2 tablets): no daily dose'); nRange++; }
+        if (!n.multi && (d.unit === 'ml' || both.conc)) { note.push('liquid: dose in ml or a concentration, not converted to mg'); nLiquid++; } // M6, question Q2 open
         D.push(d.dose ?? ''); U.push(d.unit); F.push(d.perDay != null ? RT.round(d.perDay, 3) : ''); DD.push(d.daily ?? ''); PR.push(d.prn ? 'Yes' : ''); NT.push(n.matched && NOTTAKEN.test(`${name} ${sig}`) ? 'Check' : ''); DN.push(note.join('; '));
       }
       [['Generic name', G], ['Drug class', C], ['Drug group', Gr], ['Dose', D], ['Dose unit', U], ['Times per day', F], ['Daily dose', DD], ['As needed', PR], ['Possibly not taken', NT], ['Dose note', DN]].forEach(([n, v]) => RT.addCol(t, n, v)); const nNT = NT.filter(Boolean).length;
+      // close spellings of listed names, offered as ready-made mapping lines; never used without the user
+      const sugg = new Map(); { const keys = norm.names(); let k = 0; for (const raw of un.keys()) { if (++k > 2000) break; const w = RT.lc(raw).replace(/[^\p{L} ]/gu, ' ').split(/\s+/).filter((x) => x.length > 3); let best = 0, hit = null, word = ''; for (const x of w) for (const [n, v] of keys) { if (Math.abs(n.length - x.length) > 2 || n.length < 5) continue; const q = jw(x, n); if (q > best) { best = q; hit = v; word = x; } } if (hit && best >= 0.92) sugg.set(raw, `${word} = ${hit.generic} | ${hit.cls} | ${hit.group}`); } }
       const nDrugs = REF.DRUGS.split('\n').filter((l) => l.trim()).length;
       const nts = [];
       if (nNT) nts.push(RT.note(`${nNT} row${nNT > 1 ? 's mention' : ' mentions'} an allergy, a stop or "no" next to the drug. They are still mapped to the drug; "Possibly not taken" marks them for checking.`));
+      if (sugg.size) nts.push(RT.note(`${sugg.size} name${sugg.size > 1 ? 's look' : ' looks'} like a spelling slip. "Not recognised" has a mapping line for each; paste the right ones into "Your own mappings" and run again.`));
+      if (nMulti) nts.push(RT.note(`${nMulti} row${nMulti > 1 ? 's name' : ' names'} two or more separate drugs in one cell. All of them are in "Generic name", joined with "+". Dose columns are left blank there, and each drug's dose is in "Dose note".`));
       if (nCombo) nts.push(RT.note(`${nCombo} row${nCombo > 1 ? 's are combinations' : ' is a combination'} of two drugs, kept as one row with both generic names (open choice: one row, or a 0/1 column per drug, not yet decided).`));
       if (nDiff) nts.push(RT.note(`${nDiff} row${nDiff > 1 ? 's give' : ' gives'} a different dose in the name and the instructions. The instructions were used; see "Dose note".`));
       if (nRange) nts.push(RT.note(`${nRange} row${nRange > 1 ? 's give' : ' gives'} a dose range, so no daily dose was worked out.`));
       if (nLiquid) nts.push(RT.note(`${nLiquid} row${nLiquid > 1 ? 's are' : ' is'} liquid doses (ml or a concentration). Their daily dose is in ml, not mg, so don't add them to mg doses (open choice, not yet decided).`));
-      nts.push(RT.note(`The built-in list has ${nDrugs} drugs common in neurology and vascular research, not a full formulary. Add others as your own mappings.`));
-      return { table: t, extras: un.size ? [{ name: 'Not recognised', table: RT.table(['Medication text', 'Rows'], [...un].sort((a, b) => b[1] - a[1])) }] : [],
+      if (own) nts.push(RT.note(own.note));
+      nts.push(RT.note(`The built-in list has ${nDrugs} drugs common in neurology and vascular research, not a full formulary. Load your own drug list under Tables, or add single names as your own mappings.`));
+      return { table: t, extras: un.size ? [{ name: 'Not recognised', table: RT.table(['Medication text', 'Rows', 'Close spelling (paste into "Your own mappings" if right)'], [...un].sort((a, b) => b[1] - a[1]).map(([x, n]) => [x, n, sugg.get(x) || ''])) }] : [],
         report: [RT.tiles([[matched, 'rows recognised'], [un.size, 'names not recognised'], [blanks, 'blank rows']]), RT.bars('Rows per drug group', [...byGroup].sort((a, b) => b[1] - a[1])), ...nts] };
     },
   });

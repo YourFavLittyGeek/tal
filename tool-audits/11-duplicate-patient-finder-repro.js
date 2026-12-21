@@ -1,6 +1,6 @@
 // Tool 11 Duplicate patient finder repro checks. Made-up names and dates only. Run: node 11-duplicate-patient-finder-repro.js <path to source/app>
 const path = require('path'); const D = path.resolve(process.argv[2] || '.');
-const RT = require(path.join(D, 'core.js')); require(path.join(D, 'tools-a.js')); require(path.join(D, 'sample2.js'));
+const RT = require(path.join(D, 'core.js')); require(path.join(D, 'tools-a.js')); require(path.join(D, 'fixtures/sample2.js'));
 const COLS = ['MRN', 'First', 'Last', 'DOB', 'Sex'];
 const run = (rows, P = {}) => RT.runTool(RT.byId.dupes, { main: { cols: COLS, rows } }, { mrn: 'MRN', first: 'First', last: 'Last', dob: 'DOB', sex: 'Sex', min: 0.9, ...P }, {});
 const pairs = (o) => o.table.rows.length ? o.table.rows.map((r) => `${r[0]}~${r[1]} (${r[2]} / ${r[3]}, ${r[7]}, score ${r[8]}${r[9] ? ', ' + r[9] : ''})`).join(' ; ') : '(no pairs)';

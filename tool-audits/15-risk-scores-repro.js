@@ -1,6 +1,6 @@
 // Tool 15 Stroke and bleeding risk scores repro checks. Made-up patients only. Run: node 15-risk-scores-repro.js <path to source/app>
 const path = require('path'); const D = path.resolve(process.argv[2] || '.');
-const RT = require(path.join(D, 'core.js')); require(path.join(D, 'tools-a.js')); require(path.join(D, 'tools-b.js')); require(path.join(D, 'sample2.js'));
+const RT = require(path.join(D, 'core.js')); require(path.join(D, 'tools-a.js')); require(path.join(D, 'tools-b.js')); require(path.join(D, 'fixtures/sample2.js'));
 const T = (cols, rows) => ({ cols, rows });
 const run = (t, P = {}) => { const o = RT.runTool(RT.byId.riskscores, { main: t }, P, {}); const c = o.table.cols; return { o, rows: o.table.rows.map((r) => `${r[0]}: VASc ${r[c.indexOf('CHA2DS2-VASc')]}, HAS-BLED ${r[c.indexOf('HAS-BLED')]}`).join('; '), used: Object.entries(o.params || {}).filter(([, v]) => v).map(([k, v]) => k + '=' + v).join(', '), note: o.report[1].text || JSON.stringify(o.report[1]).slice(0, 200) }; };
 const R = {};

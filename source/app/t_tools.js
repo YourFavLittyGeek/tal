@@ -1,6 +1,6 @@
 // Remaining tool-by-tool fixes (tool-audits/04-27 audits), Dec 2026. One section per tool. Made-up data only.
 // Run: node t_tools.js
-const RT = require('./core.js'); try { require('./stats.js'); } catch (e) {} require('./tools-a.js'); require('./tools-b.js'); require('./sample2.js');
+const RT = require('./core.js'); try { require('./stats.js'); } catch (e) {} require('./tools-a.js'); require('./tools-b.js'); require('./fixtures/sample2.js');
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else fail++; console.log(`${c ? 'OK  ' : 'FAIL'} ${m}`); };
 const err = (f) => { try { f(); return ''; } catch (e) { return e.message; } };
 const T = (cols, rows) => ({ cols, rows });
@@ -47,7 +47,9 @@ console.log('--- Tool 5 Index event finder ---');
 { const E = (rows) => T(['MRN', 'Date', 'Code'], rows); const P = (x) => Object.assign({ mrn: 'MRN', date: 'Date', what: 'Code', how: 'code', terms: 'I63', minN: 2, within: 365 }, x);
   const two = E([['1', '2024-01-01', 'I63.9'], ['1', '2024-01-01', 'I63.9'], ['2', '2024-01-01', 'I63.9'], ['2', '2024-02-01', 'I63.0']]);
   let o = run('index', { main: two }, P({}));
-  ok(o.table.rows.length === 2 && /1 patient met the 2-event rule only through events on the same day/.test(notes(o)), 'I2 default keeps counting rows (open question), and flags patients confirmed only by same-day codes');
+  ok(o.table.rows.length === 1 && o.table.rows[0][0] === '2', 'I2 default counts separate days: two codes on one day are not two events');
+  o = run('index', { main: two }, P({ count: 'rows' }));
+  ok(o.table.rows.length === 2 && /1 patient met the 2-event rule only through events on the same day/.test(notes(o)), 'I2 "Every matching row" counts rows, and flags patients confirmed only by same-day codes');
   o = run('index', { main: two }, P({ count: 'days' }));
   ok(o.table.rows.length === 1 && o.table.rows[0][0] === '2', 'I2 "Separate days only" needs two different days');
   ok(/must be a whole number, 1 or more \(it is 2.5\)/.test(err(() => run('index', { main: two }, P({ minN: 2.5 })))), 'I4 a non-whole "events needed" stops with a message (was a crash)');
@@ -122,8 +124,8 @@ console.log('--- Tool 7 Time-to-event builder ---');
 console.log('--- Tool 8 Medication adherence ---');
 { const F = (rows) => T(['MRN', 'Drug', 'Fill', 'Supply'], rows); const P = (x) => Object.assign({ mrn: 'MRN', drug: 'Drug', date: 'Fill', sup: 'Supply', by: 'drug', days: 365, shift: true, cut: 0.8 }, x);
   const six = Array.from({ length: 6 }, (_, i) => ['1', 'atorvastatin', `2024-${String(1 + i).padStart(2, '0')}-01`, 30]);
-  let o = run('pdc', { main: F([...six, ...six]) }, P({}));
-  ok(/6 fill rows are identical to an earlier row/.test(notes(o)), 'A1 identical rows: kept as before (open question) and flagged with a count');
+  let o = run('pdc', { main: F([...six, ...six]) }, P({ dupes: 'keep' }));
+  ok(/6 fill rows are identical to an earlier row/.test(notes(o)), 'A1 identical rows: "Count each row" counts them and flags the number');
   o = run('pdc', { main: F([...six, ...six]) }, P({ dupes: 'once' }));
   ok(o.table.rows[0][5] === 180, 'A1 "Count them once" counts each fill once');
   o = run('pdc', { main: F([['1', 'atorvastatin', '2024-01-01', 30], ['1', 'atorvastatin', '2024-01-31', 30]]) }, P({ studyEnd: '2024-03-01' }));
@@ -263,7 +265,9 @@ console.log('--- Tool 13 Phenotype builder ---');
   o = runP(pts, bp, [{ table: 'BP', col: 'SBP', test: 'ge', value: '140', n: 2, count: 'days' }], { idx: 'Index', before: 365, after: 0 });
   ok(colv(o, 'HTN')[0] === 'No', 'P5 "Separate days only" counts one day once');
   o = runP(pts, bp, [{ table: 'BP', col: 'SBP', test: 'ge', value: '140', n: 1 }], { idx: 'Index', before: 365, after: 0 });
-  ok(colv(o, 'HTN')[1] === 'Yes' && /patients with no readable index date/.test(notes(o)), 'P3 a patient with no index date is still counted with any date, and flagged (Q1 open)');
+  ok(colv(o, 'HTN')[1] === 'Unknown' && /Unknown when the answer depends on the window/.test(notes(o)), 'P3 a patient with no index date is Unknown when only undated-window records match');
+  o = runP(pts, bp, [{ table: 'BP', col: 'SBP', test: 'ge', value: '140', n: 1 }], { idx: 'Index', before: 365, after: 0, noidx: 'any' });
+  ok(colv(o, 'HTN')[1] === 'Yes' && /patients with no readable index date/.test(notes(o)), 'P3 "any date" counts them, and flags it');
   o = runP(pts, T(['MRN', 'SBP'], [['1', 150]]), [{ table: 'BP', col: 'SBP', test: 'ge', value: '140' }], { idx: 'Index', before: 30, after: 0 });
   ok(/has no date column, so the window was not applied/.test(notes(o)), 'P4 a rule table with no date column is reported');
   o = runP(pts, bp, [{ table: 'BP', col: 'SBP', test: 'ge', value: '140' }], { combine: 'k2' });
@@ -282,7 +286,9 @@ console.log('--- Tool 14 Comorbidity scores ---');
   let o = run('comorb', { main: Dx([['1', 'I10; C78.0', '2024-01-01']]), other: Pt([['1', '2024-06-01']]) }, P0);
   ok(ci(o, '1') === 6, 'C1 several codes in one cell are each read (metastatic cancer scores 6)');
   o = run('comorb', { main: Dx([['1', 'C78.0', '2024-08-01'], ['2', 'C78.0', '2024-08-01']]), other: Pt([['1', '2024-06-01'], ['2', '']]) }, P0);
-  ok(ci(o, '1') === 0 && ci(o, '2') === 6 && /no readable index date/.test(notes(o)), 'C2 a patient with no index date is still scored from all codes, and flagged (Q1 open)');
+  ok(ci(o, '1') === 0 && ci(o, '2') === '' && /no readable index date/.test(notes(o)), 'C2 a patient with no index date is not scored, and flagged');
+  o = run('comorb', { main: Dx([['1', 'C78.0', '2024-08-01'], ['2', 'C78.0', '2024-08-01']]), other: Pt([['1', '2024-06-01'], ['2', '']]) }, { ...P0, noidx: 'all' });
+  ok(ci(o, '2') === 6, 'C2 "all codes" scores them from any date');
   ok(RT.resolve(RT.byId.comorb, {}, { main: Dx([]), other: T(['MRN', 'Date of birth', 'Index Date'], []) }).pidx === 'Index Date', 'C3 the index date guess skips "Date of birth"');
   o = run('comorb', { main: Dx([['00123', 'C78.0', '2024-01-01'], ['123', 'I50.9', '2024-01-01']]) }, { ...P0, pmrn: '' });
   ok(ci(o, '00123') === 6 && ci(o, '123') === 1, 'C4 00123 and 123 are different patients');
@@ -295,7 +301,7 @@ console.log('--- Tool 14 Comorbidity scores ---');
   let t0 = Date.now(); o = run('comorb', { main: Dx(big) }, { ...P0, pmrn: '', which: 'both' }); const ms = Date.now() - t0;
   ok(ms < 4000 && o.table.rows.length === 40000, `C8 200k code rows for 40k patients in ${ms} ms`);
   o = run('comorb', { main: Dx([['1', 'I21.9', '2024-01-01'], ['1', 'I50.9', '2024-02-01'], ['1', 'I63.9', '2024-03-01']]), other: Pt([['1', '2024-06-01'], ['1', '2024-06-01']]) }, P0);
-  ok(ci(o, '1') === 3 && /appears more than once/.test(notes(o)) && /index day are counted/.test(notes(o)), 'clean data: MI, heart failure and stroke give Charlson 3; repeated patient row and index-day choice noted');
+  ok(ci(o, '1') === 3 && /appears more than once/.test(notes(o)) && /dated on the index day were counted/.test(notes(o)), 'clean data: MI, heart failure and stroke give Charlson 3; repeated patient row and index-day choice noted');
 }
 
 /* ---------------- Tool 15: Stroke and bleeding risk scores ---------------- */
@@ -316,7 +322,7 @@ console.log('--- Tool 15 Risk scores ---');
   o = run('riskscores', { main: T([...cols, 'eGFR'], [[50, 'M', 0, 0, 0, 0, 0, 90], [50, 'M', 'Unknown', 0, 0, 0, 0, 1]]) }, { ...PF, renal: 'eGFR' });
   ok(colv(o, 'HAS-BLED observed points').join() === '0,1' && colv(o, 'HAS-BLED unknown items')[0] >= 1 && /abnormal renal function: "90"/.test(notes(o)) && /Heart failure 1 missing/.test(notes(o)), 'S7 an eGFR of 90 is invalid (not "abnormal renal"); Unknown is missing');
   o = run('riskscores', { main: T(cols, [[50, 'M', 0, 0, 0, 0, 0]]) }, PF);
-  ok(/No column chosen for: abnormal renal function/.test(notes(o)) && /uncontrolled/.test(notes(o)) && colv(o, 'HAS-BLED')[0] === '' && colv(o, 'CHA2DS2-VASc')[0] === 0, 'S8 an item with no column is unknown for everyone, named, and leaves HAS-BLED unavailable; the "H" caveat always shows');
+  ok(/No column chosen for: [^.]*abnormal renal function/.test(notes(o)) && /uncontrolled hypertension/.test(notes(o)) && colv(o, 'HAS-BLED')[0] === '' && colv(o, 'CHA2DS2-VASc')[0] === 0, 'S8 an item with no column is unknown for everyone, named, and leaves HAS-BLED unavailable; uncontrolled hypertension is one of them');
   o = run('riskscores', { main: T(cols, [[78, 'F', 'Yes', 1, 0, 1, 0], [60, 'M', 0, 0, 0, 0, 0]]) }, PF);
   ok(colv(o, 'CHA2DS2-VASc').join() === '7,0' && ALL(o).every((x) => x === 'Complete'), 'clean data: 78-year-old woman with CHF, HTN and prior stroke scores 7');
 }
@@ -365,7 +371,7 @@ console.log('--- Tool 17 Report text miner ---');
   ok(mt('Fazekas grade II.', 'fazekas').grade === 2, 'X8 Roman numerals are read');
   r = mt('Fazekas 1-2.', 'fazekas'); ok(r.grade == null && /range 1-2/.test(r.flags.join()), 'X8 a range is flagged, not cut to 1');
   r = mt('Fazekas periventricular 2, deep 1.', 'fazekas'); ok(r.status === 'present' && /periventricular 2, deep 1/.test(r.flags.join()), 'X8 regional grades are kept as written');
-  r = mt('History of ICH in 2019.', 'ich'); ok(r.status === 'present' && /history/.test(r.flags.join()), 'X9 history wording stays Present and is marked (Q1 open)');
+  r = mt('History of ICH in 2019.', 'ich'); ok(r.status === 'history', 'X9 history wording is its own answer'); ok(RT.mineText('History of ICH in 2019.', F.ich, { hist: 'present' }).status === 'present', 'X9 or counts as Present when chosen');
   ok(mt('No microbleeds.', 'cmb').status === 'absent' && mt('Three lobar microbleeds.', 'cmb').count === 3 && mt('Fazekas grade 2.', 'fazekas').grade === 2 && mt('4 mm aneurysm.', 'aneurysm').size === 4, 'clean data: the sentences that read right before still do');
   const o = run('textmine', { main: T(['Report'], [['Small scalp hematoma.'], ['Fazekas 1-2.']]) }, { text: 'Report', find: ['ich', 'fazekas'], snip: true });
   ok(colv(o, 'Fazekas grade check')[1] === 'range 1-2: no single grade' && colv(o, 'Intracerebral hemorrhage')[0] === 'Not mentioned', 'the tool adds a check column only where something is marked');
@@ -384,7 +390,7 @@ console.log('--- Tool 18 Test chooser ---');
   o = run('testchoose', { main: T(['Grp', 'Out'], [['A', 1], ['A', 2], ['A', '<5'], ['B', 4], ['B', 'n/a'], ['B', 6], ['', 3]]) }, { goal: 'compare', out: 'Out', grp: 'Grp', otype: 'num' });
   ok(/2 outcome values are not a number/.test(notes(o)) && /1 row has no group/.test(notes(o)), 'S4 rows left out are counted');
   o = run('testchoose', { main: T(['Grp', 'Out'], [['A', 1], ['A', 2], ['B', 4], ['B', 5], ['Unknown', 3], ['Unknown', 3]]) }, { goal: 'compare', out: 'Out', grp: 'Grp', otype: 'num' });
-  ok(/"Unknown" in the group column is compared as a group/.test(notes(o)), 'S5 an Unknown group is flagged (Q1 open)');
+  ok(/2 rows with "Unknown" in the group column were left out/.test(notes(o)) && o.table.rows.length === 2, 'S5 an Unknown group is left out and counted');
   o = run('testchoose', {}, { goal: 'compare', otype: 'auto', ng: '2', normal: 'unsure' });
   ok(o.table.rows.length === 3 && /Chi-square/.test(o.table.rows[2][1]), 'S6 without a table, advice is given for each outcome type');
   o = run('testchoose', { main: T(['Grp', 'Out'], [['A', 1], ['A', 2], ['A', 3], ['B', 4], ['B', 5], ['B', 6], ['B', 7]]) }, { goal: 'compare', out: 'Out', grp: 'Grp', otype: 'num' });
@@ -598,22 +604,27 @@ console.log('--- Tool 26 Acronym and reference checker ---');
   ok(!ay.length, 'F7 "In 2019" is not a citation and Müller (2020) is matched');
   ok(chk('Smith (2019) only.', 'Smith J. A. Stroke. 2019.\nLee K. B. Neurology. 2020.').some((x) => /not cited in the text: lee 2020/.test(x)), 'author-year lists: each line is its own reference (before, the lines were merged into one)');
 }
-/* ---------------- Tool 27: Figure data check (TAL-side flags only; the sgs adapter is held) ---------------- */
+/* ---------------- Tool 27: Figure data check (the engine reads through TAL's reader, Dec 21) ---------------- */
 console.log('--- Tool 27 Figure data check ---');
 { let SG = null; try { SG = require('./sgs/src/data/adapter.js'); } catch (e) {}
   if (!SG || !SG.describeTable) { const g = globalThis.SGS; SG = g && g.data; }
   if (!SG || !SG.describeTable) ok(false, 'Tool 27: the figure engine adapter could not be loaded in node');
   else {
     const tb = T(['Study ID', 'MRN', 'Result date', 'Age', 'Grade', 'Smoker'], Array.from({ length: 12 }, (_, i) => [`S${i}`, String(100 + (i % 4)), `2024-01-${String(i + 1).padStart(2, '0')} 08:30`, i < 3 ? '90+' : 40 + i, `Grade ${[2, 10, 1][i % 3]}`, ['yes', 'no', 'na', 'Unknown'][i % 4]]));
-    const ref = SG.describeTable(tb, { kind: 'toolkit-table', name: 't', step: null }); const fl = RT.figFlags(tb, ref); const at = (n) => fl[tb.cols.indexOf(n)];
-    ok(/name says ID, but the figure engine reads it as categorical/.test(at('Study ID')), 'G1 "Study ID" read as a category is flagged');
-    ok(/values repeat: long format/.test(at('MRN')), 'G2 a repeated MRN is flagged as an ID in long format');
-    ok(/TAL reads these as dates with times/.test(at('Result date')), 'G3 date-and-time text read as categories is flagged');
-    ok(/"na" is counted as values|written "na"/.test(at('Smoker')) && /"Unknown" is kept as a category/.test(at('Smoker')), 'G4 "na" counted as a value and "Unknown" as a level are flagged');
-    ok(ref.columns[3].role === 'categorical' && /mostly numbers, but text \("90\+"/.test(at('Age')), 'G5 "90+" turning numbers into levels is flagged');
+    const D = (x) => SG.describeTable(x, { kind: 'toolkit-table', name: 't', step: null });
+    const own = D(tb); SG.useReader(RT.figReader); const ref = D(tb), fl = RT.figFlags(tb, ref); const at = (n) => fl[tb.cols.indexOf(n)], C = (n) => ref.columns[tb.cols.indexOf(n)];
+    ok(C('Study ID').role === 'id' && !at('Study ID'), 'G1 "Study ID" is read as an ID');
+    ok(C('MRN').role === 'id' && /IDs repeat/.test(at('MRN')), 'G2 a repeated MRN is an ID, with a note that patients repeat');
+    ok(C('Result date').role === 'date' && C('Result date').hasTime, 'G3 date-and-time text is read as dates');
+    ok(C('Smoker').nMissing === 3 && !C('Smoker').levels.includes('na') && /"Unknown" is kept as a category/.test(at('Smoker')), 'G4 "na" is missing; "Unknown" stays a level and is named');
+    ok(C('Age').role === 'continuous' && C('Age').nNonNumeric === 3 && /text left out of the numbers: "90\+"/.test(at('Age')), 'G5 ages with "90+" stay numbers and the text is counted: ' + at('Age'));
+    const t2 = T(['Platelets', 'Visit', 'Flag', 'Grp'], [['1,200', '1/5/2024', '1', '1'], ['.', '1/25/2024', '0', 'N/A'], ['300', '', 'unknown', '2'], ['450', '2/3/2024', '1', '3']]); const r2 = D(t2);
+    ok(r2.columns[0].role === 'continuous' && r2.columns[0].nMissing === 1 && SG.toNumber('1,200') === 1200, 'thousands commas are numbers and "." is missing');
+    ok(r2.columns[1].role === 'date' && r2.columns[1].nMissing === 1, 'US dates are dates'); ok(r2.columns[2].role === 'categorical', '0/1 with "unknown" stays a category, not a number');
+    { const Sp = require('./sgs/src/spec/schema.js'); const v = (globalThis.SGS || {}).spec || Sp; const f = v && (v.validateDataRef || v.validate); if (v && v.validateDataRef) { const x = v.validateDataRef(ref); ok(x.ok, 'the description is still valid for the figure engine: ' + JSON.stringify(x.errors)); } }
+    ok(ref.fingerprint.value === own.fingerprint.value, "the fingerprint is the engine's own and does not depend on the reader");
     ok(RT.natSort(['Grade 10', 'Grade 2', 'Grade 1']).join('|') === 'Grade 1|Grade 2|Grade 10', 'G6 levels are shown in natural order (Grade 2 before Grade 10)');
-    const ref2 = SG.describeTable(tb, { kind: 'toolkit-table', name: 't', step: null });
-    ok(ref.fingerprint.value === ref2.fingerprint.value, 'the fingerprint is unchanged by the flags (engine not touched)');
+    SG.useReader(null); ok(JSON.stringify(D(tb)) === JSON.stringify(own), 'without a lent reader the engine reads exactly as before');
   }
 }
 console.log(`\n${pass} passed, ${fail} failed`); if (fail) process.exitCode = 1;

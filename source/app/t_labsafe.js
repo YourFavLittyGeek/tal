@@ -219,24 +219,19 @@ ok(r.recs.filter((x) => x.excluded === 'duplicate').length === 1 && r.recs.filte
 (async () => {
   try {
     const res = E.run({ ...base, labRows: [H, ...bRows], ...fixed });
-    const zip = await XW.build(E.tables(res, {}));
+    const zip = await XW.bundle(E.tables(res, {}), 'x').then((b) => b.data);
     const bytes = zip instanceof Uint8Array ? zip : new Uint8Array(await (zip.arrayBuffer ? zip.arrayBuffer() : zip));
     ok(bytes.length > 1000 && bytes[0] === 0x50 && bytes[1] === 0x4b, 'X the workbook builds (zip file) with the new sheets');
     // sheet XML is stored uncompressed or deflated; look for the sheet names in the workbook part
     const fs = require('fs'), os = require('os'), path = require('path'), cp = require('child_process');
-    const f = path.join(os.tmpdir(), 't_labsafe_' + process.pid + '.xlsx'); fs.writeFileSync(f, bytes);
-    const wb = cp.execFileSync('python3', ['-c', 'import sys,zipfile;print(zipfile.ZipFile(sys.argv[1]).read("xl/workbook.xml").decode())', f]).toString();
-    const s1 = cp.execFileSync('python3', ['-c', 'import sys,zipfile;z=zipfile.ZipFile(sys.argv[1]);print("\\n".join(z.read(n).decode() for n in z.namelist() if n.startswith("xl/")))', f]).toString();
-    fs.unlinkSync(f);
+    const s1 = require('./fixtures/saved.js').xml(bytes), wb = s1;
     ok(/Review summary/.test(wb) && /Provenance/.test(wb), 'X the workbook lists the Review summary and Provenance sheets');
     // Dec 18 2026 (Selim): "counted but the final excel file is clean". The saved file holds only kept rows by default;
     // the left-out row is counted in the Review summary. With "also save the left-out rows" on, it is saved with its reason.
     ok(!/No: missing unit/.test(s1) && /Missing unit/.test(s1) && /left-out rows are counted above but not saved/.test(s1), 'X by default the Excel file holds only kept rows; the excluded row is counted in the Review summary');
-    const zip2 = await XW.build(E.tables(res, { keepLeftOut: true }));
+    const zip2 = await XW.bundle(E.tables(res, { keepLeftOut: true }), 'x').then((b) => b.data);
     const b2 = zip2 instanceof Uint8Array ? zip2 : new Uint8Array(await (zip2.arrayBuffer ? zip2.arrayBuffer() : zip2));
-    const f2 = path.join(os.tmpdir(), 't_labsafe2_' + process.pid + '.xlsx'); fs.writeFileSync(f2, b2);
-    const s2 = cp.execFileSync('python3', ['-c', 'import sys,zipfile;z=zipfile.ZipFile(sys.argv[1]);print("\\n".join(z.read(n).decode() for n in z.namelist() if n.startswith("xl/")))', f2]).toString();
-    fs.unlinkSync(f2);
+    const s2 = require('./fixtures/saved.js').xml(b2);
     ok(/No: missing unit/.test(s2), 'X with "also save the left-out rows" on, the Excel file keeps the excluded row with its reason');
   } catch (e) { ok(false, 'X workbook build failed: ' + e.message); }
   console.log(`t_labsafe: ${n - fails} passed, ${fails} failed`);

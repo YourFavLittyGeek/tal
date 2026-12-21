@@ -139,8 +139,6 @@
     exact: { w: 'White', b: 'Black or African American', aa: 'Black or African American', a: 'Asian', ai: 'American Indian or Alaska Native', pi: 'Native Hawaiian or Other Pacific Islander' },
     rules: RACE_RULES,
   };
-  H.KINDS = KINDS;
-  H.KIND_LIST = [['auto', 'Guess from the column'], ['smoking', 'Smoking status'], ['race', 'Race'], ['ethnicity', 'Ethnicity'], ['sex', 'Sex'], ['yesno', 'Yes / No'], ['alcohol', 'Alcohol use'], ['generic', 'Any other text: group spellings'], ['skip', 'Leave this column alone']];
 
   // vocabulary of each kind, for typo repair
   const vocab = {};
@@ -227,31 +225,6 @@
     return { to: undefined, how: 'unmatched', why: 'no rule matched', parts: [] };
   }
 
-  /* ---------- guess what a column holds ---------- */
-  H.detect = (name, values) => {
-    // values: Map raw -> count
-    const keys = [...values.keys()];
-    const real = keys.filter((k) => { const n = H.norm(k); return n && !BLANK.test(n) && !BLANK_RAW.test(k) && !NOTSTATED.test(n); });
-    const total = real.reduce((a, k) => a + values.get(k), 0) || 1;
-    const nameHit = Object.entries(KINDS).find(([, K]) => K.col && K.col.test(String(name || '')));
-    if (nameHit) return { kind: nameHit[0], why: `column name "${name}"` };
-    if (!real.length) return { kind: 'generic', why: 'only blanks or not-stated entries' };
-    const numShare = real.filter((k) => isNum(H.norm(k).replace(/ /g, ''))).reduce((a, k) => a + values.get(k), 0) / total;
-    const dateShare = real.filter((k) => isDateish(String(k).trim())).reduce((a, k) => a + values.get(k), 0) / total;
-    if (dateShare > 0.8) return { kind: 'skip', why: 'looks like dates' };
-    if (numShare > 0.8 && real.length > 3) return { kind: 'skip', why: 'looks like numbers' };
-    // try each kind on the values; take the one that explains most rows
-    let best = null;
-    if (real.length <= 2000) for (const k of ['yesno', 'sex', 'smoking', 'ethnicity', 'race', 'alcohol']) {
-      let hit = 0; for (const v of real) { const r = H.classify(v, k, {}); if (r.to !== undefined && r.how !== 'check') hit += values.get(v); }
-      const share = hit / total;
-      if (!best || share > best.share) best = { kind: k, share };
-    }
-    if (best && best.share >= 0.85 && real.length <= 40) return { kind: best.kind, why: `${Math.round(best.share * 100)}% of the values fit` };
-    if (real.length > 200 && real.length > 0.5 * total) return { kind: 'skip', why: 'almost every row is different (free text or IDs)' };
-    return { kind: 'generic', why: 'no built-in rules fit; spellings will be grouped' };
-  };
-
   /* ---------- group spellings of any column ---------- */
   // two values that differ only in a short word (A vs B, II vs III, 1 vs 2) are different things, not typos
   const ROMAN = /^(i|ii|iii|iv|v|vi|vii|viii|ix|x|xi|xii)$/;
@@ -315,184 +288,6 @@
       }
     }
     return out;
-  };
-
-  /* ---------- whole column ---------- */
-  // returns { kind, kindWhy, rows: [{raw, n, to, how, why}], profile }
-
-  /* ---------- templates: a list of categories, each with the spellings it takes ---------- */
-  // {kind:'tal-harmonizer-template', version:1, name, base (built-in rules or null), std, cats:[{name, from:[built-in names], words:[spellings]}], rest, several, severalLabel}
-  const PRE = [
-    ['smoking', 'Smoking: Never, Former, Current', 'smoking'], ['smoking-ever', 'Smoking: Never, Ever', 'smoking'],
-    ['race-1997', 'Race: 1997 federal standard', 'race'], ['race-2024', 'Race: 2024 federal standard', 'race'],
-    ['ethnicity', 'Ethnicity: Hispanic or not', 'ethnicity'], ['sex', 'Sex', 'sex'], ['yesno', 'Yes / No', 'yesno'], ['alcohol', 'Alcohol use', 'alcohol'],
-    ['generic', 'Any column: group spellings', null], ['skip', 'Leave this column alone', 'skip']];
-  H.PREMADE = PRE.map(([id, name]) => [id, name]);
-  H.premade = (id) => {
-    const p = PRE.find((x) => x[0] === id); if (!p) return null;
-    const [, name, base] = p;
-    const t = { kind: 'tal-harmonizer-template', version: 1, id, name, base, cats: [], rest: '', several: '', severalLabel: '' };
-    if (base === 'skip') return t;
-    if (!base) { t.rest = 'group'; t.cats = [{ name: 'Unknown', from: ['Unknown'], words: [] }]; return t; }
-    if (base === 'race') t.std = id === 'race-2024' ? '2024' : '1997';
-    const cats = base === 'race' && t.std === '2024' ? KINDS.race.cats2024 : KINDS[base].cats;
-    t.cats = cats.map((c) => ({ name: c, from: [c], words: [] }));
-    if (id === 'smoking-ever') t.cats = [{ name: 'Never', from: ['Never'], words: [] }, { name: 'Ever', from: ['Former', 'Current'], words: [] }, { name: 'Unknown', from: ['Unknown'], words: [] }];
-    return t;
-  };
-  // tidy a template that came from a file or an editor: merge categories with the same name
-  H.tidyTemplate = (t0) => {
-    const t = { kind: 'tal-harmonizer-template', version: 1, name: String(t0.name || 'My template').slice(0, 80), base: t0.base || null, cats: [], rest: t0.rest || '', several: t0.several || '', severalLabel: String(t0.severalLabel || '') };
-    if (t0.id) t.id = String(t0.id); if (t0.std) t.std = String(t0.std); if (t0.edited) t.edited = true;
-    if (t.base && !KINDS[t.base] && t.base !== 'skip') t.base = null;
-    const by = new Map();
-    for (const c of (Array.isArray(t0.cats) ? t0.cats : [])) {
-      const name = String(c && c.name != null ? c.name : '').trim(); if (!name) continue;
-      const k = name.toLowerCase(); if (!by.has(k)) { by.set(k, { name, from: [], words: [] }); t.cats.push(by.get(k)); }
-      const tgt = by.get(k);
-      for (const f of [].concat(c.from || [])) if (f && !tgt.from.includes(String(f))) tgt.from.push(String(f));
-      for (const w of [].concat(c.words || [])) { const x = String(w).trim(); if (x && !tgt.words.some((y) => H.norm(y) === H.norm(x))) tgt.words.push(x); }
-    }
-    return t;
-  };
-  H.templateFromText = (text) => {
-    const j = JSON.parse(String(text || ''));
-    const list = Array.isArray(j) ? j : j && Array.isArray(j.templates) ? j.templates : [j];
-    const out = list.filter((x) => x && Array.isArray(x.cats)).map(H.tidyTemplate);
-    if (!out.length) throw new Error('This file has no template in it.');
-    return out;
-  };
-  H.templateToJson = (t) => JSON.stringify({ ...H.tidyTemplate(t), note: 'A TAL harmonizer template: category names and the spellings each one takes. Check that no spelling identifies a person before sharing this file.' }, null, 1);
-  // compile the spellings of a template once per column
-  const compileWords = (t, withNames) => {
-    const list = [];
-    for (const c of t.cats) {
-      const ws = [...c.words]; if (withNames) ws.push(c.name);
-      for (const w of ws) { const n = H.norm(w); if (n) list.push({ cat: c.name, n, fp: H.fingerprint(w), toks: n.split(' '), re: new RegExp(`(^| )${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}( |$)`) }); }
-    }
-    return list;
-  };
-  const tplHit = (nk, words, fuzzy) => {
-    if (!nk || !words.length) return null;
-    const fp = H.fingerprint(nk); const hits = new Map(); // cat -> {score, w}
-    const add = (cat, score, w, how) => { const h = hits.get(cat); if (!h || score > h.score) hits.set(cat, { score, w, how }); };
-    for (const w of words) {
-      if (w.n === nk || w.fp === fp) { add(w.cat, 1000 + w.n.length, w.n, 'same'); continue; }
-      if (w.re.test(nk)) { add(w.cat, 100 + w.n.length, w.n, 'word'); continue; }
-      if (/\d/.test(nk) || /\d/.test(w.n)) continue;
-      const a = allow(Math.min(nk.length, w.n.length), fuzzy || 'normal');
-      if (a && Math.abs(nk.length - w.n.length) <= a && tdist(nk, w.n, a + 1) <= a) add(w.cat, 50 + w.n.length, w.n, 'typo');
-    }
-    if (!hits.size) return null;
-    const ranked = [...hits].sort((x, y) => y[1].score - x[1].score);
-    return { ranked, best: ranked[0] };
-  };
-
-  const kindToPremade = (kind, opt) => kind === 'smoking' ? (opt.smk === 'ever' ? 'smoking-ever' : 'smoking') : kind === 'race' ? (opt.raceStd === '2024' ? 'race-2024' : 'race-1997') : kind;
-  H.column = (name, cells, opt = {}) => {
-    const values = new Map(); let empty = 0;
-    for (const c of cells) { if (c == null || String(c).trim() === '') { empty++; continue; } const k = H.clean(c); values.set(k, (values.get(k) || 0) + 1); }
-    let det, tpl;
-    if (opt.tpl && Array.isArray(opt.tpl.cats)) { tpl = H.tidyTemplate(opt.tpl); det = { kind: tpl.base || 'generic', why: `template "${tpl.name}"` }; }
-    else {
-      det = opt.kind && opt.kind !== 'auto' ? { kind: opt.kind, why: 'you chose it' } : H.detect(name, values);
-      tpl = H.premade(kindToPremade(det.kind, opt)) || H.premade('generic');
-      if (opt.kind === 'auto' || !opt.kind) det.why = `${det.why}; using the "${tpl.name}" template`;
-    }
-    const kind = tpl.base || 'generic';
-    const co = { ...opt };
-    if (kind === 'race') co.raceStd = tpl.std || opt.raceStd || '1997';
-    if (tpl.several === 'list') co.multi = 'list'; else if (tpl.several === 'label') co.multi = 'more';
-    const userMap = opt.map || new Map(); // norm(from) -> to ('' = blank)
-    const words = kind === 'skip' ? [] : compileWords(tpl, !tpl.base);
-    // built-in names -> template category names
-    const ren = new Map(); for (const c of tpl.cats) for (const f of c.from || []) ren.set(String(f).toLowerCase(), c.name);
-    const rename = (to) => { if (to == null) return to; const k = String(to).toLowerCase(); return ren.has(k) ? ren.get(k) : undefined; };
-    const rows = [];
-    const rest = new Map(); // values no category took
-    for (const [raw, n] of values) {
-      const nk = H.norm(raw);
-      if (userMap.has(nk)) { const to = userMap.get(nk); rows.push({ raw, n, to: to === '' ? null : to, how: 'yours', why: 'your mapping' }); continue; }
-      if (kind === 'skip') { const blank = opt.blanks !== false && (BLANK.test(nk) || BLANK_RAW.test(raw) || (opt.num9 && SENTINEL.test(nk))); rows.push({ raw, n, to: blank ? null : raw, how: blank ? 'blank' : 'same', why: blank ? 'missing-value code' : 'left as is' }); continue; }
-      if (!nk || BLANK.test(nk) || BLANK_RAW.test(raw) || (opt.num9 && SENTINEL.test(nk))) { rows.push({ raw, n, to: null, how: 'blank', why: opt.num9 && SENTINEL.test(nk) ? 'missing-value code' : 'no value recorded' }); continue; }
-      // spellings in the template come first
-      const th = tplHit(nk, words, opt.fuzzy);
-      if (th) {
-        const cats = [...new Set(th.ranked.filter((x) => x[1].score >= 100 || x === th.ranked[0]).map((x) => x[0]))];
-        const w = th.best[1]; const by = w.how === 'same' ? `is "${w.w}"` : w.how === 'word' ? `contains "${w.w}"` : `close to "${w.w}" (typo)`;
-        if (cats.length > 1 && (tpl.several === 'label' || tpl.several === 'list')) { rows.push({ raw, n, to: tpl.several === 'list' ? cats.join('; ') : (tpl.severalLabel || 'More than one'), how: 'multi', why: `fits ${cats.join(' and ')}`, parts: cats }); continue; }
-        if (th.best[0] === rename('Unknown') && kind === 'generic' && (NOTSTATED.test(nk) || w.how !== 'typo')) { rows.push({ raw, n, to: th.best[0], how: 'notstated', why: 'not stated, unknown or declined' }); continue; }
-        rows.push({ raw, n, to: th.best[0], how: 'template', why: `${by} in ${th.best[0]}${cats.length > 1 ? `; also fits ${cats.slice(1).join(', ')}` : ''}` }); continue;
-      }
-      if (opt.kw && opt.kw.length) { const hit = opt.kw.find(([, ws]) => ws.some((x) => new RegExp(`(^|[^a-z0-9])${x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z0-9]|$)`).test(nk))); if (hit) { rows.push({ raw, n, to: hit[0], how: 'yours', why: 'your keyword rule' }); continue; } }
-      if (NOTSTATED.test(nk) && kind === 'generic') { const to = rename('Unknown'); rows.push({ raw, n, to: to === undefined ? 'Unknown' : to, how: 'notstated', why: 'not stated, unknown or declined' }); continue; }
-      if (kind === 'generic') { rest.set(raw, n); continue; }
-      const r = H.classify(raw, kind, co);
-      if (r.to === undefined) { rest.set(raw, n); continue; }
-      let to = r.to, parts = r.parts, why = r.why;
-      if (to != null) {
-        if (parts && parts.length && /; /.test(to)) { parts = parts.map((x) => rename(x) || x); to = [...new Set(parts)].join('; '); }
-        else { const t2 = rename(to); if (t2 === undefined) { rest.set(raw, n); continue; } if (t2 !== to) why += `; "${to}" is called "${t2}" in this template`; to = t2; if (parts) parts = parts.map((x) => rename(x) || x); }
-      }
-      rows.push({ raw, n, to, how: r.how, why, parts });
-    }
-    // values no category took
-    let fuzzyNote = '';
-    const restMode = tpl.rest || (kind === 'generic' ? 'group' : '');
-    if (rest.size) {
-      if (restMode === 'group') {
-        if (rest.size > 3000 && (opt.fuzzy || 'normal') !== 'off') fuzzyNote = 'too many different values to compare spellings; only case, spacing, accents and word order were matched';
-        const cl = H.cluster(rest, fuzzyNote ? { ...opt, fuzzy: 'off' } : opt);
-        for (const [raw, n] of rest) { const c = cl.get(raw); rows.push({ raw, n, to: c.to, how: c.how, why: (kind === 'generic' ? '' : 'not in the template; ') + c.why }); }
-      } else {
-        for (const [raw, n] of rest) {
-          const why = kind === 'generic' || !words.length ? 'fits no category in the template' : 'fits no category in the template';
-          if (restMode === 'keep') rows.push({ raw, n, to: raw, how: 'rest', why: `${why}; kept as written` });
-          else if (restMode === 'Other') rows.push({ raw, n, to: 'Other', how: 'rest', why: `${why}; called Other` });
-          else if (restMode === 'blank') rows.push({ raw, n, to: null, how: 'rest', why: `${why}; made blank` });
-          else { const nk = H.norm(raw); rows.push({ raw, n, to: undefined, how: 'unmatched', why: isNum(nk) ? 'number code: add it to a category in the template, or type what it becomes' : 'fits no category: add it to the template, or type what it becomes' }); }
-        }
-      }
-    }
-    // not stated: category or blank
-    for (const r of rows) if (r.how === 'notstated' && opt.unk === 'blank') { r.to = null; r.why += '; made blank'; }
-    // rare groups into Other
-    if (opt.minn > 0 && kind === 'generic') {
-      const tot = new Map(); for (const r of rows) if (r.to != null) tot.set(r.to, (tot.get(r.to) || 0) + r.n);
-      const named = new Set(tpl.cats.map((c) => c.name));
-      for (const r of rows) if (r.to != null && r.how !== 'yours' && r.how !== 'notstated' && !named.has(r.to) && tot.get(r.to) < opt.minn) { r.why = `fewer than ${opt.minn} rows; grouped as Other (was "${r.to}")`; r.to = 'Other'; r.how = 'rare'; }
-    }
-    // smoking ever/never (old setting)
-    if (kind === 'smoking' && opt.smk === 'ever' && !opt.tpl) for (const r of rows) if (r.to === 'Former' || r.to === 'Current') { r.why += `; ${r.to} counted as Ever`; r.to = 'Ever'; }
-    // letter case for spelling groups
-    if (opt.case) for (const r of rows) if ((r.how === 'spelling' || r.how === 'typo' || r.how === 'same') && kind === 'generic' && typeof r.to === 'string') r.to = opt.case === 'lower' ? r.to.toLowerCase() : opt.case === 'upper' ? r.to.toUpperCase() : r.to.toLowerCase().replace(/(^|[\s(/-])(\p{L})/gu, (m, a1, c) => a1 + c.toUpperCase());
-    rows.sort((a, b) => b.n - a.n || (a.raw < b.raw ? -1 : a.raw > b.raw ? 1 : 0));
-    const nRows = cells.length;
-    const after = new Set(rows.filter((r) => r.to != null && r.to !== undefined).map((r) => r.to));
-    const sum = (f) => rows.filter(f).reduce((a, r) => a + r.n, 0);
-    const profile = {
-      rows: nRows, empty, blankCodes: sum((r) => r.how === 'blank'), notStated: sum((r) => r.how === 'notstated'),
-      distinctBefore: values.size, distinctAfter: after.size, unmatched: sum((r) => r.to === undefined || r.how === 'rest'), unmatchedValues: rows.filter((r) => r.to === undefined || r.how === 'rest').length,
-      changed: sum((r) => r.to !== undefined && r.to !== r.raw),
-    };
-    const cats = tpl.cats.map((c) => c.name);
-    if (kind !== 'skip') { const have = new Set(cats); for (const c of after) if (!have.has(c) && have.size < 400) { have.add(c); cats.push(c); } }
-    return { kind, kindWhy: det.why + (fuzzyNote ? `; ${fuzzyNote}` : ''), tpl, rows, profile, cats };
-  };
-  H.mapToJson = (list) => JSON.stringify({ kind: 'tal-harmonizer-mapping', version: 1, note: 'Each row maps a value as written to the category it should become. Check that no value here identifies a person before sharing this file.', rows: list.map((r) => ({ column: r.col || '*', from: r.from, to: r.to })) }, null, 1);
-  H.mapFromText = (text) => {
-    const t = String(text || '').trim(); if (!t) return [];
-    if (t.startsWith('{') || t.startsWith('[')) {
-      const j = JSON.parse(t); const rows = Array.isArray(j) ? j : j.rows;
-      if (!Array.isArray(rows)) throw new Error('This file has no mapping rows.');
-      return rows.filter((r) => r && r.from != null).map((r) => ({ col: String(r.column || r.col || '*'), from: String(r.from), to: r.to == null ? '' : String(r.to) }));
-    }
-    // CSV or tab text: Column, From, To (header optional)
-    const lines = t.split(/\r?\n/).filter((l) => l.trim());
-    const split = (l) => { const out = []; let cur = '', q = false; for (let i = 0; i < l.length; i++) { const ch = l[i]; if (q) { if (ch === '"' && l[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') q = false; else cur += ch; } else if (ch === '"') q = true; else if (ch === ',' || ch === '\t' || ch === ';') { out.push(cur); cur = ''; } else cur += ch; } out.push(cur); return out.map((x) => x.trim()); };
-    let rows = lines.map(split);
-    if (rows.length && /column/i.test(rows[0][0]) && /from/i.test(rows[0][1] || '')) rows = rows.slice(1);
-    return rows.filter((r) => r.length >= 2).map((r) => r.length >= 3 ? { col: r[0] || '*', from: r[1], to: r[2] } : { col: '*', from: r[0], to: r[1] });
   };
 
   /* ================= generic grouping: one flow for every column, no column types =================
@@ -796,7 +591,7 @@
     return [...by].map(([column, m]) => ({ column: column === '*' ? '' : column, recipe: H.tidyRecipe({ groups: [...m].map(([to, values]) => (to === '\u0000' ? { name: 'Missing', missing: true, values } : { name: to, values })) }) }));
   };
 
-  /* ================= categories first (Dec 15, plan approved by Selim) =================
+  /* ================= categories first (Dec 15, plan approved by the project owner) =================
      1 read the column's kind, 2 make the categories (suggested, a ready-made list or his own),
      3 pick codes, 4 review and approve. Words, several answers per cell, numbers and dates all
      end up as the same thing: a list of categories, each with the entries it takes. */

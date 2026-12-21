@@ -110,7 +110,7 @@
     const main = $('rt-main'), lab = $('labView');
     const isLab = S.view === 'lab';
     lab.hidden = !isLab; main.hidden = isLab;
-    if (isLab) return;
+    if (isLab) { if (window.LabsUI) window.LabsUI.refresh(); return; }
     main.className = 'rt-main';
     if (S.view === 'home') main.innerHTML = homeHtml();
     else if (S.view === 'data') main.innerHTML = dataHtml();
@@ -126,10 +126,10 @@
   }
 
   /* ---------------- home ---------------- */
-  const GICON = { lab: 'flask', combine: 'merge', cohort: 'calendar', clean: 'sliders', clinical: 'heart', analysis: 'scale', setup: 'layers', writing: 'book', figures: 'chart' };
+  const GICON = { lab: 'flask', combine: 'merge', cohort: 'calendar', clean: 'sliders', clinical: 'heart', analysis: 'scale', setup: 'layers', writing: 'book', figures: 'chart', imaging: 'eye' };
   function homeHtml() {
     const nViews = Object.keys(VIEWS).length, nt = tableNames().length, ns = S.pipe.steps.length;
-    const quick = [['act', 'sample', 'table', 'teal', 'Load sample data', 'Made-up tables to try every tool'], ['go', 'data', 'open', 'indigo', 'Load my files', 'Excel or CSV exports'], ['go', 'pipeline', 'flow', 'blue', 'Pipeline', 'Chain tools into one run'], ['go', 'lab', 'flask', 'blue', 'Labs', 'Clean labs, match to anchor dates']];
+    const quick = [['go', 'data', 'open', 'indigo', 'Import data', 'Excel or CSV files'], ['go', 'pipeline', 'flow', 'blue', 'Pipeline', 'Chain tools into one run'], ['go', 'lab', 'flask', 'blue', 'Labs', 'Clean labs, match to anchor dates']];
     if (VIEWS.figdata) quick.push(['go', 'view:figdata', 'chart', 'red', 'Figures', 'Check a table before plotting']);
     const qt = ([k, key, icon, color, label, sub]) => `<button class="rt-qt" data-${k}="${key}"><span class="ic c-${color}">${ic(icon)}</span><span><b>${esc(label)}</b><small>${esc(sub)}</small></span></button>`;
     const tt = (key, icHtml, name, desc, pipe) => `<button class="rt-tt" data-go="${key}" title="${esc(desc || '')}">${icHtml}<span>${esc(name)}</span>${pipe ? `<i class="pipe" aria-label="Can be a pipeline step">${ic('flow')}</i>` : ''}</button>`;
@@ -147,28 +147,17 @@
       <div class="rt-stats"><span class="rt-stat">${ic('list')}<b>${RT.tools.filter((t) => t.nav !== false).length + nViews + 1}</b> tools</span><span class="rt-stat">${ic('table')}<b>${nt}</b> ${nt === 1 ? 'table' : 'tables'} loaded</span><span class="rt-stat">${ic('flow')}<b>${ns}</b> pipeline ${ns === 1 ? 'step' : 'steps'}</span><span class="rt-stat">${ic('flow')} marks tools that can be pipeline steps</span></div>
       <div class="rt-gboard">${secs}</div>`;
   }
-  function heroSvg() {
-    const steps = [['labs', 'Labs to anchor'], ['merge', 'Merge cohort'], ['comorb', 'Comorbidity'], ['tte', 'Follow-up time'], ['statsexport', 'Stats export']];
-    let s = '<svg viewBox="0 0 420 260" class="rt-chart" role="img"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="var(--accent)"/></marker></defs>';
-    steps.forEach(([id, label], i) => {
-      const t = RT.byId[id], x = i % 2 ? 230 : 30, y = 14 + i * 48;
-      s += `<g><rect x="${x}" y="${y}" width="160" height="36" rx="10" fill="var(--glass2)" stroke="var(--line2)"/><rect x="${x + 8}" y="${y + 8}" width="20" height="20" rx="6" fill="var(--${GC[t.group].color})"/><text x="${x + 38}" y="${y + 23}" style="fill:var(--ink);font-size:13px;font-weight:600">${esc(label)}</text></g>`;
-      if (i < steps.length - 1) { const nx = (i + 1) % 2 ? 230 : 30; s += `<path d="M${x + (x < 100 ? 160 : 0)} ${y + 18} C ${x < 100 ? x + 200 : x - 40} ${y + 18}, ${nx < 100 ? nx + 200 : nx - 40} ${y + 66}, ${nx + (nx < 100 ? 160 : 0)} ${y + 66}" fill="none" stroke="var(--accent)" stroke-width="2" marker-end="url(#ah)" opacity=".8"/>`; }
-    });
-    return s + '</svg>';
-  }
 
   /* ---------------- data ---------------- */
   function dataHtml() {
     const names = tableNames();
     return `<p class="rt-kick"><span class="dot c-teal"></span>Data</p><h1 class="rt-h1">Your tables</h1>
-      <p class="rt-lede">Every sheet of every file becomes a table that any tool or pipeline step can use. Results you keep from tools appear here too.</p>
+      <p class="rt-lede">Import files here to use them in any tool, or import a file inside a tool; both ways put the table in this list. Every sheet of a file becomes its own table. Results you keep from tools appear here too.</p>
       <div class="rt-card"><div class="rt-drop" id="rt-drop"><div style="flex:1 1 260px"><b>Drop Excel or CSV files here</b><div class="muted small">.xlsx, .xls and .csv. Each sheet becomes its own table; the header row is found for you.</div></div>
-      <label class="rt-btn pri" style="cursor:pointer">${ic('plus')}Choose files<input type="file" id="rt-file" accept=".xlsx,.xls,.xlsm,.csv,.txt,.tsv" multiple hidden></label>
-      <button class="rt-btn" data-act="sample">Load made-up sample data</button></div>
+      <label class="rt-btn pri" style="cursor:pointer">${ic('plus')}Choose files<input type="file" id="rt-file" accept=".xlsx,.xls,.xlsm,.csv,.txt,.tsv" multiple hidden></label></div>
       <div class="rt-row" style="margin-top:12px"><label class="rt-f" style="flex:0 1 260px"><b>Read dates written like 03/04/2024 as</b><select id="rt-dorder"><option value="auto" ${RT.dateOrder !== 'mdy' && RT.dateOrder !== 'dmy' ? 'selected' : ''}>Work it out per column; ask when unclear</option><option value="mdy" ${RT.dateOrder === 'mdy' ? 'selected' : ''}>Month/day/year (US) for every column</option><option value="dmy" ${RT.dateOrder === 'dmy' ? 'selected' : ''}>Day/month/year for every column</option></select></label>${dateAnsHtml()}<span class="rt-sp"></span><span id="rt-loadmsg" class="small"></span></div></div>
       ${names.length ? `<div class="rt-tables">${names.map((n) => `<button class="rt-tcard" data-dsel="${esc(n)}" aria-pressed="${S.dataSel === n}"><b>${esc(n)}</b><span>${dims(S.ws.tables[n])}</span><br><span class="from">${esc(S.ws.source[n] || '')}</span></button>`).join('')}</div>
-      <div class="rt-card" id="rt-dprev" style="margin-top:16px"></div>` : `<p class="muted" style="margin-top:16px">No tables yet. Load a file or the made-up sample.</p>`}`;
+      <div class="rt-card" id="rt-dprev" style="margin-top:16px"></div>` : `<p class="muted" style="margin-top:16px">No tables yet. Import an Excel or CSV file to start.</p>`}`;
   }
   function drawDataPreview() {
     const box = $('rt-dprev'); if (!box) return;
@@ -190,13 +179,37 @@
     }
     render(); toast(added ? `Added ${added} table${added > 1 ? 's' : ''}. Nothing left this computer.` : 'No tables were added.');
   }
-  function loadSample() {
-    const sw = RT.sampleWorkspace(); let first = '';
-    for (const [n, t] of Object.entries(sw.tables)) { if (S.ws.tables[n]) continue; const k = wsAdd(n, t, 'made-up sample'); first = first || k; }
-    if (!S.ws.start || !S.ws.tables[S.ws.start]) S.ws.start = 'Lab export';
-    toast('Loaded 11 made-up tables. Every name, MRN and value in them is invented.');
-    if (S.view === 'home') go('data'); else render();
+  // Import inside a tool, a pipeline step or the figure page: the file becomes tables in Data and is chosen where it was imported.
+  // where: 'inp:<input>' (tool page), 'sinp:<input>' (pipeline step), 'start' (pipeline start), 'fig', or 'list' (a table picker inside a settings row, el)
+  const ACCEPT = '.xlsx,.xls,.xlsm,.csv,.txt,.tsv';
+  const importBtn = (where, label, name) => `<label class="rt-btn sm rt-import" title="Excel or CSV. The table is also added to Data.">${ic('upload')}${esc(label || 'Import file')}<input type="file" data-import="${esc(where)}" accept="${ACCEPT}" multiple hidden aria-label="${esc(name || label || 'Import file')}"></label>`;
+  let importing = false;
+  async function importInto(files, where, el) {
+    if (importing) { toast('Another file is still being read.'); return; }
+    if (S.view === 'tool' && $('rt-toolform')) { const st = tState(S.tool); st.params = { ...st.params, ...readForm($('rt-toolform'), RT.byId[S.tool]) }; } else if (S.view === 'pipeline') saveStepForm();
+    const at = { view: S.view, tool: S.tool, step: P.sel };
+    let li = null; if (where === 'list' && el) { const row = el.closest('[data-li]'), list = el.closest('[data-k=list]'); li = { key: list.dataset.p, i: [...list.children].indexOf(row) }; }
+    const got = []; importing = true;
+    try {
+      for (const f of files) {
+        try { toast(`Reading ${f.name}…`); const ts = await RT.readFile(f, { onProgress: (p) => toast(`Reading ${f.name}… ${p.pct || 0}%`) }); for (const t of ts) got.push(wsAdd(t.name, { cols: t.cols, rows: t.rows }, f.name)); if (!ts.length) toast(`${f.name} has no rows to import.`); }
+        catch (e) { toast(`Could not read ${f.name}: ${e.message}`); }
+      }
+    } finally { importing = false; }
+    if (!got.length) return;
+    const n = got[0]; S.dataSel = n; const [kind, key] = where.split(':');
+    const same = S.view === at.view && S.tool === at.tool;
+    if (kind === 'inp') setInp(at.tool, key, n);
+    else if (kind === 'sinp') { const i = stepIndex(at.step); if (i >= 0) setSinp(i, key, n); }
+    else if (kind === 'start') { S.ws.start = n; P.results = []; }
+    else if (kind === 'fig') S.figTable = n;
+    else if (li) { const i = stepIndex(at.step), prm = at.view === 'tool' ? tState(at.tool).params : i >= 0 ? P.steps[i].params : null; if (prm && prm[li.key] && prm[li.key][li.i]) { prm[li.key][li.i] = { ...prm[li.key][li.i], table: n, col: '' }; if (at.view !== 'tool') stale(i); } }
+    if (same) { if (S.view === 'pipeline') refreshFlow(); else render(); } else renderSide();
+    toast(got.length > 1 ? `Imported ${got.length} tables. "${n}" is chosen; pick another from the list if you need it.` : `Imported "${n}" (${dims(S.ws.tables[n])}).`);
   }
+  // choose a table for an input; column choices made for the earlier table are cleared
+  function setInp(toolId, key, v) { const st = tState(toolId); st.inputs[key] = v; for (const p of RT.byId[toolId].params) if ((p.type === 'col' || p.type === 'cols') && (p.of || 'main') === key) delete st.params[p.key]; }
+  function setSinp(i, key, v) { const s = P.steps[i]; s.inputs[key] = v; for (const p of stepTool(s).params) if ((p.type === 'col' || p.type === 'cols') && (p.of || 'main') === key) delete s.params[p.key]; stale(i); }
 
   /* ---------------- tables ---------------- */
   function tableHtml(t, max = 100, newFrom) {
@@ -216,12 +229,15 @@
     if (v && t && RT.ci(t, v) < 0) o += `<option selected value="${esc(v)}">${esc(v)} (not in table)</option>`;
     return o;
   }
-  function guessFor(p, inputs) { const t = inputs[p.of || 'main']; if (p.type === 'col' && t && p.guess) return RT.guessCol(t.cols, p.guess, p.not) || ''; if (p.type === 'cols' && t && p.guess) return t.cols.filter((c) => p.guess.test(c) && !(p.not && p.not.test(c))); return p.def; }
+  function guessFor(p, inputs) { const t = inputs[p.of || 'main']; if (p.type === 'col' && t && p.guess) return RT.guessCol(t.cols, p.guess, p.not) || ''; if (p.type === 'cols' && t && p.guess) return RT.guessCols(t.cols, p.guess, p.not); return p.def; }
   function paramVal(p, params, inputs) { const v = params[p.key]; if (v !== undefined && !(p.type === 'col' && v === '' && params['__set_' + p.key] !== true)) return v; const g = guessFor(p, inputs); return g === undefined ? (p.type === 'cols' || p.type === 'multi' || p.type === 'list' ? [] : '') : JSON.parse(JSON.stringify(g)); }
+  const ADVOPEN = {}; // which "Advanced settings" boxes the user opened
+  document.addEventListener('toggle', (e) => { const d = e.target && e.target.dataset; if (d && d.adv) ADVOPEN[d.adv] = e.target.open; }, true);
   function formHtml(tool, params, inputs, opt = {}) {
-    let h = '';
+    let h = '', adv = '';
     for (const p of tool.params) {
-      if (p.hide || (p.ifIn && !inputs[p.ifIn]) || (p.ifNoIn && inputs[p.ifNoIn])) continue;
+      const h0 = h; if (p.adv) h = '';
+      if (p.hide || (p.ifIn && !inputs[p.ifIn]) || (p.ifNoIn && inputs[p.ifNoIn])) { h = h0; continue; }
       const v = paramVal(p, params, inputs); const t = inputs[p.of || 'main'];
       const id = `f-${opt.prefix || 'x'}-${p.key}`; const key = opt.keys ? `<span class="key">setting key: ${esc(p.key)}</span>` : '';
       const help = p.help ? `<span class="help">${esc(p.help)}</span>` : '';
@@ -235,8 +251,9 @@
       else if (p.type === 'textarea') h += `<label class="rt-f wide" for="${id}">${lab}<textarea id="${id}" ${d} data-k="text" rows="${p.rows || 4}" spellcheck="false">${esc(v)}</textarea>${help}${key}</label>`;
       else if (p.type === 'list') h += `<div class="rt-f wide">${lab}${help}${key}<div class="rt-list" ${d} data-k="list">${(v || []).map((row, i) => listRowHtml(p, row, i, inputs)).join('')}</div><div><button type="button" class="rt-btn sm" data-listadd="${p.key}">${ic('plus')}Add a row</button></div></div>`;
       else h += `<label class="rt-f" for="${id}">${lab}<input id="${id}" ${d} data-k="${p.type === 'num' ? 'num' : 'text'}" type="${p.type === 'num' ? 'number' : p.type === 'date' ? 'date' : 'text'}" value="${esc(v ?? '')}" ${p.type === 'num' ? 'step="any"' : ''}>${help}${key}</label>`;
+      if (p.adv) { adv += h; h = h0; }
     }
-    return `<div class="rt-form">${h}</div>`;
+    return `<div class="rt-form">${h}</div>${adv ? `<details class="rt-adv" data-adv="${esc(tool.id)}" ${ADVOPEN[tool.id] ? 'open' : ''}><summary>Advanced settings</summary><div class="rt-form">${adv}</div></details>` : ''}`;
   }
   function listRowHtml(p, row, i, inputs) {
     const f = p.fields.map((fd) => {
@@ -244,10 +261,10 @@
       let ctl;
       if (fd.type === 'select') ctl = `<select ${a}>${fd.options.map(([val, l]) => `<option value="${esc(val)}" ${String(val) === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
       else if (fd.type === 'col') ctl = `<select ${a}>${colOpts(inputs.main, v)}</select>`;
-      else if (fd.type === 'table') ctl = `<select ${a} data-ltable="1"><option value="">(choose)</option>${tableNames().map((n) => `<option ${n === v ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`;
+      else if (fd.type === 'table') ctl = `<select ${a} data-ltable="1" aria-label="${esc(fd.label)}"><option value="">(choose)</option>${tableNames().map((n) => `<option ${n === v ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>${importBtn('list')}`;
       else if (fd.type === 'tcol') ctl = `<select ${a}>${colOpts(S.ws.tables[row.table], v)}</select>`;
       else ctl = `<input ${a} type="${fd.type === 'num' ? 'number' : 'text'}" value="${esc(v)}">`;
-      return `<label class="rt-f"><span>${esc(fd.label)}</span>${ctl}</label>`;
+      return fd.type === 'table' ? `<div class="rt-f"><span>${esc(fd.label)}</span>${ctl}</div>` : `<label class="rt-f"><span>${esc(fd.label)}</span>${ctl}</label>`;
     }).join('');
     return `<div class="rt-li" data-li="${i}">${f}<button type="button" class="rt-ib" data-listdel="${p.key}" data-i="${i}" aria-label="Remove this row">${ic('x')}</button></div>`;
   }
@@ -272,31 +289,26 @@
     for (const i of tool.inputs) { let n = st.inputs[i.key]; if (n === undefined) { n = defaultInput(tool, i); st.inputs[i.key] = n; } I[i.key] = n ? S.ws.tables[n] || null : null; }
     return I;
   }
+  // which loaded table fits this input best: the one that has the columns the tool looks for. A table is only suggested; the list shows the choice.
+  function fits(tool, inp, t) { let s = 0; for (const p of tool.params) if (p.type === 'col' && p.guess && (p.of || 'main') === inp.key && RT.guessCol(t.cols, p.guess, p.not)) s += p.need ? 3 : 1; return s; }
   function defaultInput(tool, inp) {
-    const names = tableNames(); if (!names.length) return inp.need === false ? '' : '';
-    const pref = { labs: inp.key === 'main' ? ['Lab export'] : ['MRI dates'], merge: inp.key === 'main' ? ['Cohort'] : ['PHQ-9 survey'], diff: inp.key === 'main' ? ['Cohort v2'] : ['Cohort v1'], tvsplit: inp.key === 'main' ? ['Cohort'] : ['Medications'], index: ['Diagnoses'], exposure: inp.key === 'main' ? ['Stroke events', 'Cohort'] : inp.key === 'other' ? ['Medication orders', 'Medications'] : ['Encounters'], tte: inp.key === 'main' ? ['Cohort'] : [], pdc: ['Pharmacy fills'], recode: ['Cohort'], harmonize: ['Cohort'], logic: ['Cohort'], dupes: ['Patient registry'], medsnorm: ['Medications'], phenotype: ['Cohort'], comorb: inp.key === 'main' ? ['Diagnoses'] : ['Cohort'], riskscores: ['Cohort'], scales: ['PHQ-9 survey'], textmine: ['MRI reports'], testchoose: ['Cohort'], psm: ['Cohort'], sens: ['Cohort'], redcap: ['Cohort'], statsexport: ['Cohort'], deid: inp.key === 'main' ? ['MRI reports'] : [], lastenc: inp.key === 'main' ? ['Encounters'] : [] }[tool.id] || [];
-    for (const p of pref) if (S.ws.tables[p]) return p;
-    if (inp.need === false) return '';
-    return inp.key === 'main' ? (S.dataSel && S.ws.tables[S.dataSel] ? S.dataSel : names[names.length - 1]) : names.find((n) => n !== S.toolState[tool.id]?.inputs.main) || (tool.id === 'merge' ? '' : names[0]); // Sheet merger: never pre-choose the first table as the second
+    const names = tableNames(); if (!names.length || inp.need === false) return '';
+    const mainT = inp.key === 'main' ? '' : (S.toolState[tool.id] || { inputs: {} }).inputs.main;
+    if (inp.key !== 'main' && tool.id === 'merge') { const o = names.filter((n) => n !== mainT); return o.length === 1 ? o[0] : ''; } // Sheet merger: the second table is chosen for you only when there is one candidate
+    const order = [...names].reverse(); if (S.dataSel && S.ws.tables[S.dataSel]) order.unshift(S.dataSel);
+    let best = '', bs = -1;
+    for (const n of order) { if (n === mainT) continue; const s = fits(tool, inp, S.ws.tables[n]); if (s > bs) { bs = s; best = n; } }
+    return best;
   }
-  const EXAMPLES = {
-    phenotype: { needs: ['Cohort', 'Diagnoses'], params: { crit: [{ label: 'Hypertension code', table: 'Diagnoses', col: 'ICD-10 Code', test: 'code', value: 'I10', n: 1 }, { label: 'Hypertension flag', table: 'Cohort', col: 'Hypertension', test: 'yes' }], idx: 'Index Date' } },
-    sens: { needs: ['Cohort'], params: { out: 'ICH at follow-up', exp: 'Anticoagulant', covs: ['Age', 'Hypertension'], vars: [{ label: 'No covariates', kind: 'nocov' }, { label: 'Without implausible ages', kind: 'exclge', col: 'Age', value: '120' }, { label: 'Poor outcome (mRS 3 or more)', kind: 'ocut', col: 'mRS 90 days', value: '3' }] } },
-    psm: { needs: ['Cohort'], params: { trt: 'Anticoagulant', covs: ['Age', 'Sex', 'Hypertension', 'Diabetes'] } },
-    tvsplit: { needs: ['Cohort', 'Medications'], params: { ev: 'ICH at follow-up' } },
-    // the sample Cohort writes sex as F, M, Female or Male; TAL no longer guesses which values mean female (second-pass fix M6)
-    riskscores: { needs: ['Cohort'], params: { female: 'F, Female', male: 'M, Male' } },
-  };
   function toolHtml(tool) {
     if (!tool) return '<p>Tool not found.</p>';
     const g = GC[tool.group], st = tState(tool.id), I = toolInputs(tool, st);
     const names = tableNames();
-    const inputsH = tool.inputs.length ? `<h3 class="rt-h3" style="margin-top:0">Tables</h3><div class="rt-inputs">${tool.inputs.map((i) => `<label class="rt-f"><b>${esc(i.label)}</b><select data-inp="${i.key}">${i.need === false ? '<option value="">(none)</option>' : names.length ? (st.inputs[i.key] ? '' : '<option value="" selected>(choose a table)</option>') : '<option value="">(load a table first)</option>'}${names.map((n) => `<option ${st.inputs[i.key] === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select><span class="help">${I[i.key] ? dims(I[i.key]) : ''}</span></label>`).join('')}</div>${!names.length && tool.inputs.some((i) => i.need !== false) ? `<p class="rt-warnbox">No tables loaded yet. <button class="rt-btn sm" data-act="sample">Load made-up sample data</button> or <button class="rt-btn sm" data-go="data">load your files</button></p>` : ''}<h3 class="rt-h3">Settings</h3>` : '';
-    const exm = EXAMPLES[tool.id]; const sample = RT.SAMPLE_TEXT && (tool.id === 'numcheck' || tool.id === 'refcheck') ? `<button class="rt-btn" data-act="sampletext">Fill in made-up example text</button>` : exm && exm.needs.every((n) => S.ws.tables[n]) ? `<button class="rt-btn" data-act="example">Fill in an example for the sample data</button>` : '';
+    const inputsH = tool.inputs.length ? `<h3 class="rt-h3" style="margin-top:0">Tables</h3><div class="rt-inputs">${tool.inputs.map((i) => `<div class="rt-f" data-dropto="inp:${i.key}"><b>${esc(i.label)}</b><div class="rt-pickrow"><select data-inp="${i.key}" aria-label="${esc(i.label)}">${i.need === false ? '<option value="">(none)</option>' : names.length ? (st.inputs[i.key] ? '' : '<option value="" selected>(choose a table)</option>') : '<option value="">(import a file)</option>'}${names.map((n) => `<option ${st.inputs[i.key] === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>${importBtn('inp:' + i.key, '', `Import file for ${i.label}`)}</div><span class="help">${I[i.key] ? dims(I[i.key]) : ''}</span></div>`).join('')}</div>${!names.length && tool.inputs.some((i) => i.need !== false) ? `<p class="rt-warnbox">No tables yet. Import an Excel or CSV file above, drop one on the table box, or <button class="rt-btn sm" data-go="data">open Data</button> to import several at once.</p>` : ''}<h3 class="rt-h3">Settings</h3>` : '';
     return `<div class="rt-toolhead"><span class="rt-bigic c-${g.color}">${ic(tool.icon)}</span><div style="flex:1 1 400px"><p class="rt-kick"><span class="dot c-${g.color}"></span>${esc(g.name)}</p><h1 class="rt-h1">${esc(tool.name)}</h1><p class="rt-lede" style="margin:0">${esc(tool.desc)}</p></div>
       ${tool.pipe ? `<button class="rt-btn" data-addstep="${tool.id}">${ic('flow')}Add to pipeline</button>` : ''}</div>
       <div class="rt-card" id="rt-toolform">${inputsH}${formHtml(tool, st.params, I, { prefix: tool.id })}
-      <div class="rt-runbar"><button class="rt-btn pri" data-act="runtool">${ic('play')}Run</button>${sample}<span class="rt-status" id="rt-tstatus"></span></div></div>
+      <div class="rt-runbar"><button class="rt-btn pri" data-act="runtool">${ic('play')}Run</button><span class="rt-status" id="rt-tstatus"></span></div></div>
       <div id="rt-res"></div>`;
   }
   // Second pass (Dec 2026, "stop, ask, save answer"): when a date column could be read either way the run stops and these
@@ -312,43 +324,48 @@
     if (!e.length) return '';
     return `<span class="small" id="rt-dans" style="margin-left:10px">Your date answers: ${e.map(([k, v]) => `${esc(k)} ${v === 'dmy' ? 'day first' : 'month first'}`).join('; ')} <button class="rt-btn sm" data-act="dateclear">Clear</button></span>`;
   }
-  function runToolPage(stay) {
+  /* ---------- big runs go to the background (bg.js), with a bar that shows the time and a Cancel button ---------- */
+  const rowsOf = (ts) => ts.reduce((n, t) => n + (t && t.rows ? t.rows.length : 0), 0);
+  const inBg = (n) => window.TalBg && n >= window.TalBg.from && typeof Worker !== 'undefined';
+  const usedTables = (o) => { const txt = JSON.stringify(o), T = {}; for (const [k, t] of Object.entries(S.ws.tables)) if (txt.includes(JSON.stringify(k).slice(1, -1))) T[k] = t; return T; };
+  function bgBar(label) {
+    let el = $('rt-bg'); if (!el) { el = document.createElement('div'); el.id = 'rt-bg'; el.className = 'rt-bgbar'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
+    el.innerHTML = `<span class="rt-spin"></span><span id="rt-bgtext"></span><button class="rt-btn sm" data-act="bgcancel">Cancel</button>`;
+    const t0 = Date.now(); let step = ''; const tick = () => { const x = $('rt-bgtext'); if (x) x.textContent = `${label}${step} · ${Math.round((Date.now() - t0) / 1000)} s`; }; tick(); const h = setInterval(tick, 500);
+    return { step: (x) => { step = x; tick(); }, end: () => { clearInterval(h); el.remove(); } };
+  }
+  const onToolPage = (id) => S.view === 'tool' && S.tool === id && $('rt-tstatus');
+  async function runToolBg(tool, I, st, n) {
+    if (window.TalBg.busy()) { toast('A run is still going. Wait for it or cancel it first.'); return true; }
+    const bar = bgBar(`${tool.name}: ${fmtN(n)} rows`); $('rt-tstatus').textContent = 'Running in the background. You can keep using TAL.';
+    try {
+      const out = await window.TalBg.run({ kind: 'tool', tool: tool.id, inputs: I, params: st.params, ws: { tables: usedTables(st.params) } });
+      S.toolOut[tool.id] = out;
+      if (onToolPage(tool.id)) { $('rt-tstatus').innerHTML = `<span class="rt-okt">Done in ${RT.fmt(out.ms / 1000, 1)} s.</span>`; drawResult($('rt-res'), out, 'tool'); } else toast(`${tool.name} is done. Open the tool to see the result.`);
+    } catch (e) {
+      if (e && e.fallback) return false;
+      if (e && e.cancelled) { if (onToolPage(tool.id)) $('rt-tstatus').textContent = 'Cancelled. Nothing was changed.'; toast('Run cancelled.'); } else if (onToolPage(tool.id)) toolErr(e); else toast(`${tool.name} stopped: ${e.message || e}`);
+    } finally { bar.end(); }
+    return true;
+  }
+  function toolErr(e) {
+    $('rt-tstatus').innerHTML = `<span class="rt-err">${esc(e.message || String(e))}</span>`;
+    if (e.dateAsk) { const box = $('rt-res'); box.innerHTML = `<div class="rt-card"><p class="rt-err" style="margin:0">${esc(e.message)}</p>${dateAskHtml(e.dateAsk, 'tool')}</div>`; }
+  }
+  function runToolPage(stay, onPage) {
     const tool = RT.byId[S.tool], st = tState(tool.id), form = $('rt-toolform');
     st.params = { ...st.params, ...readForm(form, tool) };
-    const I = toolInputs(tool, st); const status = $('rt-tstatus');
+    const I = toolInputs(tool, st); const status = $('rt-tstatus'); const nRows = rowsOf(Object.values(I));
+    if (!onPage && inBg(nRows)) { runToolBg(tool, I, st, nRows).then((ok) => { if (!ok && onToolPage(tool.id)) runToolPage(stay, true); }); return; }
     try {
       status.innerHTML = 'Running…';
       const out = RT.runTool(tool, I, st.params, { ws: S.ws });
       S.toolOut[tool.id] = out; status.innerHTML = `<span class="rt-okt">Done in ${out.ms} ms.</span>`;
       drawResult($('rt-res'), out, 'tool'); if (!stay) $('rt-res').scrollIntoView({ behavior: 'smooth', block: 'start' });
-    } catch (e) {
-      status.innerHTML = `<span class="rt-err">${esc(e.message || String(e))}</span>`;
-      if (e.dateAsk) { const box = $('rt-res'); box.innerHTML = `<div class="rt-card"><p class="rt-err" style="margin:0">${esc(e.message)}</p>${dateAskHtml(e.dateAsk, 'tool')}</div>`; }
+    } catch (e) { toolErr(e);
     }
   }
 
-
-  /* harmonizer: one editable table per column */
-  const HOWCLS = { rule: 'ok', typo: 'stale', spelling: 'stale', yours: 'ok', unmatched: 'err', check: 'stale', rare: 'stale' };
-  function mapEditHtml(b) {
-    const HOW = RT.HARM_HOW || {};
-    const top = `<div class="rt-maptop"><p class="small" style="margin:0">Each value below shows what it becomes. Type in any "Becomes" box to change it, or pick from the list; type (blank) to empty it. The results update and your changes are kept with this tool or step.</p>
-      <div class="rt-row"><label class="rt-btn sm">${ic('drop')}Load a mapping file<input type="file" accept=".json,.csv,.tsv,.txt" data-mapload="1" hidden></label><button type="button" class="rt-btn sm" data-mapreset="1">${ic('power')}Undo my changes and templates</button></div></div>`;
-    return top + b.cols.map((c, bi) => {
-      const p = c.profile;
-      const facts = [[p.rows, 'rows'], [p.empty, 'empty'], [p.blankCodes, 'missing codes made blank'], [p.notStated, 'not stated'], [p.unmatched, 'with no match']].filter(([v], i) => i === 0 || v).map(([v, l]) => `${fmtN(v)} ${l}`).join(' · ');
-      const rows = c.rows.map(([raw, n, to, how, why, miss], ri) => `<tr data-mr="${ri}" data-q="${esc(String(raw).toLowerCase())}" class="${miss ? 'miss' : ''}"><td>${esc(raw)}</td><td class="n">${fmtN(n)}</td><td><input class="rt-mapin" data-mapto="${bi}:${ri}" list="rt-dl-${bi}" value="${esc(miss ? '' : to === '' ? '(blank)' : to)}" placeholder="${miss ? 'No match: type a group' : ''}" aria-label="What ${esc(raw)} becomes"></td><td><span class="rt-badge ${HOWCLS[how] || ''}">${esc(HOW[how] || how)}</span><div class="small muted">${esc(why || '')}</div></td></tr>`).join('');
-      return `<details class="rt-map" ${bi < 3 || c.profile.unmatched ? 'open' : ''}><summary><b>${esc(c.col)}</b> <span class="small muted">${esc(c.kindName)} · ${fmtN(p.distinctBefore)} → ${fmtN(p.distinctAfter)} values${p.unmatched ? ` · <span class="rt-err">${fmtN(p.unmatched)} rows with no match</span>` : ''}</span></summary>
-        <div class="rt-maphd"><label class="small">Template <select data-maptpl="${bi}">${tplOptions(b, c)}</select></label><span class="small muted">${esc(c.kindWhy || '')}</span></div>
-        ${tplEditorHtml(c, bi)}
-        <p class="small muted" style="margin:4px 0 8px">${facts}</p>
-        <div class="rt-mapcats">${c.counts.map(([k, n]) => `<span class="rt-in-chip${k === '(no match)' ? ' miss' : ''}">${esc(k)} <b>${fmtN(n)}</b></span>`).join('')}</div>
-        ${c.rows.length > 8 ? `<input class="rt-mapq" data-mapfilter="${bi}" placeholder="Filter values" aria-label="Filter values in ${esc(c.col)}">` : ''}
-        <div class="rt-tw"><table><tr><th>Value as written</th><th>Rows</th><th>Becomes</th><th>How and why</th></tr>${rows}</table></div>
-        <datalist id="rt-dl-${bi}">${[...new Set([...c.cats, ...c.counts.map((x) => x[0]).filter((x) => !/^\(/.test(x))])].map((x) => `<option value="${esc(x)}">`).join('')}<option value="(blank)"></datalist>
-        ${c.more ? `<p class="small muted">Showing the first 300 of ${fmtN(c.rows.length + c.more)} values. All of them are in the Value map tab.</p>` : ''}</details>`;
-    }).join('');
-  }
 
   /* ===== harmonizer, generic flow: pick columns, see groups, edit by tapping ===== */
   const HSEL = {}, HHIST = {}, HREDO = {}, HPICKHINT = { text: '', codes: 'Number codes', numbers: 'Numbers, nothing to group', dates: 'Dates, nothing to group', unique: 'Almost every row is different (IDs or free text)', empty: 'Empty or only missing' };
@@ -603,22 +620,9 @@
   }
   const hHistKey = (box) => (box.dataset.where === 'tool' ? `tool:${S.tool}` : `step:${P.sel}`);
   function hRedraw(box, focusTop) { drawResult(box, box._out, box.dataset.where, box._title); if (focusTop) { const el = box.querySelector('.rt-hg'); if (el) el.scrollIntoView({ block: 'start' }); } }
-  // settings saved before Dec 15: the first edit or approval saves the migrated recipes and a record of the migration in the step.
-  // Every earlier setting is kept in the step as it was, and a copy of the whole original step is kept in the record.
-  function migSeed(box, tg) {
-    const m = box && box._out && box._out.migration;
-    if (!tg || tg.params.recipes || !m || !m.recipes || !Object.keys(m.recipes).length) return;
-    const original = {}; for (const [k, v] of Object.entries(tg.params)) if (k !== 'recipes' && k !== 'migration') original[k] = JSON.parse(JSON.stringify(v === undefined ? null : v));
-    tg.params.migration = { ...JSON.parse(JSON.stringify(m.record)), at: new Date().toISOString(), original };
-    tg.params.recipes = JSON.parse(JSON.stringify(m.recipes));
-    const cols = Array.isArray(tg.params.cols) ? tg.params.cols.slice() : [];
-    for (const c of Object.keys(m.recipes)) if (!cols.some((x) => String(x).toLowerCase() === c.toLowerCase())) cols.push(c);
-    tg.params.cols = cols;
-  }
   function hEdit(el, fn, msg, keepAppr) {
     const box = el.closest('#rt-res,#rt-pres'); const tg = mapTarget(box);
     if (!tg) { toast('Open this step in the pipeline to change it.'); return; }
-    migSeed(box, tg);
     const b = box._out.report.find((x) => x.type === 'groups'); if (!b) return;
     const c = b.cols[hSel(b)];
     const before = JSON.stringify(tg.params.recipes || null);
@@ -677,67 +681,12 @@
   }
 
   /* harmonizer templates: ready-made ones, the user's own (kept in this browser), and an editor */
-  const MYTPL = 'tal-harm-templates';
-  const myTpls = () => { try { const a = JSON.parse(localStorage.getItem(MYTPL) || '[]'); return Array.isArray(a) ? a.filter((t) => t && Array.isArray(t.cats)) : []; } catch (x) { return []; } };
-  const saveMyTpls = (a) => { try { localStorage.setItem(MYTPL, JSON.stringify(a)); return true; } catch (x) { return false; } };
-  function tplOptions(b, c) {
-    const cur = c.tpl || {}; const mine = myTpls();
-    const isPre = (id) => !c.chosen ? false : cur.id === id && !cur.edited;
-    let h = `<option value="auto" ${!c.chosen ? 'selected' : ''}>Guess from the column (${esc(c.chosen ? 'off' : cur.name || '')})</option><optgroup label="Ready-made">${b.premade.map(([id, l]) => `<option value="pre:${esc(id)}" ${isPre(id) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</optgroup>`;
-    if (mine.length) h += `<optgroup label="My templates">${mine.map((t, i) => `<option value="my:${i}" ${c.chosen && cur.edited && cur.name === t.name ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</optgroup>`;
-    if (c.chosen && cur.edited && !mine.some((t) => t.name === cur.name)) h += `<option value="cur" selected>${esc(cur.name)} (edited, not saved)</option>`;
-    h += `<optgroup label="New"><option value="new:groups">New template from this column's groups</option><option value="new:empty">New empty template</option></optgroup>`;
-    return h;
-  }
-  function tplExamples(c) { const m = new Map(); for (const [raw, n, to] of c.rows) if (to) { if (!m.has(to)) m.set(to, []); m.get(to).push([raw, n]); } return m; }
-  function tplCatRow(cat, ex) {
-    const e = (ex || []).slice(0, 6).map(([r, n]) => `${r} (${fmtN(n)})`).join(', ');
-    return `<div class="rt-tcat" data-tcat data-from="${esc(JSON.stringify(cat.from || []))}"><input data-tc-name value="${esc(cat.name)}" aria-label="Category name" placeholder="Category name"><input data-tc-words value="${esc((cat.words || []).join(', '))}" aria-label="Spellings for ${esc(cat.name)}" placeholder="Other spellings, separated by commas"><button type="button" class="rt-btn sm" data-tcdel="1" aria-label="Remove ${esc(cat.name)}">${ic('power')}Remove</button>${e ? `<div class="small muted rt-tex">In this column: ${esc(e)}</div>` : ''}</div>`;
-  }
-  function tplEditorHtml(c, bi) {
-    const t = c.tpl || { cats: [] }; if (t.base === 'skip') return '';
-    const ex = tplExamples(c);
-    const sel = (key, val, opts) => `<select data-${key}>${opts.map(([v, l]) => `<option value="${esc(v)}" ${String(val || '') === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
-    return `<details class="rt-tpl" ${c.chosen ? 'open' : ''}><summary class="small"><b>Edit this template</b> <span class="muted">${fmtN(t.cats.length)} categories</span></summary>
-      <div class="rt-tplbody" data-tpled="${bi}" data-base="${esc(t.base || '')}" data-std="${esc(t.std || '')}" data-id="${esc(t.id || '')}">
-      <p class="small muted">${t.base ? `The built-in ${esc(t.name.split(':')[0].toLowerCase())} rules still run. Rename a category to change what it is called, give two categories the same name to merge them, and add spellings to catch more values. Spellings you add are checked first.` : 'Each category takes the spellings listed next to it. Case, spacing, accents and small typos are ignored, and a spelling also matches when it appears as whole words inside a value. Give two categories the same name to merge them.'}</p>
-      <label class="small rt-f">Template name<input data-tname value="${esc(t.name || '')}"></label>
-      <div class="rt-tcats">${t.cats.map((cat) => tplCatRow(cat, ex.get(cat.name))).join('')}</div>
-      <div class="rt-row"><button type="button" class="rt-btn sm" data-tcadd="1">${ic('plus')}Add a category</button></div>
-      <div class="rt-tplopts"><label class="small">Values that fit no category ${sel('trest', t.rest, [['', 'Flag them for review'], ['group', 'Group their spellings'], ['keep', 'Keep them as written'], ['Other', 'Call them Other'], ['blank', 'Make them blank']])}</label>
-      <label class="small">Values that fit several categories ${sel('tsev', t.several, [['', t.base === 'race' ? 'Use the race rule above' : 'Pick the best fit'], ['label', 'Give them one label'], ['list', 'List every category']])}</label>
-      <label class="small">Label for several <input data-tsevl value="${esc(t.severalLabel || '')}" placeholder="${t.base === 'race' ? 'More than one race' : 'More than one'}"></label></div>
-      <div class="rt-row"><button type="button" class="rt-btn pri sm" data-tapply="1">${ic('check')}Apply changes</button><button type="button" class="rt-btn sm" data-tsave="1">${ic('save')}Save to my templates</button><button type="button" class="rt-btn sm" data-tfile="1">${ic('save')}Save template file</button><label class="rt-btn sm">${ic('drop')}Load a template file<input type="file" accept=".json" data-tload="${bi}" hidden></label>${myTpls().some((x) => x.name === t.name) ? `<button type="button" class="rt-btn sm" data-tforget="1">${ic('power')}Remove from my templates</button>` : ''}</div>
-      <p class="small muted">My templates are kept in this browser and hold only category names and spellings. Keep patient details out of them.</p></div></details>`;
-  }
-  function readTplEditor(ed) {
-    const cats = [...ed.querySelectorAll('[data-tcat]')].map((r) => ({ name: r.querySelector('[data-tc-name]').value.trim(), from: JSON.parse(r.dataset.from || '[]'), words: r.querySelector('[data-tc-words]').value.split(/[,;\n]/).map((x) => x.trim()).filter(Boolean) })).filter((x) => x.name);
-    const t = RTHarm.tidyTemplate({ name: ed.querySelector('[data-tname]').value.trim() || 'My template', base: ed.dataset.base || null, std: ed.dataset.std || '', id: ed.dataset.id || '', cats, rest: ed.querySelector('[data-trest]').value, several: ed.querySelector('[data-tsev]').value, severalLabel: ed.querySelector('[data-tsevl]').value.trim() });
-    t.edited = true; return t;
-  }
-  function tplFromGroups(c) {
-    const ex = tplExamples(c); const cats = [];
-    for (const [to, list] of ex) { if (cats.length >= 80) break; cats.push({ name: to, from: to === 'Unknown' || /^unknown/i.test(to) ? [to] : [], words: list.map((x) => x[0]).filter((r) => RTHarm.norm(r) !== RTHarm.norm(to)).slice(0, 40) }); }
-    const t = RTHarm.tidyTemplate({ name: `${c.col} template`, base: null, cats, rest: '' }); t.edited = true; return t;
-  }
-  const setTpl = (params, col, t) => { const all = { ...(params.tpl || {}) }; if (t) all[col] = t; else delete all[col]; params.tpl = all; if (params.kinds) { const k = { ...params.kinds }; delete k[col]; params.kinds = k; } };
   function mapTarget(box) {
     const where = box && box.dataset.where;
     if (where === 'tool') { const st = tState(S.tool); return { params: st.params, rerun: () => runToolPage(true) }; }
     if (where === 'step') { const i = stepIndex(P.sel); if (i < 0) return null; const s = P.steps[i]; return { params: s.params, rerun: () => { stale(i); runPipe(i); } }; }
     return null;
   }
-  function mapEdit(el, change) {
-    const box = el.closest('#rt-res,#rt-pres'); const tg = mapTarget(box);
-    if (!tg) { toast('Open this step in the pipeline to change its mapping.'); return; }
-    const blk = box._out.report.find((x) => x.type === 'mapedit');
-    change(tg.params, blk);
-    const focus = el.dataset.mapto; const y = window.scrollY;
-    tg.rerun();
-    window.scrollTo(0, y);
-    if (focus) { const [bi, ri] = focus.split(':').map(Number); const nb = document.querySelector(`#rt-res [data-mapto="${bi}:${ri + 1}"],#rt-pres [data-mapto="${bi}:${ri + 1}"]`); if (nb) nb.focus({ preventScroll: true }); }
-  }
-  const setMap = (params, col, from, to) => { const m = (Array.isArray(params.map) ? params.map : []).filter((r) => !(String(r.col).toLowerCase() === String(col).toLowerCase() && String(r.from) === String(from))); m.push({ col, from, to }); params.map = m; };
   /* ---------------- results ---------------- */
   // Drug at event (Dec 2026): a keep-or-exclude list in the results; Apply writes the choices that differ from the default into the tool's setting and runs again
   function chooseHtml(b) {
@@ -767,7 +716,7 @@
     const log = out.log && out.log.length ? `<details style="margin-top:10px"><summary class="small muted">What was done (${out.log.length})</summary><ol class="small">${out.log.map((l) => `<li>${esc(l)}</li>`).join('')}</ol></details>` : '';
     box.innerHTML = `<div class="rt-card" style="margin-top:16px">${title ? `<h2 class="rt-h2">${esc(title)}</h2>` : ''}${rep}${log}
       ${tabs.length ? `<div class="rt-tabs" role="tablist">${tabs.map(([k, n]) => `<button role="tab" data-rtab="${k}" aria-selected="${k === st}">${esc(n)}</button>`).join('')}</div><div id="rt-rtable"></div>
-      <div class="rt-row" style="margin-top:12px"><button class="rt-btn" data-act="saveout" data-where="${where}">${ic('save')}Save all as .xlsx</button><button class="rt-btn" data-act="savecsv" data-where="${where}">${ic('save')}Save shown table as .csv</button><button class="rt-btn" data-act="keep" data-where="${where}">${ic('table')}Keep shown table in Data</button><span class="rt-sp"></span><span class="small muted" id="rt-savemsg"></span></div>` : ''}</div>`;
+      <div class="rt-row" style="margin-top:12px"><button class="rt-btn" data-act="savexlsx" data-where="${where}">${ic('save')}Save shown table (.xlsx)</button><button class="rt-btn" data-act="savecsv" data-where="${where}">${ic('save')}Save shown table (.csv)</button><button class="rt-btn" data-act="saveout" data-where="${where}" title="A .zip with one Excel file per table and one for the settings">${ic('save')}Save all tables, one file each (.zip)</button><button class="rt-btn" data-act="keep" data-where="${where}">${ic('table')}Keep shown table in Data</button><span class="rt-sp"></span><span class="small muted" id="rt-savemsg"></span></div>` : ''}</div>`;
     const pick = () => { const k = box.dataset.tab || 'main'; const t = k === 'main' ? out.table : out.extras[+k.slice(1)]?.table; const nf = k === 'main' && out.inCols ? out.inCols : null; const el = box.querySelector('#rt-rtable'); if (el) el.innerHTML = tableHtml(t, 150, nf); };
     box.querySelectorAll('[data-rtab]').forEach((b) => b.onclick = () => { box.dataset.tab = b.dataset.rtab; box.querySelectorAll('[data-rtab]').forEach((x) => x.setAttribute('aria-selected', String(x === b))); pick(); });
     box._out = out; box._title = title; box.dataset.where = where; if (out.report.some((x) => x && x.type === 'groups')) { const mo = box.querySelector('[data-hmissout]'); const b = out.report.find((x) => x.type === 'groups'); if (mo) mo.value = b.cols[hSel(b)].missingOut || 'blank'; } if (where === 'peek') box.querySelectorAll('[data-mapto],[data-maptpl],[data-mapload],[data-mapreset],.rt-tpl input,.rt-tpl select,.rt-tpl button,.rt-hg button,.rt-hg input,.rt-hg select,.rt-hpick input,.rt-hpick button,.rt-choose select,.rt-choose button').forEach((x) => { x.disabled = true; }); pick();
@@ -782,7 +731,6 @@
     if (b.type === 'svg') return `<div><h3 class="rt-h3" style="margin-top:0">${esc(b.title || '')}</h3>${b.svg}</div>`;
     if (b.type === 'copy') return `<div class="rt-copy"><div class="rt-row" style="margin-bottom:6px"><b>${esc(b.title)}</b><span class="rt-sp"></span><button class="rt-btn sm" data-copy="1">${ic('copy')}Copy</button></div><pre>${esc(b.text)}</pre></div>`;
     if (b.type === 'pick') return `<div class="rt-pickbox"><span class="muted small">Recommended test</span><b>${esc(b.main)}</b><div class="small">${esc(b.why || '')}</div><div class="small muted" style="margin-top:4px">Alternative: ${esc(b.alt || '')}</div></div>`;
-    if (b.type === 'mapedit') return mapEditHtml(b);
     if (b.type === 'groups') return hGroupsHtml(b);
     if (b.type === 'choose') return chooseHtml(b);
     if (b.type === 'hpick') return hPickHtml(b);
@@ -792,20 +740,30 @@
     if (b.type === 'love') return chartBox(b.title, loveSvg(b));
     if (b.type === 'hist2') return chartBox(b.title, histSvg(b));
     if (b.type === 'stack') return chartBox(b.title, stackSvg(b));
+    if (b.type === 'qq') return chartBox(b.title, qqSvg(b));
     return '';
   }
   const chartBox = (title, svg) => `<div><h3 class="rt-h3" style="margin-top:0">${esc(title || '')}</h3>${svg}</div>`;
   const PAL = ['var(--accent)', 'var(--pink)', 'var(--green)', 'var(--orange)', 'var(--purple)', 'var(--teal)'];
   function kmSvg(b) {
-    const W = 640, H = 260, L = 46, R = 14, T = 10, B = 34; const tmax = Math.max(1, ...b.curves.flatMap((c) => c.steps.map((s) => s.t)));
+    const W = 640, H = 260, L = 46, R = 14, T = 10, B = 34; const last = (c) => c.steps.reduce((m, x) => (x.t > m ? x.t : m), 0); const tmax = Math.max(1, ...b.curves.map(last));
     const X = (t) => L + (t / tmax) * (W - L - R), Y = (s) => T + (1 - s) * (H - T - B);
     let g = `<line class="ax" x1="${L}" y1="${Y(0)}" x2="${W - R}" y2="${Y(0)}"/><line class="ax" x1="${L}" y1="${T}" x2="${L}" y2="${Y(0)}"/>`;
     for (const s of [0, 0.25, 0.5, 0.75, 1]) g += `<text x="${L - 6}" y="${Y(s) + 4}" text-anchor="end">${Math.round(s * 100)}%</text><line x1="${L}" x2="${W - R}" y1="${Y(s)}" y2="${Y(s)}" stroke="var(--line)" />`;
     for (let k = 0; k <= 4; k++) g += `<text x="${X((tmax * k) / 4)}" y="${H - 12}" text-anchor="middle">${RT.round((tmax * k) / 4, 0)}</text>`;
     g += `<text x="${W - R}" y="${H - 1}" text-anchor="end">${esc(b.unit || 'time')}</text>`;
-    b.curves.forEach((c, i) => { let d = `M${X(0)} ${Y(1)}`, s = 1; for (const p of c.steps) { d += ` H${X(p.t)} V${Y(p.s)}`; s = p.s; } d += ` H${X(Math.max(...c.steps.map((p) => p.t), 0))}`; g += `<path d="${d}" fill="none" stroke="${PAL[i % 6]}" stroke-width="2.2"/>`; });
+    b.curves.forEach((c, i) => { let d = `M${X(0)} ${Y(1)}`, s = 1; for (const p of c.steps) { d += ` H${X(p.t)} V${Y(p.s)}`; s = p.s; } d += ` H${X(last(c))}`; g += `<path d="${d}" fill="none" stroke="${PAL[i % 6]}" stroke-width="2.2"/>`; });
     const leg = b.curves.length > 1 ? `<div class="rt-legend">${b.curves.map((c, i) => `<span><i style="background:${PAL[i % 6]}"></i>${esc(c.name)}</span>`).join('')}</div>` : '';
     return `<svg class="rt-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Kaplan-Meier curve">${g}</svg>${leg}`;
+  }
+  function qqSvg(b) {
+    const W = 640, H = 300, L = 40, R = 12, T = 10, B = 34, all = b.groups.flatMap((g) => g.pts), m = Math.max(2.5, ...all.map((p) => Math.max(Math.abs(p[0]), Math.abs(p[1])))) * 1.05;
+    const X = (v) => L + ((v + m) / (2 * m)) * (W - L - R), Y = (v) => T + ((m - v) / (2 * m)) * (H - T - B);
+    let g = `<line class="ax" x1="${L}" y1="${Y(-m)}" x2="${W - R}" y2="${Y(-m)}"/><line class="ax" x1="${L}" y1="${T}" x2="${L}" y2="${Y(-m)}"/><line x1="${X(-m)}" y1="${Y(-m)}" x2="${X(m)}" y2="${Y(m)}" stroke="var(--line2)" stroke-dasharray="4 3"/>`;
+    for (let v = -Math.floor(m); v <= m; v += m > 5 ? 2 : 1) g += `<text x="${X(v)}" y="${H - 18}" text-anchor="middle">${v}</text><text x="${L - 6}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`;
+    g += `<text x="${W - R}" y="${H - 3}" text-anchor="end">Expected if normal (SDs from the mean); up = your data</text>`;
+    b.groups.forEach((x, i) => { for (const p of x.pts) g += `<circle cx="${RT.round(X(p[0]), 1)}" cy="${RT.round(Y(p[1]), 1)}" r="3" fill="${PAL[i % 6]}" fill-opacity=".75"/>`; });
+    return `<svg class="rt-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Normality plot">${g}</svg><div class="rt-legend">${b.groups.map((x, i) => `<span><i style="background:${PAL[i % 6]}"></i>${esc(x.name)}</span>`).join('')}</div>`;
   }
   function forestSvg(b) {
     const rows = b.rows.filter((r) => isFinite(r[1]) && isFinite(r[2]) && isFinite(r[3])); if (!rows.length) return '<p class="muted small">No estimates to plot.</p>';
@@ -907,9 +865,9 @@
       <label class="rt-btn" style="cursor:pointer">Load pipeline<input type="file" id="rt-pipefile" accept=".json" hidden></label>
       <button class="rt-btn dan" data-act="clearpipe" ${P.steps.length ? '' : 'disabled'}>Clear</button></div>${map}</div>
       <div class="rt-pipe"><div>
-        <div class="rt-start"><b class="small muted" style="text-transform:uppercase;letter-spacing:.05em">Start with</b>
+        <div class="rt-start" data-dropto="start"><b class="small muted" style="text-transform:uppercase;letter-spacing:.05em">Start with</b>
           <select class="rt-in" id="rt-start">${names.length ? names.map((n) => `<option ${n === S.ws.start ? 'selected' : ''}>${esc(n)}</option>`).join('') : '<option value="">No tables loaded</option>'}</select>
-          <span class="small muted">${S.ws.tables[S.ws.start] ? dims(S.ws.tables[S.ws.start]) : `<button class="rt-btn sm" data-act="sample">Load made-up sample data</button>`}</span></div>
+          ${importBtn('start', '', 'Import the start table')}<span class="small muted">${S.ws.tables[S.ws.start] ? dims(S.ws.tables[S.ws.start]) : ''}</span></div>
         <div class="rt-link"><span class="wire ok" style="border-top-color:var(--accent)"></span>${S.ws.tables[S.ws.start] ? `<button class="lab" data-peek="start" ${P.peek === 'start' ? 'aria-current="true"' : ''}>${ic('eye', 'width="12" height="12" style="vertical-align:-1px"')} ${dims(S.ws.tables[S.ws.start])}</button>` : '<span></span>'}<button class="rt-add" data-addat="0" title="Insert a step here" aria-label="Insert a first step">${ic('plus')}</button></div>
         <div class="rt-flow" id="rt-flow">${nodes}</div>
         ${P.steps.length ? '' : '<p class="muted small" style="padding:4px 8px">Add the first step with the + button, a template above, or drag a tool here from the sidebar. Each step works on the table that comes out of the step before it.</p>'}
@@ -926,15 +884,15 @@
       box.innerHTML = '<div id="rt-pres"></div>'; drawResult($('rt-pres'), { ...r, tool: null }, 'peek', title); return;
     }
     const i = stepIndex(P.sel);
-    if (i < 0) { box.innerHTML = `<div class="rt-card"><h2 class="rt-h2">How the pipeline works</h2><ol class="small" style="padding-left:18px;margin:6px 0 0;line-height:1.7"><li>Pick the table to start with.</li><li>Add steps. Each step takes the table from the step above and passes its result down.</li><li>Click a step to change its settings; click the line between steps to see the data at that point.</li><li>Drag a step card to move it; a blue line shows where it will land. On a phone, drag the grip on the right or hold the card. Drag tools in from the sidebar to add them. The arrows still work. Turn a step off to skip it.</li><li>The small tags on each card show which tables the step uses.</li><li>Run all, or run up to one step, then save every result in one Excel file.</li></ol><p class="small muted" style="margin-top:10px">Steps that need a second table (for example the anchor dates or a diagnosis list) can use any loaded table or a side table from an earlier step.</p></div>`; return; }
+    if (i < 0) { box.innerHTML = `<div class="rt-card"><h2 class="rt-h2">How the pipeline works</h2><ol class="small" style="padding-left:18px;margin:6px 0 0;line-height:1.7"><li>Pick the table to start with.</li><li>Add steps. Each step takes the table from the step above and passes its result down.</li><li>Click a step to change its settings; click the line between steps to see the data at that point.</li><li>Drag a step card to move it; a blue line shows where it will land. On a phone, drag the grip on the right or hold the card. Drag tools in from the sidebar to add them. The arrows still work. Turn a step off to skip it.</li><li>The small tags on each card show which tables the step uses.</li><li>Run all, or run up to one step, then save every result, one Excel file per table.</li></ol><p class="small muted" style="margin-top:10px">Steps that need a second table (for example the anchor dates or a diagnosis list) can use any loaded table or a side table from an earlier step.</p></div>`; return; }
     const s = P.steps[i], t = stepTool(s), g = GC[t.group], I = stepInputsFor(i), r = P.results[i];
     const other = t.inputs.filter((x) => x.key !== 'main');
     const srcOpts = (cur, optional) => { let o = optional ? '<option value="">(none)</option>' : ''; o += `<optgroup label="Loaded tables">${tableNames().map((n) => `<option value="${esc(n)}" ${cur === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</optgroup>`; const up = P.steps.slice(0, i).map((x, k) => { const tk = stepTool(x); const ex = (P.results[k] && P.results[k].extras) || []; return `<option value="@step:${x.id}" ${cur === '@step:' + x.id ? 'selected' : ''}>Step ${k + 1} output (${esc(tk.name)})</option>${ex.map((e) => `<option value="@extra:${x.id}:${esc(e.name)}" ${cur === `@extra:${x.id}:${e.name}` ? 'selected' : ''}>Step ${k + 1}: ${esc(e.name)}</option>`).join('')}`; }).join(''); if (up) o += `<optgroup label="Earlier steps">${up}</optgroup>`; return o; };
     box.innerHTML = `<div class="rt-card"><div class="rt-row" style="align-items:flex-start"><span class="rt-bigic c-${g.color}" style="width:40px;height:40px">${ic(t.icon)}</span><div style="flex:1"><p class="rt-kick">Step ${i + 1} · ${esc(g.name)}</p><h2 class="rt-h2" style="margin:0">${esc(t.name)}</h2></div>
       <button class="rt-ib" data-act="toggle" data-i="${i}" title="${s.off ? 'Turn this step on' : 'Turn this step off (its input passes through)'}" aria-label="${s.off ? 'Turn on' : 'Turn off'}">${ic('power')}</button><button class="rt-ib" data-act="dup" data-i="${i}" title="Duplicate this step" aria-label="Duplicate">${ic('copy')}</button><button class="rt-ib" data-go="tool:${t.id}" title="Open the tool's own page" aria-label="Open tool page">${ic('open')}</button><button class="rt-ib" data-act="del" data-i="${i}" title="Remove this step" aria-label="Remove step">${ic('x')}</button></div>
       <p class="small muted" style="margin:8px 0 12px">${esc(t.desc)}</p>
-      <div class="rt-inputs"><label class="rt-f"><b>${esc((t.inputs.find((x) => x.key === 'main') || {}).label || 'Input')}</b><select data-sinp="main"><option value="@prev" ${!s.inputs.main || s.inputs.main === '@prev' ? 'selected' : ''}>Result of the step above</option>${srcOpts(s.inputs.main && s.inputs.main !== '@prev' ? s.inputs.main : '', false)}</select><span class="help">${I.main ? dims(I.main) : 'Run earlier steps to see their columns.'}</span></label>
-      ${other.map((x) => `<label class="rt-f"><b>${esc(x.label)}</b><select data-sinp="${x.key}">${srcOpts(s.inputs[x.key] || '', x.need === false)}</select><span class="help">${I[x.key] ? dims(I[x.key]) : ''}</span></label>`).join('')}</div>
+      <div class="rt-inputs"><div class="rt-f" data-dropto="sinp:main"><b>${esc((t.inputs.find((x) => x.key === 'main') || {}).label || 'Input')}</b><div class="rt-pickrow"><select data-sinp="main" aria-label="Main table"><option value="@prev" ${!s.inputs.main || s.inputs.main === '@prev' ? 'selected' : ''}>Result of the step above</option>${srcOpts(s.inputs.main && s.inputs.main !== '@prev' ? s.inputs.main : '', false)}</select>${importBtn('sinp:main')}</div><span class="help">${I.main ? dims(I.main) : 'Run earlier steps to see their columns.'}</span></div>
+      ${other.map((x) => `<div class="rt-f" data-dropto="sinp:${x.key}"><b>${esc(x.label)}</b><div class="rt-pickrow"><select data-sinp="${x.key}" aria-label="${esc(x.label)}">${s.inputs[x.key] || x.need === false ? '' : '<option value="" selected>(choose a table)</option>'}${srcOpts(s.inputs[x.key] || '', x.need === false)}</select>${importBtn('sinp:' + x.key, '', `Import file for ${x.label}`)}</div><span class="help">${I[x.key] ? dims(I[x.key]) : ''}</span></div>`).join('')}</div>
       <div id="rt-sform">${formHtml(t, s.params, I, { prefix: s.id, keys: P.steps.some((x) => x.tool === 'sens') })}</div>
       <div class="rt-runbar"><button class="rt-btn pri" data-act="runto" data-i="${i}">${ic('play')}Run up to here</button><span class="rt-status small">${r ? (r.error ? `<span class="rt-err">${esc(r.error)}</span>` : `<span class="rt-okt">Ran in ${r.ms || 0} ms.</span>`) : 'Not run since the last change.'}</span></div>${r && r.dateAsk ? dateAskHtml(r.dateAsk, 'pipe', i) : ''}</div>
       <div id="rt-pres"></div>`;
@@ -955,39 +913,64 @@
   function refreshFlow() { const sc = window.scrollY; const keep = $('rt-panel') && $('rt-panel').scrollTop; $('rt-main').innerHTML = pipeHtml(); drawPanel(); window.scrollTo(0, sc); if (keep && $('rt-panel')) $('rt-panel').scrollTop = keep; renderSide(); }
   function runPipe(upTo) {
     saveStepForm();
-    if (!S.ws.tables[S.ws.start]) { toast('Choose a start table first, or load the made-up sample.'); return; }
+    const n = rowsOf([S.ws.tables[S.ws.start], ...Object.values(usedTables(P.steps))]);
+    if (S.ws.tables[S.ws.start] && inBg(n)) { runPipeBg(upTo, n); return; }
+    runPipeHere(upTo);
+  }
+  async function runPipeBg(upTo, n) {
+    if (window.TalBg.busy()) { toast('A run is still going. Wait for it or cancel it first.'); return; }
+    const sig = () => JSON.stringify([S.ws.start, P.steps]), was = sig(), total = (upTo == null ? P.steps.length : upTo + 1), bar = bgBar(`Pipeline: ${fmtN(n)} rows`); bar.step(` · step 1 of ${total}`);
+    try {
+      const res = await window.TalBg.run({ kind: 'pipe', ws: { start: S.ws.start, tables: { ...usedTables(P.steps), [S.ws.start]: S.ws.tables[S.ws.start] } }, steps: P.steps, upTo }, (k) => bar.step(` · step ${Math.min(k + 1, total)} of ${total}`));
+      if (sig() !== was) toast('The pipeline was changed while it ran, so that result was not used. Run it again.'); else showPipe(res);
+    } catch (e) {
+      if (e && e.fallback) runPipeHere(upTo); else toast(e && e.cancelled ? 'Run cancelled.' : `The pipeline stopped: ${e.message || e}`);
+    } finally { bar.end(); }
+  }
+  function runPipeHere(upTo) {
+    if (!S.ws.tables[S.ws.start]) { toast('Choose or import a start table first.'); return; }
     const res = RT.runPipeline(S.ws, P.steps, upTo, null);
-    res.forEach((r) => { if (r && r.params) { /* keep */ } });
+    showPipe(res);
+  }
+  function showPipe(res) {
     P.results = res; const err = res.findIndex((r) => r && r.error);
     if (err >= 0) { P.sel = P.steps[err].id; P.peek = null; toast(`Step ${err + 1} stopped: ${res[err].error}`); }
     else { const last = res.length - 1; toast(`Ran ${res.length} step${res.length > 1 ? 's' : ''}. ${res[last] && res[last].table ? dims(res[last].table) + ' at the end.' : ''}`); if (!P.sel && P.steps[last]) P.sel = P.steps[last].id; }
-    refreshFlow();
+    if (S.view === 'pipeline') refreshFlow();
   }
+  // step lists only: no table or column names, so each step suggests the tables and columns that fit your own data
   const PIPE_TEMPLATES = [
-    { name: 'Labs around the MRI date, then a cohort file', start: 'Lab export', steps: [{ tool: 'labs', inputs: { other: 'MRI dates' }, params: { before: 90, after: 30 } }, { tool: 'merge', inputs: { other: 'Cohort' }, params: { how: 'left' } }, { tool: 'riskscores', params: { female: 'F, Female', male: 'M, Male' } }, { tool: 'statsexport', params: { base: 'labs_cohort' } }] },
-    { name: 'Cohort: comorbidity, drugs and follow-up time', start: 'Cohort', steps: [{ tool: 'harmonize', params: { cols: ['Smoking status', 'Race', 'Diabetes', 'Heart failure', 'Sex'] } }, { tool: 'exposure', params: { drugs: 'apixaban\nrivaroxaban\ndabigatran\nedoxaban\nwarfarin', label: 'DOAC or warfarin' }, inputs: { other: 'Medications' } }, { tool: 'tte', params: { edate: '' } }, { tool: 'logic' }] },
-    { name: 'MRI reports: findings, then de-identify', start: 'MRI reports', steps: [{ tool: 'textmine' }, { tool: 'deid', params: { shift: true, scrub: ['Report Text'] } }] },
-    { name: 'Matched analysis with sensitivity checks', start: 'Cohort', steps: [{ tool: 'harmonize', params: { cols: ['Diabetes', 'Heart failure', 'Sex'] } }, { tool: 'psm', params: { trt: 'Anticoagulant', covs: ['Age', 'Sex', 'Hypertension', 'Diabetes'] } }, { tool: 'sens', params: { out: 'ICH at follow-up', exp: 'Anticoagulant', covs: ['Age', 'Hypertension'], vars: [{ label: 'Unadjusted', kind: 'nocov' }, { label: 'Without implausible ages', kind: 'exclge', col: 'Age', value: '120' }, { label: 'Poor outcome (mRS 3 or more)', kind: 'ocut', col: 'mRS 90 days', value: '3' }] } }] },
+    { name: 'Labs around an anchor date, then a cohort file', steps: [{ tool: 'labs', params: { before: 90, after: 30 } }, { tool: 'merge', params: { how: 'left' } }, { tool: 'statsexport' }] },
+    { name: 'Cohort: categories, drug exposure, follow-up time, checks', steps: [{ tool: 'harmonize' }, { tool: 'exposure', params: { rules: 'new' } }, { tool: 'tte' }, { tool: 'logic' }] },
+    { name: 'Reports: findings, then de-identify', steps: [{ tool: 'textmine' }, { tool: 'deid' }] },
+    { name: 'Matched analysis with sensitivity checks', steps: [{ tool: 'harmonize' }, { tool: 'psm' }, { tool: 'sens' }] },
   ];
   function loadTemplate(k) {
     const tp = PIPE_TEMPLATES[k]; if (!tp) return;
-    if (!tableNames().length) loadSample();
-    if (S.ws.tables[tp.start]) S.ws.start = tp.start;
+    if (tp.start && S.ws.tables[tp.start]) S.ws.start = tp.start;
     P.steps = tp.steps.map((x) => ({ id: uid(), tool: x.tool, params: JSON.parse(JSON.stringify(x.params || {})), inputs: { ...(x.inputs || {}) }, off: false }));
     for (const s of P.steps) { const t = stepTool(s); for (const i of t.inputs) if (i.key !== 'main' && s.inputs[i.key] === undefined) s.inputs[i.key] = defaultInput(t, i) || ''; }
     P.results = []; P.sel = P.steps[0].id; P.peek = null; P.adding = null; P.name = tp.name;
-    if (tp.steps.some((x) => (x.inputs || {}).other && !S.ws.tables[x.inputs.other])) toast('This template expects tables from the made-up sample; pick your own tables in each step.');
+    toast(tableNames().length ? 'Template added. Check the tables and settings of each step, then run it.' : 'Template added. Import your start table, then check each step.');
     refreshFlow();
   }
   // second pass: the date setting and the per-column date answers are saved with the pipeline (settings only, no data)
   const dateAnsClean = (o) => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([k, v]) => typeof k === 'string' && (v === 'dmy' || v === 'mdy')));
   function pipeJson() { return JSON.stringify({ kind: 'research-toolkit-pipeline', version: 1, name: P.name, start: S.ws.start, note: 'Settings only. No data is stored in this file.', dateOrder: RT.dateOrder, dateAnswers: dateAnsClean(RT.dateAnswers), steps: P.steps.map((s) => ({ tool: s.tool, off: s.off, inputs: Object.fromEntries(Object.entries(s.inputs).map(([k, v]) => [k, v && v.startsWith('@step:') ? '@step:' + (stepIndex(v.slice(6)) + 1) : v && v.startsWith('@extra:') ? `@extra:${stepIndex(v.split(':')[1]) + 1}:${v.split(':').slice(2).join(':')}` : v])), params: Object.fromEntries(Object.entries(s.params).filter(([k]) => !k.startsWith('__'))) })) }, null, 2); }
+  // harmonizer settings from versions before December 15 are not read any more: only the columns are kept, and the step says so
+  function harmParams(p0, old) {
+    const out = {}; for (const k of ['cols', 'fuzzy', 'num9', 'out', 'recipes', 'oldset']) if (p0[k] !== undefined && !(old && k === 'recipes')) out[k] = p0[k];
+    const on = (v) => (Array.isArray(v) ? v.length > 0 : v && typeof v === 'object' ? Object.keys(v).length > 0 : !!v);
+    const had = old || ['col', 'preset', 'rules', 'custom', 'split', 'tpl', 'kinds', 'map', 'minn'].some((k) => on(p0[k])) || (p0.style && p0.style !== 'words') || p0.unk === 'blank' || (p0.unmatched && p0.unmatched !== 'keep') || (p0.case && p0.case !== 'keep') || (p0.raceStd && p0.raceStd !== '1997');
+    if (had && !out.recipes) { out.oldset = true; if (!(out.cols && out.cols.length) && p0.col) out.cols = [p0.col]; }
+    return out;
+  }
   function loadPipeJson(text) {
     const j = JSON.parse(text); if (j.kind !== 'research-toolkit-pipeline' || !Array.isArray(j.steps)) throw new Error('This file is not a saved pipeline.');
     const OLD = { recode: 'harmonize', 'harmonize-v1': 'harmonize' };
     // DA-8: an Exposure windows step saved with no settings used the older defaults; it keeps the older rules (Drug at event saves "rules" or "drugs")
     for (const x of j.steps) if (x && x.tool === 'exposure' && x.params && typeof x.params === 'object' && x.params.drugs === undefined && x.params.rules === undefined && x.params.look === undefined) x.params.look = 90; else if (x && x.tool === 'exposure' && !x.params) x.params = { look: 90 };
-    const steps = j.steps.filter((x) => x && (OLD[x.tool] || (RT.byId[x.tool] && RT.byId[x.tool].pipe))).map((x) => { const p0 = x.params && typeof x.params === 'object' ? x.params : {}; return { id: uid(), tool: OLD[x.tool] || RT.byId[x.tool].id, off: !!x.off, params: OLD[x.tool] ? { ...p0, legacyTool: x.tool } : p0, inputs: x.inputs && typeof x.inputs === 'object' ? { ...x.inputs } : {} }; });
+    const steps = j.steps.filter((x) => x && (OLD[x.tool] || (RT.byId[x.tool] && RT.byId[x.tool].pipe))).map((x) => { const p0 = x.params && typeof x.params === 'object' ? x.params : {}; return { id: uid(), tool: OLD[x.tool] || RT.byId[x.tool].id, off: !!x.off, params: OLD[x.tool] || x.tool === 'harmonize' ? harmParams(p0, !!OLD[x.tool]) : p0, inputs: x.inputs && typeof x.inputs === 'object' ? { ...x.inputs } : {} }; });
     for (const s of steps) for (const [k, v] of Object.entries(s.inputs)) { if (typeof v !== 'string') { delete s.inputs[k]; continue; } const m = v.match(/^@(step|extra):(\d+)(?::(.*))?$/); if (m) { const ref = steps[+m[2] - 1]; s.inputs[k] = ref ? (m[1] === 'step' ? '@step:' + ref.id : `@extra:${ref.id}:${m[3]}`) : ''; } }
     P.steps = steps; P.results = []; P.name = String(j.name || 'Loaded pipeline').slice(0, 80); P.sel = steps[0] ? steps[0].id : null; P.peek = null;
     if (j.start && S.ws.tables[j.start]) S.ws.start = j.start;
@@ -1000,18 +983,28 @@
   // writing a big workbook takes a while: show how far along it is
   const xlsxProg = () => { const m = $('rt-savemsg'); let last = -1; return { onProgress: (f) => { const p = Math.round(f * 100); if (p !== last && m) { last = p; m.textContent = `Preparing the file… ${p}%`; } } }; };
   async function saveBytes(name, data, mime) { const r = await RT.save(name, data, mime); toast(r.msg); const m = $('rt-savemsg'); if (m) m.textContent = r.msg; }
+  // One sheet per file, always. Several tables are saved as a .zip with one Excel file each. A table marked sep (an ID key) is never
+  // packed with the data: it has to be saved on its own.
+  async function saveTables(named, base) {
+    const keep = named.filter((x) => !x.sep), held = named.filter((x) => x.sep);
+    const b = await RT.bundle(keep, base, xlsxProg());
+    const r = await RT.save(b.name, b.data, b.mime);
+    const msg = r.msg + (r.ok && b.files.length > 1 ? ` It holds ${b.files.length} Excel files with one sheet each.` : '') + (r.ok && held.length ? ` ${held.map((x) => `"${x.name}"`).join(', ')} is not in it: open that tab and save it on its own.` : '');
+    toast(msg); const m = $('rt-savemsg'); if (m) m.textContent = msg;
+  }
+  const slug = (n) => window.XlsxW.slug(n);
   async function saveOut(box) {
     const out = box._out; const sheets = [{ name: out.tableName || 'Result', table: out.table }, ...out.extras];
     const t = out.tool || RT.byId[S.tool]; const settings = out.params ? Object.entries(out.params).filter(([k]) => !k.startsWith('__')).map(([k, v]) => [k, typeof v === 'object' ? JSON.stringify(v) : v]) : [];
     if (settings.length) sheets.push({ name: 'Settings', table: RT.table(['Setting', 'Value'], settings) });
-    const bytes = await RT.toXlsx(sheets, xlsxProg()); await saveBytes(`${(t ? t.id : 'result')}-${stamp()}.xlsx`, bytes, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    await saveTables(sheets, `${(t ? t.id : 'result')}-${stamp()}`);
   }
   async function saveAllPipe() {
-    const sheets = []; P.results.forEach((r, i) => { if (!r || !r.table || r.skipped) return; const t = stepTool(P.steps[i]); sheets.push({ name: `${i + 1} ${t.name}`.slice(0, 31), table: r.table }); r.extras.forEach((e) => sheets.push({ name: `${i + 1} ${e.name}`.slice(0, 31), table: e.table })); });
+    const sheets = []; P.results.forEach((r, i) => { if (!r || !r.table || r.skipped) return; const t = stepTool(P.steps[i]); sheets.push({ name: `step ${i + 1} ${t.name}`, table: r.table }); r.extras.forEach((e) => sheets.push({ name: `step ${i + 1} ${e.name}`, table: e.table, sep: e.sep })); });
     const last = [...P.results].reverse().find((r) => r && r.table);
     if (last) sheets.unshift({ name: 'Final table', table: last.table });
     sheets.push({ name: 'Pipeline steps', table: RT.table(['Step', 'Tool', 'On', 'Rows out', 'Settings'], P.steps.map((s, i) => [i + 1, stepTool(s).name, s.off ? 'off' : 'on', P.results[i] && P.results[i].table ? P.results[i].table.rows.length : '', JSON.stringify(Object.fromEntries(Object.entries(s.params).filter(([k]) => !k.startsWith('__'))))])) });
-    const bytes = await RT.toXlsx(sheets, xlsxProg()); await saveBytes(`pipeline-${stamp()}.xlsx`, bytes, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    await saveTables(sheets, `pipeline-${stamp()}`);
   }
 
   /* ---------------- events ---------------- */
@@ -1025,12 +1018,6 @@
     if (d.dsel) { S.dataSel = d.dsel; drawDataPreview(); return; }
     if (d.copy) { const pre = el.closest('.rt-copy').querySelector('pre'); try { await navigator.clipboard.writeText(pre.textContent); toast('Copied.'); } catch (x) { const r = document.createRange(); r.selectNodeContents(pre); getSelection().removeAllRanges(); getSelection().addRange(r); toast('Selected: press Ctrl+C or Cmd+C to copy.'); } return; }
     if (d.file != null) { const box = el.closest('#rt-res,#rt-pres'); const out = box && box._out; const blk = out && out.report.find((b) => b.type === 'files'); const f = blk && blk.files[+d.file]; if (f) await saveBytes(f.name, f.data, f.mime); return; }
-    if (d.tcadd) { const ed = el.closest('[data-tpled]'); const div = document.createElement('div'); div.innerHTML = tplCatRow({ name: '', from: [], words: [] }); ed.querySelector('.rt-tcats').appendChild(div.firstElementChild); ed.querySelector('.rt-tcats [data-tcat]:last-child [data-tc-name]').focus(); return; }
-    if (d.tcdel) { el.closest('[data-tcat]').remove(); return; }
-    if (d.tapply) { const ed = el.closest('[data-tpled]'); const t = readTplEditor(ed); mapEdit(el, (params, blk) => setTpl(params, blk.cols[+ed.dataset.tpled].col, t)); toast('Template applied.'); return; }
-    if (d.tsave) { const ed = el.closest('[data-tpled]'); const t = readTplEditor(ed); const mine = myTpls(); const i = mine.findIndex((x) => x.name === t.name); const keep = { ...t }; delete keep.edited; delete keep.id; if (i >= 0) mine[i] = keep; else mine.push(keep); if (!saveMyTpls(mine)) { toast('This browser would not keep it. Use "Save template file" instead.'); return; } mapEdit(el, (params, blk) => setTpl(params, blk.cols[+ed.dataset.tpled].col, t)); toast(`Saved "${t.name}" to My templates. Pick it from the Template list on any column.`); return; }
-    if (d.tfile) { const ed = el.closest('[data-tpled]'); const t = readTplEditor(ed); await saveBytes(`${t.name.replace(/[^\w-]+/g, '-').toLowerCase() || 'template'}.json`, new TextEncoder().encode(RTHarm.templateToJson(t)), 'application/json'); return; }
-    if (d.tforget) { const ed = el.closest('[data-tpled]'); const name = ed.querySelector('[data-tname]').value.trim(); saveMyTpls(myTpls().filter((x) => x.name !== name)); el.remove(); toast(`Removed "${name}" from My templates. This column keeps using it until you pick another.`); return; }
     if (d.hsel != null || d.hnav) { const box = el.closest('#rt-res,#rt-pres'); const b = box._out.report.find((x) => x.type === 'groups'); HSEL[hKeyOf(b)] = d.hnav ? hSel(b) + +d.hnav : +d.hsel; hRedraw(box, !!d.hnav); return; }
     if (d.hchip) { el.setAttribute('aria-pressed', String(el.getAttribute('aria-pressed') !== 'true')); hMoveBar(el.closest('.rt-hcard')); return; }
     if (d.hselall) { const g = el.closest('.rt-hgrp'); const chips = [...g.querySelectorAll('.rt-hchip')]; const on = !chips.every((x) => x.getAttribute('aria-pressed') === 'true'); chips.forEach((x) => x.setAttribute('aria-pressed', String(on))); hMoveBar(el.closest('.rt-hcard')); return; }
@@ -1058,7 +1045,7 @@
     if (d.happrove) { const box = el.closest('#rt-res,#rt-pres'); const b = box._out.report.find((x) => x.type === 'groups'); const si = hSel(b); const c0 = b.cols[si];
       if (!c0.proposal) { const n = c0.validation ? c0.validation.errors.length : 0; toast(n ? `Fix ${n === 1 ? 'the blocking error' : `the ${n} blocking errors`} first.` : 'This column cannot be approved yet.'); return; }
       hEdit(el, () => { const R = RTHarm.tidyRecipe(c0.proposed); R.approved = true; R.approval = c0.proposal; R.history = [...(R.history || []), { rev: R.rev || 0, version: c0.proposal.version, at: c0.proposal.at, note: `Approved on ${c0.proposal.rows} rows`, approved: true }].slice(-20); return R; }, si < b.cols.length - 1 ? `Approved and applied "${c0.col}". Next column.` : `Approved and applied "${c0.col}".`, true); if (si < b.cols.length - 1) { HSEL[hKeyOf(b)] = si + 1; const nb = box._out.report.find((x) => x.type === 'groups'); if (nb) hRedraw(box, true); } return; }
-    if (d.hcopygo) { const card = el.closest('.rt-hcopy'); const to = [...card.querySelectorAll('[data-hcopy]:checked')].map((x) => x.value); if (!to.length) { toast('Tick at least one column.'); return; } const box = el.closest('#rt-res,#rt-pres'); const tg = mapTarget(box); if (!tg) { toast('Open this step in the pipeline to change it.'); return; } migSeed(box, tg); const b = box._out.report.find((x) => x.type === 'groups'); const c = b.cols[hSel(b)]; const hk = hHistKey(box); (HHIST[hk] = HHIST[hk] || []).push(JSON.stringify(tg.params.recipes || null)); const R = RTHarm.tidyRecipe(RTHarm.recipeFrom(c)); const recipes = { ...(tg.params.recipes || {}), [c.col]: R }; for (const col of to) recipes[col] = { ...JSON.parse(JSON.stringify(R)), approved: false, approval: null, history: [], rev: 0, rid: '' }; tg.params.recipes = recipes; const cols = b.cols.map((x) => x.col); for (const col of to) if (!cols.includes(col)) cols.push(col); hSetCols(box, cols); toast(`Used for ${to.length} more ${to.length === 1 ? 'column' : 'columns'}. Check and approve each one.`); return; }
+    if (d.hcopygo) { const card = el.closest('.rt-hcopy'); const to = [...card.querySelectorAll('[data-hcopy]:checked')].map((x) => x.value); if (!to.length) { toast('Tick at least one column.'); return; } const box = el.closest('#rt-res,#rt-pres'); const tg = mapTarget(box); if (!tg) { toast('Open this step in the pipeline to change it.'); return; } const b = box._out.report.find((x) => x.type === 'groups'); const c = b.cols[hSel(b)]; const hk = hHistKey(box); (HHIST[hk] = HHIST[hk] || []).push(JSON.stringify(tg.params.recipes || null)); const R = RTHarm.tidyRecipe(RTHarm.recipeFrom(c)); const recipes = { ...(tg.params.recipes || {}), [c.col]: R }; for (const col of to) recipes[col] = { ...JSON.parse(JSON.stringify(R)), approved: false, approval: null, history: [], rev: 0, rid: '' }; tg.params.recipes = recipes; const cols = b.cols.map((x) => x.col); for (const col of to) if (!cols.includes(col)) cols.push(col); hSetCols(box, cols); toast(`Used for ${to.length} more ${to.length === 1 ? 'column' : 'columns'}. Check and approve each one.`); return; }
     if (d.hver != null) { const k = +d.hver; hEdit(el, ({ c }) => { const h = (c.history || [])[k]; if (!h || !h.recipe) return false; return { ...h.recipe, history: c.history, rev: c.rev, rid: c.rid, prev: null }; }, 'Brought back that version. Approve it to apply it.'); return; }
     if (d.hunapprove) { hEdit(el, ({ full }) => full(), 'Approval removed. The column is no longer changed.'); return; }
     if (d.hok) { hEdit(el, ({ full }) => full({ pinAll: true }), 'Every suggestion is confirmed. Approve the column when it looks right.'); return; }
@@ -1069,7 +1056,6 @@
     if (d.hsavefile) { const box = el.closest('#rt-res,#rt-pres'); const b = box._out.report.find((x) => x.type === 'groups'); if (b && b.file) await saveBytes(b.file.name, b.file.data, b.file.mime); return; }
     if (d.hup != null || d.hdn != null) { const gi = +(d.hup != null ? d.hup : d.hdn), step = d.hup != null ? -1 : 1; hEdit(el, ({ c, full }) => { const R = full(); const ok = (g) => !g.missing && !g.unsorted && !g.multi && (g.n > 0 || !(c.kind === 'words' || c.kind === 'multi')); let to = gi + step; while (to >= 0 && to < c.groups.length && !ok(c.groups[to])) to += step; if (to < 0 || to >= c.groups.length) return false; [R.groups[gi], R.groups[to]] = [R.groups[to], R.groups[gi]]; if (c.srcUsed === 'groups') R.ordered = true; return R; }); return; }
     if (d.hpickgo) { const box = el.closest('#rt-res,#rt-pres'); const cols = [...box.querySelectorAll('[data-hpc]:checked')].map((x) => x.value); if (!cols.length) { toast('Tick at least one column.'); return; } hSetCols(box, cols); return; }
-    if (d.mapreset) { mapEdit(el, (params) => { params.map = []; params.kinds = null; params.tpl = null; }); toast('Back to the built-in rules.'); return; }
     if (d.rtab) return;
     if (d.peek) { saveStepForm(); P.peek = P.peek === d.peek ? null : d.peek; P.adding = null; refreshFlow(); return; }
     if (d.addat != null) { saveStepForm(); P.adding = +d.addat; P.peek = null; P.pickq = ''; refreshFlow(); return; }
@@ -1079,19 +1065,24 @@
     const act = d.act;
     if (!act && d.sel) { if (e.target.closest('.rt-ib')) return; saveStepForm(); P.sel = d.sel; P.peek = null; P.adding = null; refreshFlow(); return; }
     switch (act) {
-      case 'sample': loadSample(); break;
-      case 'sampletext': { const f = $('rt-toolform'); if (S.tool === 'numcheck') f.querySelector('[data-p=text]').value = RT.SAMPLE_TEXT.numcheck; else { f.querySelector('[data-p=body]').value = RT.SAMPLE_TEXT.body; f.querySelector('[data-p=refs]').value = RT.SAMPLE_TEXT.refs; } break; }
-      case 'example': { const st = tState(S.tool); const exm = EXAMPLES[S.tool]; st.inputs.main = exm.needs[0]; st.params = JSON.parse(JSON.stringify(exm.params)); render(); break; }
       case 'runtool': runToolPage(); break;
       case 'saveout': await saveOut(el.closest('#rt-res,#rt-pres')); break;
-      case 'savecsv': { const box = el.closest('#rt-res,#rt-pres'); const [n, t] = shownTable(box); await saveBytes(`${n.replace(/[^\w-]+/g, '-').toLowerCase()}-${stamp()}.csv`, RT.toCsv(t), 'text/csv'); break; }
+      case 'savexlsx': { const [n, t] = shownTable(el.closest('#rt-res,#rt-pres')); await saveTables([{ name: n, table: t }], `${slug(n)}-${stamp()}`); break; }
+      case 'savecsv': { const box = el.closest('#rt-res,#rt-pres'); const [n, t] = shownTable(box); await saveBytes(`${slug(n)}-${stamp()}.csv`, RT.csvBytes(t), 'text/csv'); break; }
       case 'keep': { const box = el.closest('#rt-res,#rt-pres'); const [n, t] = shownTable(box); const tn = box._out.tool ? box._out.tool.name : 'Result'; const k = wsAdd(`${tn}: ${n}`, RT.copy(t), 'kept result'); toast(`Kept as "${k}" in Data. It can now be used by any tool.`); renderSide(); break; }
-      case 'savetable': { const t = S.ws.tables[d.t]; const bytes = await RT.toXlsx([{ name: d.t, table: t }]); await saveBytes(`${d.t.replace(/[^\w-]+/g, '-').toLowerCase()}.xlsx`, bytes, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); break; }
-      case 'droptable': { delete S.ws.tables[d.t]; S.ws.order = S.ws.order.filter((x) => x !== d.t); if (S.ws.start === d.t) S.ws.start = tableNames()[0] || ''; S.dataSel = ''; render(); break; }
+      case 'savetable': await saveTables([{ name: d.t, table: S.ws.tables[d.t] }], slug(d.t)); break;
+      case 'droptable': { delete S.ws.tables[d.t]; S.ws.order = S.ws.order.filter((x) => x !== d.t); if (S.ws.start === d.t) { S.ws.start = tableNames()[0] || ''; P.results = []; }
+        for (const st of Object.values(S.toolState)) for (const k of Object.keys(st.inputs)) if (st.inputs[k] === d.t) delete st.inputs[k]; // tools and steps that used it ask again
+        P.steps.forEach((s, i) => { for (const k of Object.keys(s.inputs)) if (s.inputs[k] === d.t) { s.inputs[k] = k === 'main' ? '@prev' : ''; stale(i); } });
+        S.dataSel = ''; render(); break; }
       case 'rename': { const box = $('rt-dprev'); const h = box.querySelector('h2'); h.innerHTML = `<input class="rt-in" id="rt-rn" value="${esc(d.t)}" style="width:min(360px,60vw)"> <button class="rt-btn sm pri" data-act="rename2" data-t="${esc(d.t)}">Save name</button>`; $('rt-rn').focus(); break; }
-      case 'rename2': { const nn = ($('rt-rn').value || '').trim(); if (!nn || nn === d.t) { drawDataPreview(); break; } if (S.ws.tables[nn]) { toast('A table already has that name.'); break; } S.ws.tables[nn] = S.ws.tables[d.t]; delete S.ws.tables[d.t]; S.ws.order = S.ws.order.map((x) => (x === d.t ? nn : x)); S.ws.source[nn] = S.ws.source[d.t]; if (S.ws.start === d.t) S.ws.start = nn; for (const s of P.steps) for (const k of Object.keys(s.inputs)) if (s.inputs[k] === d.t) s.inputs[k] = nn; for (const st of Object.values(S.toolState)) for (const k of Object.keys(st.inputs)) if (st.inputs[k] === d.t) st.inputs[k] = nn; S.dataSel = nn; render(); break; }
+      case 'rename2': { const nn = ($('rt-rn').value || '').trim(); if (!nn || nn === d.t) { drawDataPreview(); break; } if (S.ws.tables[nn]) { toast('A table already has that name.'); break; } S.ws.tables[nn] = S.ws.tables[d.t]; delete S.ws.tables[d.t]; S.ws.order = S.ws.order.map((x) => (x === d.t ? nn : x)); S.ws.source[nn] = S.ws.source[d.t]; if (S.ws.start === d.t) S.ws.start = nn; for (const s of P.steps) for (const k of Object.keys(s.inputs)) if (s.inputs[k] === d.t) s.inputs[k] = nn; for (const st of Object.values(S.toolState)) for (const k of Object.keys(st.inputs)) if (st.inputs[k] === d.t) st.inputs[k] = nn;
+        const inLists = (tool, params) => { for (const p of tool ? tool.params : []) if (p.type === 'list' && Array.isArray(params[p.key])) for (const f of p.fields) if (f.type === 'table') for (const row of params[p.key]) if (row[f.key] === d.t) row[f.key] = nn; }; // tables named inside settings rows (Phenotype builder)
+        for (const s of P.steps) inLists(stepTool(s), s.params); for (const [id, st] of Object.entries(S.toolState)) inLists(RT.byId[id], st.params);
+        S.dataSel = nn; render(); break; }
       case 'pipestart': S.ws.start = d.t; P.results = []; go('pipeline'); break;
       case 'runall': runPipe(); break;
+      case 'bgcancel': window.TalBg.cancel(); break;
       case 'runto': runPipe(+d.i); break;
       case 'dateans': { RT.dateAnswers = { ...RT.dateAnswers, [d.col]: d.o === 'dmy' ? 'dmy' : 'mdy' }; toast(`Dates in "${d.col}" will be read ${d.o === 'dmy' ? 'day first' : 'month first'}. Saved with the pipeline.`); if (d.where === 'pipe') runPipe(+d.i); else runToolPage(true); break; }
       case 'dateclear': RT.dateAnswers = {}; toast('Date answers cleared. TAL will ask again where a column could be read either way.'); render(); break;
@@ -1117,6 +1108,7 @@
   });
   document.addEventListener('change', async (e) => {
     const el = e.target;
+    if (el.dataset.import) { const f = [...el.files]; el.value = ''; if (f.length) await importInto(f, el.dataset.import, el); return; }
     if (el.id === 'rt-file') { await loadFiles([...el.files]); el.value = ''; return; }
     if (el.id === 'rt-dorder') { RT.dateOrder = el.value; return; }
     if (el.id === 'rt-start') { S.ws.start = el.value; P.results = []; refreshFlow(); return; }
@@ -1150,13 +1142,8 @@
     if (el.dataset.hcode != null && el.matches('[data-hcode]')) { const k = el.dataset.hcode, v = el.value.trim(); hEdit(el, ({ full }) => { const R = full(); const gi = R.groups.findIndex((g) => !g.unsorted && g.values.includes(k)); const name = v || k; if (gi >= 0 && R.groups[gi].values.length === 1) R.groups[gi].name = name; else { if (gi >= 0) R.groups[gi].values = R.groups[gi].values.filter((x) => x !== k); R.groups.push({ name, values: [k] }); } return R; }); return; }
     if (el.matches('[data-husesaved]')) { const x = myRecs()[+el.value]; if (!x) return; hEdit(el, ({ c }) => ({ ...x.recipe, approved: false, approval: null, prev: hSnap(c, 'before you used a kept recipe') }), `Used the kept "${x.name}" recipe. Look it over, then approve it for this table.`); return; }
     if (el.matches('[data-hload]')) { const f = el.files[0]; el.value = ''; if (!f) return; let list; try { list = RTHarm.recipesFromText(await f.text()); } catch (x) { toast(`That file could not be read as a recipe: ${x.message}`); return; } if (!list.length) { toast('That file has no groups in it.'); return; } hEdit(el, ({ c, b, recipes }) => { let n = 0; for (const x of list) { const col = b.cols.find((y) => x.column && y.col.toLowerCase() === String(x.column).toLowerCase()); if (col) { recipes[col.col] = { ...x.recipe, approved: false, approval: null }; n++; } } if (!n) recipes[c.col] = { ...list[0].recipe, approved: false, approval: null }; }, 'Recipe loaded. Look it over, then approve it for this table.'); return; }
-    if (el.dataset.mapto) { const [bi, ri] = el.dataset.mapto.split(':').map(Number); mapEdit(el, (params, blk) => { const c = blk.cols[bi], raw = c.rows[ri][0]; const v = el.value.trim(); setMap(params, c.col, raw, /^\(?blank\)?$/i.test(v) || v === '' ? '' : v); }); return; }
-    if (el.dataset.maptpl) { const bi = +el.dataset.maptpl, v = el.value; mapEdit(el, (params, blk) => { const c = blk.cols[bi]; let t = null; if (v.startsWith('pre:')) t = RTHarm.premade(v.slice(4)); else if (v.startsWith('my:')) { t = myTpls()[+v.slice(3)]; if (t) t = { ...RTHarm.tidyTemplate(t), edited: true }; } else if (v === 'new:groups') t = tplFromGroups(c); else if (v === 'new:empty') t = { ...RTHarm.tidyTemplate({ name: `${c.col} template`, base: null, cats: [], rest: 'group' }), edited: true }; else if (v === 'cur') return; setTpl(params, c.col, t); }); return; }
-    if (el.dataset.tload) { const bi = +el.dataset.tload; const f = el.files[0]; el.value = ''; if (!f) return; let list; try { list = RTHarm.templateFromText(await f.text()); } catch (x) { toast(`That file could not be read as a template: ${x.message}`); return; } mapEdit(el, (params, blk) => { const c = blk.cols[bi]; const t = list.find((x) => x.column && String(x.column).toLowerCase() === c.col.toLowerCase()) || list[0]; setTpl(params, c.col, { ...t, edited: true }); }); const mine = myTpls(); for (const t of list) { const i = mine.findIndex((x) => x.name === t.name); if (i >= 0) mine[i] = t; else mine.push(t); } saveMyTpls(mine); toast(`Loaded ${list.length === 1 ? `the "${list[0].name}" template` : `${list.length} templates`} and added ${list.length === 1 ? 'it' : 'them'} to My templates.`); return; }
-    if (el.dataset.mapkind) { const bi = +el.dataset.mapkind; mapEdit(el, (params, blk) => { params.kinds = { ...(params.kinds || {}), [blk.cols[bi].col]: el.value }; }); return; }
-    if (el.dataset.mapload) { const f = el.files[0]; el.value = ''; if (!f) return; let rows; try { rows = RTHarm.mapFromText(await f.text()); } catch (x) { toast(`That file could not be read as a mapping: ${x.message}`); return; } if (!rows.length) { toast('That file has no mapping rows.'); return; } mapEdit(el, (params, blk) => { const one = blk.cols.length === 1 ? blk.cols[0].col : null; for (const r of rows) setMap(params, r.col === '*' && one ? one : r.col, r.from, r.to); }); toast(`Loaded ${rows.length} mapping rows.`); return; }
-    if (el.dataset.inp) { const st = tState(S.tool); st.params = { ...st.params, ...readForm($('rt-toolform'), RT.byId[S.tool]) }; st.inputs[el.dataset.inp] = el.value; for (const p of RT.byId[S.tool].params) if ((p.type === 'col' || p.type === 'cols') && (p.of || 'main') === el.dataset.inp) delete st.params[p.key]; render(); return; }
-    if (el.dataset.sinp) { saveStepForm(); const i = stepIndex(P.sel); const s = P.steps[i]; s.inputs[el.dataset.sinp] = el.value; for (const p of stepTool(s).params) if ((p.type === 'col' || p.type === 'cols') && (p.of || 'main') === el.dataset.sinp) delete s.params[p.key]; stale(i); refreshFlow(); return; }
+    if (el.dataset.inp) { const st = tState(S.tool); st.params = { ...st.params, ...readForm($('rt-toolform'), RT.byId[S.tool]) }; setInp(S.tool, el.dataset.inp, el.value); render(); return; }
+    if (el.dataset.sinp) { saveStepForm(); setSinp(stepIndex(P.sel), el.dataset.sinp, el.value); refreshFlow(); return; }
     if (el.dataset.ltable) { const li = el.closest('[data-li]'); const tc = li.querySelector('[data-lf=col]'); if (tc) tc.innerHTML = colOpts(S.ws.tables[el.value], ''); }
     if (S.view === 'pipeline' && el.closest('#rt-sform')) saveStepForm();
     if (S.view === 'tool' && el.closest('#rt-toolform')) { const st = tState(S.tool); st.params = { ...st.params, ...readForm($('rt-toolform'), RT.byId[S.tool]) }; }
@@ -1166,14 +1153,13 @@
     if (e.target.dataset && e.target.dataset.hefind) { hEntFilter(e.target.closest('.rt-hcard')); return; }
     if (e.target.matches && e.target.matches('input[data-hcs]')) { hStylePreview(e.target.closest('.rt-hstyle')); return; }
     if (e.target.dataset && e.target.dataset.hfilter) { const q = e.target.value.trim().toLowerCase(); const card = e.target.closest('.rt-hcard'); card.querySelectorAll('.rt-hgrp').forEach((g, i) => { g.hidden = q ? !g.dataset.q.includes(q) : i >= 40; }); }
-    if (e.target.dataset && e.target.dataset.mapfilter) { const q = e.target.value.trim().toLowerCase(); e.target.closest('.rt-map').querySelectorAll('tr[data-mr]').forEach((tr) => { tr.hidden = q && !tr.dataset.q.includes(q); }); }
     if (e.target.id === 'rt-pq') { P.pickq = e.target.value; const pos = e.target.selectionStart; drawPanel(); const q = $('rt-pq'); if (q) { q.focus(); q.setSelectionRange(pos, pos); } }
   });
   // drag and drop of files onto the data page
-  document.addEventListener('dragover', (e) => { const drop = e.target.closest && e.target.closest('#rt-drop'); if (drop) { e.preventDefault(); drop.classList.add('over'); } });
-  document.addEventListener('dragleave', (e) => { const drop = e.target.closest && e.target.closest('#rt-drop'); if (drop) drop.classList.remove('over'); });
+  document.addEventListener('dragover', (e) => { const drop = e.target.closest && e.target.closest('#rt-drop,[data-dropto]'); if (drop) { e.preventDefault(); drop.classList.add('over'); } });
+  document.addEventListener('dragleave', (e) => { const drop = e.target.closest && e.target.closest('#rt-drop,[data-dropto]'); if (drop) drop.classList.remove('over'); });
   document.addEventListener('drop', async (e) => {
-    const drop = e.target.closest && e.target.closest('#rt-drop'); if (drop) { e.preventDefault(); drop.classList.remove('over'); if (e.dataTransfer.files.length) await loadFiles([...e.dataTransfer.files]); }
+    const drop = e.target.closest && e.target.closest('#rt-drop,[data-dropto]'); if (drop) { e.preventDefault(); drop.classList.remove('over'); const f = [...e.dataTransfer.files]; if (f.length) { if (drop.dataset.dropto) await importInto(f, drop.dataset.dropto, drop); else await loadFiles(f); } }
   });
 
   /* Pipeline drag and drop with pointer events, so it works with a mouse, a pen and touch.
@@ -1300,12 +1286,12 @@
     if (started) return; started = true;
     applyTheme();
     const back = document.createElement('div'); back.className = 'rt-backbar';
-    back.innerHTML = `<button class="rt-btn sm" data-go="home">← Toolkit home</button><span class="small muted">The full lab cleaner keeps its own steps, window tester, timelines and Excel output. Its match step is also in the pipeline as "Match labs to anchor date".</span>`;
+    back.innerHTML = `<button class="rt-btn sm" data-go="home">← Toolkit home</button><span class="small muted">The full lab cleaner has its own steps, window tester and timelines. Its match step is also in the pipeline as "Match labs to anchor date".</span>`;
     $('labView').prepend(back);
     render();
   }
   // Built-in Figures page: shows how the figure engine reads a table. The figure editor registers its own page later.
-  if (window.SGS && window.SGS.data) registerView('figdata', {
+  if (window.SGS && window.SGS.data) { window.SGS.data.useReader(RT.figReader); registerView('figdata', {
     label: 'Figure data check', icon: 'chart', group: 'figures', desc: 'How the figure engine reads each column: role, levels, missing values and a fingerprint',
     render(main, api) {
       const SG = window.SGS, names = api.names(); const sel = S.figTable && api.table(S.figTable) ? S.figTable : names[0];
@@ -1314,16 +1300,16 @@
         try {
           const ref = SG.data.describeTable(api.table(sel), { kind: 'toolkit-table', name: sel, step: null }); const flags = RT.figFlags ? RT.figFlags(api.table(sel), ref) : [];
           body = `<div class="rt-tiles"><div class="rt-tile"><b>${fmtN(ref.nRows)}</b><span>rows</span></div><div class="rt-tile"><b>${ref.columns.length}</b><span>columns</span></div><div class="rt-tile"><b>${esc(ref.fingerprint.value.slice(0, 12))}</b><span>table fingerprint (SHA-256, first 12)</span></div></div>
-            <div class="rt-tw" style="margin-top:12px"><table><tr><th>Column</th><th>Read as</th><th>Missing</th><th>Levels or note</th><th>TAL's check</th></tr>${ref.columns.map((c, k) => { const lv = c.levels ? RT.natSort(c.levels) : null; return `<tr><td>${esc(c.name)}</td><td>${esc(c.role)}</td><td class="n">${c.nMissing}</td><td>${esc(lv ? lv.slice(0, 8).join(', ') + (lv.length > 8 ? ` … (${lv.length})` : '') : c.nNonNumeric ? `${c.nNonNumeric} text entries left out of numbers` : c.coding ? 'coded 1 = event, 0 = other' : '')}</td><td class="small">${esc(flags[k] || '')}</td></tr>`; }).join('')}</table></div>
-            ${flags.some(Boolean) ? `<p class="rt-warnbox small" style="margin-top:8px">${flags.filter(Boolean).length} column${flags.filter(Boolean).length > 1 ? 's are' : ' is'} read differently by the figure engine and the rest of TAL (see "TAL's check"). The engine's reading has not been changed yet; fix the column in TAL or check the plot.</p>` : ''}`;
+            <div class="rt-tw" style="margin-top:12px"><table><tr><th>Column</th><th>Read as</th><th>Missing</th><th>Levels or note</th><th>Check before plotting</th></tr>${ref.columns.map((c, k) => { const lv = c.levels ? RT.natSort(c.levels) : null; return `<tr><td>${esc(c.name)}</td><td>${esc(c.role)}</td><td class="n">${c.nMissing}</td><td>${esc(lv ? lv.slice(0, 8).join(', ') + (lv.length > 8 ? ` … (${lv.length})` : '') : c.nNonNumeric ? `${c.nNonNumeric} text entries left out of numbers` : c.coding ? 'coded 1 = event, 0 = other' : c.hasTime ? 'dates with times' : '')}</td><td class="small">${esc(flags[k] || '')}</td></tr>`; }).join('')}</table></div>
+            ${flags.some(Boolean) ? `<p class="rt-warnbox small" style="margin-top:8px">${flags.filter(Boolean).length} column${flags.filter(Boolean).length > 1 ? 's need' : ' needs'} a look before you plot (see "Check before plotting").</p>` : ''}`;
         } catch (e) { body = `<p class="rt-err">${esc(e.message)}</p>`; }
       }
       main.innerHTML = `<div class="rt-toolhead"><span class="rt-bigic c-red">${ic('chart')}</span><div style="flex:1 1 400px"><p class="rt-kick"><span class="dot c-red"></span>Figures</p><h1 class="rt-h1">Figure data check</h1><p class="rt-lede" style="margin:0">Shows how the figure engine reads a table before you plot it: each column's type, its levels and missing values, and a fingerprint that later ties a figure to this exact data. The figure editor itself is still being built.</p></div></div>
-        <div class="rt-card"><label class="rt-f" style="max-width:360px"><b>Table</b><select id="rt-figt">${names.length ? names.map((n) => `<option ${n === sel ? 'selected' : ''}>${esc(n)}</option>`).join('') : '<option value="">No tables loaded</option>'}</select></label>
-        ${names.length ? '' : '<p class="rt-warnbox">No tables yet. <button class="rt-btn sm" data-act="sample">Load made-up sample data</button></p>'}${body}
+        <div class="rt-card"><div class="rt-f" style="max-width:460px" data-dropto="fig"><b>Table</b><div class="rt-pickrow"><select id="rt-figt" aria-label="Table">${names.length ? names.map((n) => `<option ${n === sel ? 'selected' : ''}>${esc(n)}</option>`).join('') : '<option value="">No tables loaded</option>'}</select>${importBtn('fig')}</div></div>
+        ${body}
         <p class="small muted" style="margin:12px 0 0">Figure engine ${esc(SG.VERSION.app)} · statistics ${esc(SG.VERSION.stats)} · figure spec ${esc(SG.VERSION.schema)}</p></div>`;
       const s = main.querySelector('#rt-figt'); if (s) s.onchange = () => { S.figTable = s.value; render(); };
     },
-  });
-  window.RTApp = { S, go, render, runPipe, loadSample, loadTemplate, addStep, pipeJson, loadPipeJson, registerView, views: VIEWS, _dnd: { state: DND, end: dndEnd } };
+  }); }
+  window.RTApp = { S, go, render, runPipe, loadTemplate, templates: PIPE_TEMPLATES, importInto, toast, addStep, pipeJson, loadPipeJson, registerView, views: VIEWS, _dnd: { state: DND, end: dndEnd } };
 })();
