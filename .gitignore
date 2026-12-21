@@ -1,5 +1,4 @@
 # Built pages (made by build.py); the committed copy is index.html in the top folder
-source/index.html
 source/app/index.html
 source/app/index.test.html
 

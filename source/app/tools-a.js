@@ -1354,11 +1354,14 @@ nextstellis|estetrol+drospirenone`;
         { type: 'km', title: 'Kaplan-Meier: share without the event', curves, unit: P.unit }, ...nts.map((x) => RT.note(x))] };
     },
   });
+  // A drug column is never guessed from "name" or "med" alone: "Patient Name", "Medical Record" and "Provider Name" are not drugs
+  const DRUGCOL = [/^(drug|medication|medicine|med)s?([ _.-]?name)?$/i, /drug|medication|medicine|(^|[^a-z])meds?([^a-z]|$)|(^|[^a-z])(generic|brand|product|rx)[ _.-]?(name|desc\w*)/i];
+  const NOTDRUG = /patient|(^|[^a-z])pt([^a-z]|$)|record|\bmrn\b|mrn|first|last|provider|prescrib|physician|doctor|pharmac|date|time|dose|strength|route|form|status|reason|suppl|refill|quantity|qty|class|allerg|(^|[^a-z_])(id|code|number|no)$|_(id|code|number|no)$/i;
   RT.tool({
     id: 'pdc', group: 'cohort', name: 'Medication adherence', icon: 'calendar',
     desc: 'Proportion of days covered (PDC) and medication possession ratio from refill dates and days supply. Overlapping fills are shifted forward.',
     inputs: [{ key: 'main', label: 'Refills (MRN, drug, fill date, days supply)' }],
-    params: [{ key: 'mrn', label: 'Patient ID', type: 'col', guess: MRN, need: true }, { key: 'drug', label: 'Drug name (optional)', type: 'col', guess: /drug|med|name/i }, { key: 'date', label: 'Fill date', type: 'col', guess: /fill|disp|date/i, need: true }, { key: 'sup', label: 'Days supply', type: 'col', guess: /suppl/i, need: true },
+    params: [{ key: 'mrn', label: 'Patient ID', type: 'col', guess: MRN, need: true }, { key: 'drug', label: 'Drug name (optional)', type: 'col', guess: DRUGCOL, not: NOTDRUG }, { key: 'date', label: 'Fill date', type: 'col', guess: /fill|disp|date/i, need: true }, { key: 'sup', label: 'Days supply', type: 'col', guess: /suppl/i, need: true },
       { key: 'by', label: 'Measure per', type: 'select', def: 'class', options: [['all', 'Patient (any drug)'], ['class', 'Patient and drug class'], ['drug', 'Patient and drug']] },
       { key: 'days', label: 'Period length from the first fill (days)', type: 'num', def: 365 }, { key: 'shift', label: 'Shift overlapping fills forward', type: 'bool', def: true }, { key: 'cut', label: 'Adherent at PDC of at least (0 to 1, for example 0.8)', type: 'num', def: 0.8 },
       { key: 'endobs', label: 'End of observation date (optional: death, leaving the plan, last data date)', type: 'col' }, { key: 'studyEnd', label: 'Data end date (optional)', type: 'date' },
@@ -1372,7 +1375,7 @@ nextstellis|estetrol+drospirenone`;
       const maxSup = P.maxSup === '' || P.maxSup == null ? 365 : +P.maxSup;
       const supplyDays = (v) => { if (typeof v === 'number') return isFinite(v) ? v : null; const m = /^\s*(-?\d+(?:\.\d+)?)\s*(?:d|days?)?\s*$/i.exec(RT.str(v)); return m ? +m[1] : null; };
       const plain = (txt) => RT.lc(txt).replace(/\s*\d+(?:\.\d+)?\s*(?:mg|mcg|µg|ug|g|ml|units?|iu|%)\b.*$/i, '').trim(); // A10: unlisted names grouped without strength
-      const notUsed = []; const recs = []; const seenRow = new Map(); let dup = 0, revs = 0;
+      const notUsed = []; const recs = []; const seenRow = new Map(); let dup = 0, revs = 0, multi = 0;
       t.rows.forEach((r, i) => {
         const n = idr >= 0 ? norm(r[idr]) : {}; const raw = idr >= 0 ? RT.str(r[idr]).trim() : '';
         const k = P.by === 'all' || idr < 0 ? 'All' : !raw ? '(no drug name)' : P.by === 'class' ? n.cls || n.generic || plain(raw) : n.generic || plain(raw);
@@ -1381,7 +1384,9 @@ nextstellis|estetrol+drospirenone`;
         if (why) { if (su != null && su < 0) revs++; notUsed.push([i + 2, RT.str(r[im]), raw, RT.str(r[id]), RT.str(r[isu]), why]); return; }
         const sig = [m, RT.lc(raw), RT.dayOf(d), su].join('\u0001'); const isDup = seenRow.has(sig); seenRow.set(sig, 1);
         if (isDup) { dup++; if (P.dupes === 'once') { notUsed.push([i + 2, RT.str(r[im]), raw, RT.str(r[id]), RT.str(r[isu]), 'identical to an earlier row (counted once)']); return; } }
-        recs.push({ m, d, s: Math.ceil(su), k, e: ie >= 0 ? RT.date(r[ie]) : null }); // A11: supply rounded up the same way for PDC and MPR
+        // a fill row that names two drugs counts as a fill of each one
+        const ks = n.multi && P.by !== 'all' ? [...new Set(n.list.map((x) => (P.by === 'class' ? x.cls || x.generic : x.generic)))] : [k]; if (n.multi && P.by !== 'all') multi++;
+        for (const kk of ks) recs.push({ m, d, s: Math.ceil(su), k: kk, e: ie >= 0 ? RT.date(r[ie]) : null }); // A11: supply rounded up the same way for PDC and MPR
       });
       const dataEnd = RT.date(P.studyEnd); const lastFill = recs.length ? recs.reduce((m, x) => (x.d > m ? x.d : m), -Infinity) : null;
       const rows = []; const L0 = +P.days; let shortened = 0, pastData = 0;
@@ -1402,6 +1407,9 @@ nextstellis|estetrol+drospirenone`;
       if (notUsed.length) nts.push(`${notUsed.length} fill row${notUsed.length > 1 ? 's were' : ' was'} not used: ${[...why].map(([k, n]) => `${n} ${k}`).join('; ')}. See "Fill rows not used".`);
       if (revs) nts.push(`${revs} row${revs > 1 ? 's have' : ' has'} negative supply. The fill ${revs > 1 ? 'they reverse' : 'it reverses'} still counts; remove reversed fills first if they were not dispensed.`);
       if (dup && P.dupes !== 'once') nts.push(`${dup} fill row${dup > 1 ? 's are' : ' is'} identical to an earlier row and ${dup > 1 ? 'were' : 'was'} counted again (open choice, not yet decided). Choose "Count them once" if these are repeated export rows.`);
+      if (idr >= 0) nts.push(`Drug column used: "${t.cols[idr]}".`);
+      else if (P.by !== 'all') nts.push('No drug column was found or chosen, so all fills of a patient are counted together as one drug. Choose the drug column to measure each drug.');
+      if (multi) nts.push(`${multi} fill row${multi > 1 ? 's name' : ' names'} more than one drug and ${multi > 1 ? 'count' : 'counts'} as a fill of each.`);
       if (shortened) nts.push(`${shortened} period${shortened > 1 ? 's were' : ' was'} shortened to the end of observation.`);
       if (pastData) nts.push(`${pastData} period${pastData > 1 ? 's run' : ' runs'} past the last fill date in the file. If the data end there, days after it count as not covered; add an end of observation date or a data end date.`);
       nts.push('PDC caps each day at one supply; MPR is total days supplied divided by period days and can exceed 1. Days supply is rounded up to whole days. Open choice, not yet decided: the period starts at the first fill (not an index date). Switching drugs within a class carries leftover supply forward.');
@@ -1755,12 +1763,41 @@ nextstellis|estetrol+drospirenone`;
       return RES;
     },
   });
+  // Limits for values that cannot be real (or are almost surely a typing or unit error). They are not clinical cut-offs. Users can edit them.
+  const RANGES = `systolic, sbp = 40 to 300
+diastolic, dbp = 20 to 200
+pulse pressure = 5 to 200
+heart rate, pulse, hr = 20 to 300
+respiratory rate, resp rate = 4 to 80
+temperature, temp = 25 to 45 or 77 to 113
+spo2, o2 sat, oxygen saturation = 30 to 100 or 0.3 to 1
+bmi, body mass index = 8 to 100
+weight = 0.3 to 900
+weight kg = 0.3 to 400
+height = 0.3 to 250
+height cm = 20 to 250
+nihss = 0 to 42
+gcs, glasgow coma scale = 3 to 15
+mrs, modified rankin = 0 to 6
+moca, mmse = 0 to 30
+phq9 = 0 to 27
+gad7 = 0 to 21
+barthel = 0 to 100
+aspects = 0 to 10`;
+  const nameWords = (x) => ' ' + String(x).toLowerCase().replace(/([a-z])(\d)/g, '$1 $2').replace(/(\d)([a-z])/g, '$1 $2').replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
+  const parseRanges = (text) => RT.lines(text).map((l) => l.trim()).filter(Boolean).map((l) => {
+    const m = l.match(/^([^=]+)=(.+)$/), spans = m ? m[2].split(/\bor\b/i).map((x) => x.match(/^\s*(-?\d+(?:\.\d+)?)\s*(?:to|-|–)\s*(-?\d+(?:\.\d+)?)\s*$/i)) : [null];
+    const names = m ? m[1].split(',').map((x) => nameWords(x)).filter((x) => x.trim()) : [];
+    if (!names.length || spans.some((x) => !x || +x[1] > +x[2])) throw new Error(`Allowed ranges: TAL could not read "${l}". Write it like: systolic, sbp = 40 to 300`);
+    return { names, spans: spans.map((x) => [+x[1], +x[2]]) };
+  });
   RT.tool({
     id: 'logic', group: 'clean', name: 'Logic checker', icon: 'check',
-    desc: 'Catches impossible rows: discharge before admission, death before the index date, age over 110, dates in the future, blanks in required columns, and your own rules.',
+    desc: 'Catches impossible rows: discharge before admission, death before the index date, age over 110, vital signs and scale scores outside their range, dates in the future, blanks in required columns, and your own rules.',
     inputs: [{ key: 'main', label: 'Table' }],
     params: [{ key: 'id', label: 'Row ID column (for the report)', type: 'col', guess: MRN },
       { key: 'auto', label: 'Built-in checks', type: 'bool', def: true, help: 'Future dates, dates before 1900, ages outside 0–110, negative weights or heights, start after end in columns named like admission/discharge or start/stop.' },
+      { key: 'ranges', label: 'Allowed ranges (column words = low to high)', type: 'textarea', def: RANGES, help: 'A value outside its range is flagged. The words are looked for in column names. Edit, add or delete lines; empty the box to turn this off. These are wide limits to catch errors, not clinical cut-offs.' },
       { key: 'rules', label: 'Your rules: a row is wrong if...', type: 'list', def: [], fields: [{ key: 'a', label: 'Column', type: 'col' }, { key: 'op', label: 'is', type: 'select', options: [['<', 'less than'], ['>', 'more than'], ['before', 'a date before'], ['after', 'a date after'], ['=', 'equal to'], ['!=', 'not equal to'], ['blank', 'blank'], ['notblank', 'not blank']] }, { key: 'b', label: 'Column (or leave and type a value)', type: 'col' }, { key: 'v', label: 'Value', type: 'text' }] },
       { key: 'action', label: 'Rows with problems', type: 'select', def: 'flag', options: [['flag', 'Keep and add an Issues column'], ['drop', 'Remove them']] }],
     run(I, P) {
@@ -1787,6 +1824,16 @@ nextstellis|estetrol+drospirenone`;
           if (n) laterDeaths.push(`${n} row${n > 1 ? 's have' : ' has'} ${t.cols[b]} after ${t.cols[a]}. This can be correct (a death found later), so these are not listed as issues; check that follow-up was updated.`);
         }
       }
+      const ranged = [], unranged = []; const RG = P.ranges ? parseRanges(P.ranges) : [];
+      if (RG.length) t.cols.forEach((c, j) => {
+        if (j === iid || dcols.includes(j) || /change|diff|delta|loss|gain|z.?score|percentile|variab|date|time|unit|categor|class|method|source/i.test(c)) return;
+        const keys = [nameWords(c), nameWords(String(c).replace(/([a-z])([A-Z])/g, '$1 $2'))]; let best = null, len = 0;
+        for (const g of RG) for (const n of g.names) if (n.length > len && keys.some((k) => k.includes(n))) { best = g; len = n.length; } // the most specific words win
+        const vals = t.rows.map((r) => RT.num(r[j]));
+        if (!best) { if (!/^age\b|age.?(at|years)|mrn|\bid\b/i.test(c) && vals.some((v) => v != null)) unranged.push(c); return; }
+        const spanText = best.spans.map(([a, b]) => `${a} to ${b}`).join(' or '); ranged.push(`${c} (${spanText})`);
+        vals.forEach((v, i) => { if (v == null || best.spans.some(([a, b]) => v >= a && v <= b)) return; const x = `${c} = ${v}`; if (!issues[i].includes(x)) issues[i].push(x); });
+      });
       (P.rules || []).forEach((R, k) => {
         const a = RT.ci(t, R.a), b = RT.ci(t, R.b);
         if (a < 0) { notRun.push(`Rule ${k + 1}: column "${R.a || '(none)'}" is not in the table`); return; } // L1
@@ -1810,6 +1857,9 @@ nextstellis|estetrol+drospirenone`;
       if (notRun.length) nts.push(`${notRun.length} rule${notRun.length > 1 ? 's were' : ' was'} not run: ${notRun.join('; ')}. Choose the column again.`);
       if (unreadable.length) nts.push(unreadable.join('. ') + '.');
       nts.push(...laterDeaths);
+      const few = (l) => l.slice(0, 15).join(', ') + (l.length > 15 ? ` and ${l.length - 15} more` : '');
+      if (ranged.length) nts.push(`Ranges checked: ${few(ranged)}.`);
+      if (RG.length && unranged.length) nts.push(`Number columns with no range, so not checked: ${few(unranged)}. Add a line under "Allowed ranges" to check them.`);
       if (plannedHits) nts.push(`${plannedHits} future date${plannedHits > 1 ? 's are' : ' is'} in columns whose name suggests a planned date (next, due, scheduled...). They are listed as issues (open choice, not yet decided).`);
       nts.push('"Row in table" counts the header as row 1 and assumes no earlier step removed rows.');
       return { table: out, extras: [{ name: 'Issues found', table: RT.table(['Row in table', 'ID', 'Issue'], list) }],
@@ -1885,7 +1935,8 @@ nextstellis|estetrol+drospirenone`;
     for (const l of RT.lines(customText)) { const m = l.match(/^(.*?)\s*=\s*([^|]*)(?:\|([^|]*))?(?:\|(.*))?$/); if (m) add(m[1], { generic: m[2].trim().toLowerCase(), cls: (m[3] || '').trim(), group: (m[4] || m[3] || '').trim() }); } // M8: name = generic | class | group
     for (const l of REF.DRUGS.split('\n')) { const [g, cls, grp, br] = l.split('|'); const v = { generic: g, cls, group: grp }; add(g, v); if (g.includes('/')) add(g.split('/').reverse().join('/'), v); for (const b of (br || '').split(',')) add(b, v); } // M3: a listed combination in either order
     const keys = [...idx.keys()].sort((a, b) => b.length - a.length); const single = keys.filter((k) => !k.includes('/')), combos = keys.filter((k) => k.includes('/'));
-    const cache = new Map();
+    const cache = new Map(); const LET = /[\p{L}0-9]/u;
+    const findWord = (m, k) => { let at = m.indexOf(k); while (at >= 0) { if (!LET.test(m[at - 1] || ' ') && !LET.test(m[at + k.length] || ' ')) return at; at = m.indexOf(k, at + 1); } return -1; };
     return (raw) => {
       const s = RT.lc(raw); if (!s) return {}; if (cache.has(s)) return cache.get(s);
       let v = idx.get(s), parts = null;
@@ -1901,6 +1952,26 @@ nextstellis|estetrol+drospirenone`;
           }
         }
         if (!v) { const s2 = ' ' + s.replace(/[^a-z0-9/ ]/g, ' ').replace(/\s+/g, ' ') + ' '; const k = keys.find((x) => s2.includes(' ' + x + ' ')); if (k) v = idx.get(k); }
+      }
+      // two or more different listed drugs written in one cell ("aspirin 81 mg, clopidogrel 75 mg") are all returned
+      let many = null;
+      if (v) {
+        let m = ' ' + s.replace(/[^\p{L}0-9/]/gu, ' ') + ' '; const hit = [];
+        for (const k of keys) { let at; const kk = k.replace(/[^\p{L}0-9/]/gu, ' '); if (!kk.trim()) continue; while ((at = findWord(m, kk)) >= 0) { hit.push([at, kk.length, idx.get(k)]); m = m.slice(0, at) + '\u0001'.repeat(kk.length) + m.slice(at + kk.length); } }
+        hit.sort((a, b) => a[0] - b[0]);
+        const parts0 = (x) => x.generic.split(/\s*[/+]\s*/); const list = [], have = new Set();
+        hit.forEach(([at, len, x], q) => {
+          const pre = s.slice(0, Math.max(0, at - 1)); // m starts with one added space
+          if (q && /\b(replac\w*|instead of|in place of|(switched|changed) from|allerg\w*( to)?|intoleran\w*( to)?|formerly|previously|not|no|without|stop\w*|discontinue\w*|avoid\w*|hold\w*)[\s:(]*$/i.test(pre)) return;
+          if (parts0(x).every((g) => have.has(g))) return; parts0(x).forEach((g) => have.add(g)); list.push({ ...x, at: Math.max(0, at - 1), len });
+        });
+        const known = new Set(parts0(v)); if (list.length > 1 && [...have].some((g) => !known.has(g))) many = list;
+        else if (list.length === 1 && !v.generic.includes('/') && !v.combo && !have.has(v.generic)) { const { at, len, ...only } = list[0]; v = only; } // "aspirin, allergic to clopidogrel" is aspirin
+      }
+      if (many) {
+        const uq = (f) => [...new Set(many.map(f).filter(Boolean))].join(' + '); parts = [...new Set(many.flatMap((x) => x.generic.split(/\s*[/+]\s*/)))];
+        const text = many.map((x, q) => { const from = q ? x.at : 0, to = many[q + 1] ? many[q + 1].at : s.length; const d = RT.parseDose(s.slice(from, to)); return x.generic + (d.dose != null ? ` ${d.dose} ${d.unit}` : ''); }).join('; ');
+        v = { generic: many.map((x) => x.generic).join(' + '), cls: uq((x) => x.cls), group: uq((x) => x.group), combo: true, multi: true, list: many.map(({ generic, cls, group }) => ({ generic, cls, group })), text };
       }
       const o = v ? { ...v, matched: true, ...(parts ? { parts } : {}), ...(v.combo || v.generic.includes('/') ? { combo: true } : {}) } : { generic: '', cls: '', group: '', matched: false };
       cache.set(s, o); return o;
@@ -1922,33 +1993,35 @@ nextstellis|estetrol+drospirenone`;
     id: 'medsnorm', group: 'clean', name: 'Medication normalizer', icon: 'pill',
     desc: 'Maps brand names to generic names (Eliquis → apixaban), adds drug class and group (DOAC, statin, antiplatelet...), and reads dose, frequency and daily dose from text like "5 mg BID".',
     inputs: [{ key: 'main', label: 'Medication list' }],
-    params: [{ key: 'col', label: 'Medication name column', type: 'col', guess: /drug|medic|^meds?\b|description|^(drug|med\w*).?name/i, need: true }, { key: 'sig', label: 'Dose or instructions column (optional)', type: 'col', guess: /sig|dose|instruction|strength|direction/i },
+    params: [{ key: 'col', label: 'Medication name column', type: 'col', guess: [...DRUGCOL, /description/i], not: NOTDRUG, need: true }, { key: 'sig', label: 'Dose or instructions column (optional)', type: 'col', guess: /sig|dose|instruction|strength|direction/i },
       { key: 'custom', label: 'Your own mappings: name = generic | class | group', type: 'textarea', def: '', help: 'Checked first. Example: ASA 81 = aspirin | Antiplatelet | Antithrombotic (the group is optional; without it the class is used)' }],
     run(I, P) {
       const t = RT.copy(I.main), j = RT.ci(t, P.col), js = RT.ci(t, P.sig), norm = medNormalizer(P.custom);
       const G = [], C = [], Gr = [], D = [], U = [], F = [], DD = [], PR = [], NT = [], DN = []; const un = new Map(); const byGroup = new Map();
       // shared fix H (Tool 12 M4), flag only: text that says the drug is not taken is marked; the drug is still mapped as before
       const NOTTAKEN = /\b(allerg\w*|intoleran\w*|stopped|discontinued|d\/c'?d|held|on hold|not taking|no longer|refused|declined|never took)\b|^\s*no\s+\w/i;
-      let blanks = 0, matched = 0, nCombo = 0, nDiff = 0, nRange = 0, nLiquid = 0;
+      let blanks = 0, matched = 0, nCombo = 0, nDiff = 0, nRange = 0, nLiquid = 0, nMulti = 0;
       for (const r of t.rows) {
         if (RT.blank(r[j])) blanks++;
-        const n = norm(r[j]); G.push(n.generic || ''); C.push(n.cls || ''); Gr.push(n.group || ''); if (n.matched) matched++; if (n.combo) nCombo++;
+        const n = norm(r[j]); G.push(n.generic || ''); C.push(n.cls || ''); Gr.push(n.group || ''); if (n.matched) matched++; if (n.multi) nMulti++; else if (n.combo) nCombo++;
         if (!n.matched && !RT.blank(r[j])) un.set(RT.str(r[j]), (un.get(RT.str(r[j])) || 0) + 1);
-        if (n.group) byGroup.set(n.group, (byGroup.get(n.group) || 0) + 1);
+        for (const g of n.multi ? new Set(n.list.map((x) => x.group).filter(Boolean)) : n.group ? [n.group] : []) byGroup.set(g, (byGroup.get(g) || 0) + 1);
         // M2: the dose in the instructions comes first; the strength in the name is used only when the instructions give none
         const name = RT.str(r[j]), sig = js >= 0 ? RT.str(r[js]) : '';
         const dn = RT.parseDose(name), ds = RT.parseDose(sig), both = RT.parseDose(`${name} ${sig}`);
         let d = both, note = [];
         if (js >= 0 && ds.dose != null) { d = { ...both, dose: ds.dose, unit: ds.unit, daily: ds.dose != null && both.perDay != null && !both.range ? RT.parseDose(`${sig} ${name.replace(/(\d+(?:\.\d+)?)\s*(mg|mcg|µg|ug|g|units?|iu|ml|meq)\b/gi, '')}`).daily : null };
-          if (dn.dose != null && (dn.dose !== ds.dose || dn.unit !== ds.unit)) { note.push(`name says ${dn.dose} ${dn.unit}, instructions say ${ds.dose} ${ds.unit}; instructions used`); nDiff++; } }
-        if (both.range) { note.push('dose range (for example 1-2 tablets): no daily dose'); nRange++; }
-        if (d.unit === 'ml' || both.conc) { note.push('liquid: dose in ml or a concentration, not converted to mg'); nLiquid++; } // M6, question Q2 open
+          if (dn.dose != null && (dn.dose !== ds.dose || dn.unit !== ds.unit)) { note.push(`name says ${dn.dose} ${dn.unit}, instructions say ${ds.dose} ${ds.unit}; instructions used`); if (!n.multi) nDiff++; } }
+        if (n.multi) { d = { dose: null, unit: '', perDay: null, daily: null, prn: both.prn }; note = [`${n.list.length} drugs in this cell: ${n.text}. Dose and frequency left blank; split the row to use them`]; }
+        else if (both.range) { note.push('dose range (for example 1-2 tablets): no daily dose'); nRange++; }
+        if (!n.multi && (d.unit === 'ml' || both.conc)) { note.push('liquid: dose in ml or a concentration, not converted to mg'); nLiquid++; } // M6, question Q2 open
         D.push(d.dose ?? ''); U.push(d.unit); F.push(d.perDay != null ? RT.round(d.perDay, 3) : ''); DD.push(d.daily ?? ''); PR.push(d.prn ? 'Yes' : ''); NT.push(n.matched && NOTTAKEN.test(`${name} ${sig}`) ? 'Check' : ''); DN.push(note.join('; '));
       }
       [['Generic name', G], ['Drug class', C], ['Drug group', Gr], ['Dose', D], ['Dose unit', U], ['Times per day', F], ['Daily dose', DD], ['As needed', PR], ['Possibly not taken', NT], ['Dose note', DN]].forEach(([n, v]) => RT.addCol(t, n, v)); const nNT = NT.filter(Boolean).length;
       const nDrugs = REF.DRUGS.split('\n').filter((l) => l.trim()).length;
       const nts = [];
       if (nNT) nts.push(RT.note(`${nNT} row${nNT > 1 ? 's mention' : ' mentions'} an allergy, a stop or "no" next to the drug. They are still mapped to the drug; "Possibly not taken" marks them for checking.`));
+      if (nMulti) nts.push(RT.note(`${nMulti} row${nMulti > 1 ? 's name' : ' names'} two or more separate drugs in one cell. All of them are in "Generic name", joined with "+". Dose columns are left blank there, and each drug's dose is in "Dose note".`));
       if (nCombo) nts.push(RT.note(`${nCombo} row${nCombo > 1 ? 's are combinations' : ' is a combination'} of two drugs, kept as one row with both generic names (open choice: one row, or a 0/1 column per drug, not yet decided).`));
       if (nDiff) nts.push(RT.note(`${nDiff} row${nDiff > 1 ? 's give' : ' gives'} a different dose in the name and the instructions. The instructions were used; see "Dose note".`));
       if (nRange) nts.push(RT.note(`${nRange} row${nRange > 1 ? 's give' : ' gives'} a dose range, so no daily dose was worked out.`));

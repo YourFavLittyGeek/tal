@@ -6,7 +6,25 @@ Date: December 21, 2026. Based on reading the current code and running it on mad
 - **[read]** it was found by reading the code and was not run separately.
 - **Fixed** means it is already changed in this version. Everything else is a plan and has not been changed.
 
-## Fix first
+## The nine priority problems: fixed
+
+All nine were fixed on December 21, 2026, after approval. Tests: `node t_nine.js` in `source/app`. The table and the tool sections below describe the problems **as they were found**; `32-repro.js` now prints the new behaviour.
+
+| # | What TAL does now | What to know |
+|---|---|---|
+| 1 | Ages 90 and over become "90+", also in columns of months, weeks or days | Values above 130 years (such as 999) stay as written, with a note |
+| 2 | Names in the name columns are removed from the free text: every part of the patient's own name, and full names of other people in the table | Misspellings, nicknames and people not in the table can remain. Read the text first |
+| 3 | A person, record or provider column is never guessed as the drug. A note names the column used | A fill row with two drugs counts for each |
+| 4 | Every listed drug in a cell is returned, joined with "+" | Dose columns are blank for those rows; each dose is in "Dose note" |
+| 5 | "Cannot exclude", "question of", "rule out", "concerning for" and similar are Uncertain | "Could not rule out" used to be Absent; it is now Uncertain too |
+| 6 | Only Yes/No or 1/0 is read without asking. Otherwise TAL stops and asks which value means treated | A dose column needs a Yes/No column first |
+| 7 | Negated text does not count, and the rows are listed in "Negated text" | "Count it" brings back the old way |
+| 8 | Each patient row is judged on its own index date | |
+| 9 | 20 ranges for vital signs and scales, which you can edit. Notes list what was and was not checked | Limits are wide, to catch errors. They are not clinical cut-offs. With "Remove them", rows out of range are removed too |
+
+Saved pipelines use the new behaviour, so their results can change.
+
+## Problems as found
 
 | # | Tool | Problem | Why it matters |
 |---|---|---|---|

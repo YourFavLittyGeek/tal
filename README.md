@@ -44,7 +44,6 @@ Never commit real patient data. `.gitignore` blocks spreadsheets and CSV files. 
 | `source/app/fixtures/` | Made-up data for tests only, never in the built app |
 | `tool-audits/` | Audits, newest: `32-per-tool-audit.md` |
 | `docs/working-notes.md` | Older design notes |
-| `lab-cleaner-offline.html`, `source/*.js` | Older stand-alone lab cleaner. It does not follow the rules above |
 
 Build:
 

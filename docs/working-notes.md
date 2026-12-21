@@ -1,6 +1,6 @@
 # TAL working notes (historical)
 
-> These notes describe earlier versions. Some parts, such as sample data and multi-sheet exports, no longer apply. See the main `README.md` for current behaviour.
+> These notes describe earlier versions. Some parts, such as sample data, multi-sheet exports and the older stand-alone lab cleaner, no longer apply. See the main `README.md` for current behaviour.
 
 TAL is a browser-only toolkit for clinical research data: lab cleaning and anchor-date matching, a category harmonizer, cohort and follow-up builders, a pipeline that chains tools, and more. It runs entirely in the browser; it has no server and uploads nothing.
 
@@ -8,13 +8,12 @@ TAL is a browser-only toolkit for clinical research data: lab cleaning and ancho
 
 ## Quick start
 - Open `index.html` (in the top folder) in Chrome or Edge. It works offline.
-- `lab-cleaner-offline.html` is the older stand-alone lab cleaner (v3).
 - Rebuild TAL: `cd source/app && python3 build.py` (writes `source/app/index.html`; copy it to the top-level `index.html`).
 - Tests (Node, some need jsdom): `node t_run.js`, `node t_ui.js`, `node t_lab.js`, `node t_dnd.js`, `node t_harm*.js`, `node t_deid.js`, `node t_shared.js` in `source/app/`. UI tests need a built `index.html` next to them.
 - `source/app/sgs/` is a copy of the Scientific Graphics Studio figure engine; its master copy is kept separately.
 
 ## Layout
-- `index.html` (TAL), `lab-cleaner-offline.html`: built one-file pages.
+- `index.html` (TAL): built one-file page.
 - `source/app/`: TAL source (vendored SheetJS 0.18.5 in `vendor/`, with its license).
 - `source/`: source of the older stand-alone lab cleaner.
 - `harmonizer-plan-v4.md`: harmonizer audit and plan.
@@ -100,7 +99,7 @@ Page: "TAL" (artifact bd345440-9ac3-4516-aa47-8613a3412de0, same link as before)
 Every MRN, date and value in the sample files is invented. They exist only to try the page.
 
 ## Files
-- `lab-cleaner-offline.html`: the whole page in one file. Open it in Chrome or Edge on a work computer. It needs no internet and sends nothing anywhere. Saved files go to the browser's Downloads folder. Check with Mayo IT before using real patient data.
+- `lab-cleaner-offline.html` (removed December 2026): the whole page in one file. Open it in Chrome or Edge on a work computer. It needs no internet and sends nothing anywhere. Saved files go to the browser's Downloads folder. Check with Mayo IT before using real patient data.
 - `sample-lab-export-MADE-UP.xlsx`
   - **Labs**: an MDE-style export with deliberate problems: mixed and misspelled units ("mg per dl", "meq/l", "micromol/L", "thou/cu mm", "mg/dll"), impossible values (glucose 2,000,000, platelets 1,000,000, sodium 1400), text results, censored values ("<0.20"), a missing MRN, an unreadable date, an unknown unit, repeats, a same-time conflict, a range that doesn't fit its unit, Vitamin K1 and a urine sodium (both stay out).
   - **Radiology**: MRN and MRI date (the anchor date). Some patients have two dates, one MRN has no labs.
