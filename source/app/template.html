@@ -312,7 +312,7 @@ table.miss td .btn{min-height:36px;padding:6px 12px;font-size:13px}
             <option value="min">Lowest</option><option value="max">Highest</option><option value="mean">Mean</option><option value="median">Median</option><option value="all">All values in the window</option></select></label>
           <label class="f" id="preferWrap"><b>If two are equally near</b><select id="prefer"><option value="before">Keep the one before</option><option value="after">Keep the one after</option></select></label>
           <label class="f" id="multiWrap"><b id="multiLbl">Patients with more than one anchor date</b><select id="multi"><option value="first">Use the earliest date</option><option value="last">Use the latest date</option><option value="each">Use every date (one row each)</option></select></label>
-          <label class="f"><b>Two different values at the same time</b><select id="conflict"><option value="first">Keep the first row in the file</option><option value="blank">Leave the value empty</option></select></label>
+          <label class="f"><b>Two different values at the same time</b><select id="conflict"><option value="first">Keep the first row in the file</option><option value="mean">Use their mean</option><option value="max">Use the highest</option><option value="min">Use the lowest</option><option value="blank">Leave the value empty</option></select></label>
         </div>
         <label class="chk" style="margin-top:8px"><input type="checkbox" id="calendar" checked> Count whole calendar days (ignore time of day)</label>
       </details>
@@ -430,6 +430,7 @@ table.miss td .btn{min-height:36px;padding:6px 12px;font-size:13px}
         <button class="btn alt" type="button" id="saveCsv">Save main table (.csv)</button>
         <button class="btn alt" type="button" id="saveAll">Save all tables, one file each (.zip)</button>
         <button class="btn alt" type="button" id="sendTal" hidden>Use in TAL tools and pipeline</button>
+        <label class="chk" id="autoTalWrap" hidden><input type="checkbox" id="autoTal"> Add the result to Data after each run</label>
         <button class="btn alt" type="button" id="saveKey">Save ID key (.xlsx)</button>
         <button class="btn alt" type="button" id="saveRecipe">Save this setup</button>
       </div>

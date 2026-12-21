@@ -478,3 +478,10 @@ body.rt-dragging,body.rt-dragging *{cursor:grabbing!important;-webkit-user-selec
 .rt-happr{margin-top:10px}
 .rt-hadvice{padding:8px 10px;border-radius:10px;background:var(--hover);border:1px solid var(--line2)}
 .rt-hhist ul{margin:6px 0;padding-left:18px;display:grid;gap:4px}
+
+.rt-adv{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
+.rt-adv>summary{cursor:pointer;font-weight:600;font-size:13.5px;padding:4px 0 10px}
+.rt-bgbar{position:fixed;bottom:20px;right:20px;z-index:60;display:flex;align-items:center;gap:10px;max-width:calc(100vw - 40px);background:var(--glass2);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);border:1px solid var(--line2);border-radius:12px;padding:10px 14px;box-shadow:var(--shadow);font-size:13.5px}
+.rt-spin{width:14px;height:14px;border:2px solid var(--line2);border-top-color:var(--accent);border-radius:50%;animation:rtspin 1s linear infinite;flex:none}
+@keyframes rtspin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.rt-spin{animation:none}}

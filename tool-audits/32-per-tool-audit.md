@@ -4,11 +4,11 @@ Date: December 21, 2026. Based on reading the current code and running it on mad
 
 - **[run]** the problem was reproduced: `node tool-audits/32-repro.js` prints it.
 - **[read]** it was found by reading the code and was not run separately.
-- **Fixed** means it is already changed in this version. Everything else is a plan and has not been changed.
+- **Fixed** and **Done** mean it is changed in this version. **Not done** and **Waiting for you** are still open. The problem lines describe the tools as they were found.
 
 ## The nine priority problems: fixed
 
-All nine were fixed on December 21, 2026, after approval. Tests: `node t_nine.js` in `source/app`. The table and the tool sections below describe the problems **as they were found**; `32-repro.js` now prints the new behaviour.
+All nine were fixed on December 21, 2026, after approval. Tests: `node t_nine.js` in `source/app`; the rest of the plan is in `node t_plan.js`. The table and the tool sections below describe the problems **as they were found**; `32-repro.js` now prints the new behaviour.
 
 | # | What TAL does now | What to know |
 |---|---|---|
@@ -23,6 +23,19 @@ All nine were fixed on December 21, 2026, after approval. Tests: `node t_nine.js
 | 9 | 20 ranges for vital signs and scales, which you can edit. Notes list what was and was not checked | Limits are wide, to catch errors. They are not clinical cut-offs. With "Remove them", rows out of range are removed too |
 
 Saved pipelines use the new behaviour, so their results can change.
+
+## Defaults that changed
+
+A saved pipeline can give different results if the setting was not saved in it.
+
+| Tool | New default |
+|---|---|
+| Index event finder | 2 or more events need separate days; negated text does not count |
+| Medication adherence | Identical fill rows count once |
+| Phenotype builder, Comorbidity scores | No index date = Unknown, or not scored |
+| Risk scores | HAS-BLED needs the uncontrolled hypertension column |
+| Report text miner | "History of" = History; family history = Absent |
+| Test chooser | Unknown groups are left out |
 
 ## Problems as found
 
@@ -45,28 +58,28 @@ Saved pipelines use the new behaviour, so their results can change.
 - **Fixed:** output is by MRN. Study IDs and a key are made only when you ask.
 - Files opened inside Labs are not added to the Data screen by themselves [read].
 - Two results at the same time on the same day: the first row in the file is kept, with a note [run].
-- **Plan:** add an "also add to Data" tick; ask for the same-time rule (first, mean or highest) before matching when conflicts exist.
+- **Done:** "Add the result to Data after each run" tick; a same-time rule (first row, mean, highest, lowest or empty), offered in the run message when conflicts exist.
 
 ### 2. Sheet merger
 - MRN 00123 and 123 do not match, and nothing says that only the zeros differ [run].
 - When both sheets repeat a key, the first row of the second sheet is used (a note says so) [run].
 - Checking of unclear rows slows down when there are many of them [read].
-- **Plan:** report unmatched IDs that differ only by leading zeros, never join them automatically; use a set for the unclear-row check.
+- **Done:** IDs that differ only by leading zeros are listed in their own table and never joined; the unclear-row check is faster.
 
 ### 3. Version diff
 - "A " against "a", and text "1.00" against the number 1, are listed as changes [run].
 - Many rows under one key make pairing slow [read].
-- **Plan:** add "ignore spaces and letter case" and "ignore number format" options, off by default; pair repeated keys with a lookup.
+- **Done:** "Ignore spaces and letter case" and "Ignore how a number is written", both off by default; repeated keys are paired by lookup (still slow with a number tolerance).
 
 ### 4. Time-varying splitter
 - The stop date counts as the first day off the drug (days 10 to 19 for January 11 to 20) [run]. Many files mean "last day taken".
 - Row numbers differ between the two "not used" lists: one counts the header, the other does not [read].
-- **Plan:** add a "stop date is the last day taken" option; use the Excel row number in both lists.
+- **Done:** "The stop date is" setting: first day off (default) or last day taken; both lists use the Excel row number.
 
 ### 5. Index event finder
 - "Needs 2 events" counts two rows on the same day as 2 by default [run].
 - Text search counts "No evidence of stroke" as a stroke [run].
-- **Plan:** make separate days the default for 2 or more events; flag negated text and offer to leave it out.
+- **Done:** separate days are the default for 2 or more events; negated text is not counted and is listed, with a setting to count it.
 
 ### 6. Last encounter finder
 - No new problem found. Future visits are left out correctly [run].
@@ -75,53 +88,53 @@ Saved pipelines use the new behaviour, so their results can change.
 ### 7. Drug at event
 - An order with no stop date counts as still on years later (2020 order, 2024 event = Yes); the row carries a note [run].
 - There are more than 30 settings, so setup errors are easy [read].
-- **Plan:** show a count of "Yes only because of an open order older than 1 year"; group rarely used settings under "Advanced".
+- **Done:** a note counts Yes answers that rest on an open order started more than a year before; 28 settings are under "Advanced settings".
 
 ### 8. Time-to-event builder
 - **Fixed:** the survival chart crashed on very large tables.
 - An event on the index date is not counted (a note says so) [run].
-- **Plan:** add a choice: leave out, count at day 0.5, or exclude the patient.
+- **Done:** "An event on the index date": not counted (default), counted at half a day, or the patient is left out.
 
 ### 9. Medication adherence
 - **Fixed:** crash on very large tables.
 - Drug column guess can pick the patient name (table above, 3) [run].
 - Identical fill rows are counted twice by default (a note says so) [run].
-- **Plan:** never guess a name or record column as the drug; count identical rows once by default.
+- **Done:** identical rows are counted once by default; the drug column guess was fixed earlier.
 
 ### 10. Category harmonizer
 - Nothing changes until each column is approved, so a first run changes 0 cells [run]. This is safe but easy to miss.
 - It is the most complex tool: separate old and new versions are kept for old pipelines [read].
-- **Plan:** a clear "waiting for your approval" banner; retire the old version once you confirm no saved pipeline uses it.
+- **Done:** a "Nothing has been changed yet" note says each column waits for approval. **Waiting for you:** retiring the old version.
 
 ### 11. Logic checker
 - Automatic rules cover ages, impossible dates, date order and negative weight or height only (table above, 9) [run].
-- **Plan:** add editable ranges for common vitals and scales, and list which columns were *not* checked.
+- **Done:** 20 editable ranges, and a list of what was not checked.
 
 ### 12. Duplicate patient finder
 - Groups of more than 400 records with the same birth date and same-sounding name are not compared (reported) [read].
 - The same name in two scripts, such as Иван and Ivan, is not matched [run].
 - Time grows faster than the rows [run]: 5 s at 250,000, 86 s at 1,000,000.
-- **Plan:** split big groups by full name; add a note when names use more than one script.
+- **Done:** big groups are split by full name; a note says when names use another alphabet; about twice as fast at 1,000,000 rows.
 
 ### 13. Medication normalizer
 - Two drugs in one cell (table above, 4) [run]. "asprin" is listed as not recognised, with no suggestion [run].
 - The list has 168 drugs [run].
-- **Plan:** return every drug in the cell or flag the row; suggest close spellings for approval; extend the list with your drugs.
+- **Done:** every listed drug is returned; "Not recognised" has a ready mapping line for close spellings. **Waiting for you:** drugs to add to the list.
 
 ### 14. Phenotype builder
 - Negated text and repeated patients (table above, 7 and 8) [run].
 - A patient with no index date counts codes from any date (a note says so) [run].
-- **Plan:** negated text not counted by default; judge each row on its own index date; no index date = "Unknown".
+- **Done:** negated text is not counted; each row uses its own index date; no index date = "Unknown" when the answer depends on the window.
 
 ### 15. Comorbidity scores
 - ICD-10 only. Codes on the index day are counted, so the index event itself can score [run].
 - A patient with no index date is scored on all codes, including later ones [run].
 - A code that is not real, such as I21XYZ, still scores [run].
-- **Plan:** choice to leave out the index day; no index date = not scored; check codes against an ICD-10-CM list if you supply one.
+- **Done:** each row uses its own index date (a patient with two dates was scored on one of them); no index date = not scored; "Codes dated on the index day" setting (still counted by default); an optional ICD-10-CM list, so unreal codes are not scored.
 
 ### 16. Stroke and bleeding risk scores
 - HAS-BLED "hypertension" uses the same column as CHA2DS2-VASc, but its definition is uncontrolled (systolic over 160); a note says so [read].
-- **Plan:** a separate "uncontrolled hypertension" column, required for HAS-BLED.
+- **Done:** a separate "uncontrolled hypertension" column. Without it HAS-BLED is unavailable.
 
 ### 17. Scale scorer
 - One missing item makes the total blank by default; this is safe [run]. NIHSS and MoCA are never prorated [read].
@@ -130,46 +143,46 @@ Saved pipelines use the new behaviour, so their results can change.
 ### 18. Report text miner
 - "Cannot exclude" and "question of" = Present (table above, 5) [run].
 - "Family history of" = Present, with a note [run].
-- **Plan:** both uncertain phrases become Uncertain; family history becomes Absent; other history becomes its own value.
+- **Done:** uncertain phrases are Uncertain; family history is Absent; "history of" and "prior" findings are History.
 
 ### 19. Test chooser
 - "Unknown" is compared as its own group, which can change the test (a note says so) [run].
 - Normality is judged from skew and sample size only [read]. Exact tests for tables bigger than 2×2 are not offered [read].
-- **Plan:** ask whether to drop Unknown; add a normality plot; say plainly when a bigger table needs R or SPSS.
+- **Done:** Unknown groups are left out by default, with a count; a normality plot; a note when a bigger table needs R or SPSS.
 
 ### 20. Propensity matcher
 - Treatment coding (table above, 6) [run]. Rows with a missing covariate are left out, with a count [read].
 - **Lowest row limit of all tools:** 18 s at 50,000 rows and 77 s at 100,000 [run].
-- **Plan:** accept only two values and ask which one is treated; sort by score and search near neighbours, which removes the slow part.
+- **Done:** the treated value is asked for; the new search picks the same controls (60 random tables and 400 random sets compared) and is about 40 times faster at 100,000 rows.
 
 ### 21. Sensitivity runner
 - An outcome coded 1/2 is refused with a clear message [run]. No new problem found.
-- **Plan:** offer a "which value means yes" picker.
+- **Done:** boxes for the value that means Yes, for the outcome and the exposure.
 
 ### 22. REDCap builder
 - **Fixed:** crash on very large tables.
 - "Unknown" becomes a normal choice [run]. Column types are worked out twice, which wastes time [read].
-- **Plan:** ask about Unknown; work types out once.
+- **Done:** a setting for "Unknown" (kept by default, with a note); types are worked out once.
 
 ### 23. Stats-ready export
 - **Fixed:** crash on very large tables.
 - SPSS text is cut at 255 characters, and numbers use a 2-decimal display format [read].
 - "Unknown" is coded as a real category (a note says so) [run].
-- **Plan:** size SPSS text from the data and warn on any cut; choose decimals from the data.
+- **Done:** SPSS text width and decimals come from the data; a note if text passes the SPSS limit of 32,767 bytes. "Unknown" stays a category unless you list it as missing.
 
 ### 24. De-identifier
 - **Fixed:** the ID key was a sheet in the same file as the data. It is now a separate file and is left out of "save all".
 - Ages over 89 and names in text (table above, 1 and 2) [run].
-- **Plan:** change ages over 89 to "90+", with a note; remove from the text any name found in the name columns; keep the "read the text first" warning.
+- **Done:** ages over 89 become "90+"; names are removed from the text.
 
 ### 25. Search builder
 - About 40 built-in headings; an unknown topic is searched as text words only and says so [run].
-- **Plan:** let you type a MeSH or Emtree heading yourself.
+- **Done:** boxes for your own MeSH and Emtree headings.
 
 ### 26. Number consistency checker
 - Finds wrong percentages and impossible confidence intervals [run].
 - Does not notice that 45 men + 50 women is not 100 patients [run].
-- **Plan:** add a check that sub-groups add up to the total, as "worth checking".
+- **Done:** groups such as men and women, or cases and controls, that do not add up to the stated total are listed as a check.
 
 ### 27. Acronym and reference checker
 - Works for numbered citations [run]. It cannot look up DOIs or retractions because TAL works offline [run].
@@ -177,16 +190,16 @@ Saved pipelines use the new behaviour, so their results can change.
 
 ### 28. Figure data check
 - The figure engine can read some values differently from TAL, such as "90+" or "na" (flagged) [read].
-- **Plan:** one shared reader; this needs a change in the figure engine, so only with your approval.
+- **Not done:** one shared reader; this needs a change in the figure engine, so only with your approval.
 
 ### 29. Aneurysm imaging reports (ALA)
 - It is rule-based and has not been checked against reports read by a clinician [read]. Do not use its output without review.
 - **Fixed:** MRN is the default. Exports are one-sheet files in a .zip.
-- **Plan:** a blinded check on real, locally held reports with agreement figures.
+- **Not done:** a blinded check on real, locally held reports with agreement figures.
 
 ### All tools
 - **Fixed:** the ID guess now prefers MRN and understands names such as `pat_mrn_id`.
-- Work runs on the page itself, so the page freezes during a big run [read]. **Plan:** move heavy tools to a background worker with a progress bar and Cancel.
+- Work ran on the page itself, so the page froze during a big run [read]. **Done:** from 20,000 rows, tools and pipelines run in the background, with the time (and the pipeline step) shown and a Cancel button. There is no percentage bar. Labs, Figure data check and ALA still run on the page.
 - The Search, Number and Acronym tools take typed text, so they have no Excel/CSV import.
 
 ## Row limits
@@ -206,7 +219,7 @@ Seconds to run, made-up data, Node with 4 GB memory. Rows = the largest table. T
 | Medication adherence | 0.1 | 0.5 | 0.8 | 1.9 | 3.6 |
 | Category harmonizer | 0.2 | 0.7 | 1.9 | 2.9 | 5.5 |
 | Logic checker | 0.1 | 0.6 | 1.5 | 2.4 | 6.3 |
-| Duplicate patient finder | 0.1 | 1.0 | 5.2 | 22.1 | 85.8 |
+| Duplicate patient finder | 0.1 | 1.1 | 3.6 | 12.8 | 42.6 |
 | Medication normalizer | 0.1 | 0.4 | 0.8 | 1.6 | 4.0 |
 | Phenotype builder | 0.03 | 0.1 | 0.2 | 0.3 | 0.7 |
 | Comorbidity scores | 0.1 | 0.4 | 0.6 | 1.1 | 2.1 |
@@ -214,7 +227,7 @@ Seconds to run, made-up data, Node with 4 GB memory. Rows = the largest table. T
 | Scale scorer | 0.1 | 0.3 | 0.4 | 1.0 | 2.0 |
 | Report text miner | 0.3 | 1.8 | 4.6 | 9.3 | 19.2 |
 | Test chooser | 0.1 | 0.4 | 0.8 | 1.8 | 3.5 |
-| **Propensity matcher** | 1.0 | **77.5** | not run | not run | not run |
+| Propensity matcher | 0.2 | 1.8 | 4.7 | 9.3 | 17.3 |
 | Sensitivity runner | 0.2 | 0.6 | 1.2 | 2.3 | 4.8 |
 | REDCap builder | 0.1 | 1.1 | 3.0 | 5.9 | 10.8 |
 | Stats-ready export | 0.2 | 1.1 | 2.3 | 4.0 | 9.7 |

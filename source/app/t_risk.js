@@ -3,7 +3,7 @@
 const RT = require('./core.js'); try { require('./stats.js'); } catch (e) {} require('./tools-a.js'); require('./tools-b.js');
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else fail++; console.log(`${c ? 'OK  ' : 'FAIL'} ${m}`); };
 const H = ['id', 'age', 'sex', 'chf', 'htn', 'dm', 'stroke', 'vasc', 'renal', 'liver', 'bleed', 'inr', 'drugs', 'alc'];
-const P = { age: 'age', sex: 'sex', female: 'F', chf: 'chf', htn: 'htn', dm: 'dm', stroke: 'stroke', vasc: 'vasc', renal: 'renal', liver: 'liver', bleed: 'bleed', inr: 'inr', drugs: 'drugs', alc: 'alc' };
+const P = { age: 'age', sex: 'sex', female: 'F', chf: 'chf', htn: 'htn', uhtn: 'htn', dm: 'dm', stroke: 'stroke', vasc: 'vasc', renal: 'renal', liver: 'liver', bleed: 'bleed', inr: 'inr', drugs: 'drugs', alc: 'alc' };
 const run = (rows, p = P, cols = H) => RT.runTool(RT.byId.riskscores, { main: { cols, rows } }, p, {});
 // a column "not chosen" is one TAL cannot guess from its name (an empty choice means "guess" in every tool)
 const Hren = (from, to) => H.map((c) => (c === from ? to : c));

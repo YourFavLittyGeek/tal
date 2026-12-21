@@ -856,7 +856,7 @@
     // so repeats are only marked, and matching picks one value per anchor and lab. With cleaning only, the
     // duplicate tool runs here if it is turned on.
     const mode0 = cfg.anchorMode || 'none';
-    const conflict = cfg.conflict === 'blank' ? 'blank' : 'first';
+    const conflict = ['blank', 'mean', 'max', 'min'].includes(cfg.conflict) ? cfg.conflict : 'first';
     const near2 = (x, y) => x.qual === y.qual && Math.abs(x.num - y.num) <= 1e-9 * Math.max(1, Math.abs(x.num), Math.abs(y.num));
     let nCopy = 0, nSameTime = 0, nDay = 0, nDayBlock = 0;
     for (const list of groupBy(recs.filter((r) => !r.excluded && r.date != null), (r) => [r.mrn, r.lab, r.date].join('|')).values()) {
@@ -1182,7 +1182,11 @@
               stats[lab].hit--; stats[lab].miss[MISS[4]]++; nConfPick++;
               continue;
             }
-            chosen = { ...chosen, conflictNote: `another value at the same time: ${others.map((x) => x.r.num + ' (row ' + x.r.row + ')').join(', ')}; kept the first row in the file` };
+const tie = [chosen, ...others], said = `another value at the same time: ${others.map((x) => x.r.num + ' (row ' + x.r.row + ')').join(', ')}`;
+            if (conflict === 'first' || pickM === 'min' || pickM === 'max') chosen = { ...chosen, conflictNote: `${said}; kept ${pickM === 'min' ? 'the lowest' : pickM === 'max' ? 'the highest' : 'the first row in the file'}` };
+            else if (tie.some((x) => x.r.qual)) chosen = { ...chosen, conflictNote: `${said}; kept the first row, because a value with < or > cannot be compared or averaged` };
+            else if (conflict === 'mean') { const mean = +(tie.reduce((a, x) => a + x.r.num, 0) / tie.length).toPrecision(12); chosen = { ...chosen, r: { ...chosen.r, num: mean, abn: tie.every((x) => x.r.abn === chosen.r.abn) ? chosen.r.abn : '', row: tie.map((x) => x.r.row).join(', ') }, conflictNote: `mean of ${tie.length} different values at the same time (${tie.map((x) => x.r.num).join(', ')})` }; }
+            else { const v = tie.reduce((b, x) => ((conflict === 'max' ? x.r.num > b.r.num : x.r.num < b.r.num) ? x : b)); chosen = { ...v, conflictNote: `the ${conflict === 'max' ? 'highest' : 'lowest'} of ${tie.length} different values at the same time (${tie.map((x) => x.r.num).join(', ')})` }; }
             nConfPick++;
           }
           if (chosen && (pickM === 'min' || pickM === 'max') && list.length > 1) {
@@ -1229,7 +1233,7 @@
         }
         wide.push(w);
       }
-      if (nConfPick) L(`${nConfPick} picked values had a second, different value at the same time: ${conflict === 'blank' ? 'left blank' : 'kept the first row in the file and flagged it'}.`);
+      if (nConfPick) L(`${nConfPick} picked values had a second, different value at the same time: ${conflict === 'blank' ? 'left blank' : `used ${{ first: 'the first row in the file', mean: 'their mean', max: 'the highest', min: 'the lowest' }[conflict]} and flagged it`}.`);
       for (const lab of labs) L(`${lab}: a result in the window for ${stats[lab].hit} of ${stats[lab].anchors} anchor dates.`);
       if (X) L(`Extra measures: highest and lowest value from day 1 to day ${X.fu} after the anchor, change from the matched value, and platelet fall in percent from the matched value.`);
       if (X && Object.values(labAnalyte).includes('creat')) L(`KDIGO creatinine staging (laboratory criteria only, urine output not used): baseline = the ${KRULE[kbase]} within ${cfg.kLook != null && cfg.kLook !== '' ? cfg.kLook + ' days' : "the creatinine window's days before"}; values on or after the anchor day are follow-up only and never the baseline. Stage 1 = rise of 0.3 mg/dL or more within 48 hours ending at a follow-up value, or a follow-up value up to day 7 at 1.5 to 1.9 times the baseline; stage 2 = 2.0 to 2.9 times; stage 3 = 3 times or more, or 4.0 mg/dL or more with an acute rise. Blank with a reason when there is no baseline, no follow-up, or a censored baseline. A single value is never staged.`);
@@ -1379,7 +1383,7 @@
     if (res.mode === 'none') {
       if (res.dupOn) P.push('Exact duplicate results (same patient, test, time and value, including a result reported in two units when the values matched exactly after unit conversion) were removed.');
       if (res.dayOn) P.push(`When a patient had more than one result for a test on the same day, the ${{ first: 'first', last: 'last', max: 'highest', min: 'lowest', mean: 'mean' }[res.dayKeep]} ${res.dayKeep === 'mean' ? 'was used' : 'result was kept'}.`);
-    } else P.push(`Repeated results were not removed before matching; repeats of the same result counted once${res.nConf ? `, and when two different values had the same time the ${res.conflict === 'blank' ? 'value was set to missing' : 'first record was kept'}` : ''}.`);
+    } else P.push(`Repeated results were not removed before matching; repeats of the same result counted once${res.nConf ? `, and when two different values had the same time the ${res.conflict === 'blank' ? 'value was set to missing' : res.conflict !== 'first' ? `${{ mean: 'mean', max: 'highest value', min: 'lowest value' }[res.conflict]} was used` : 'first record was kept'}` : ''}.`);
     if (res.egfr) P.push('eGFR was calculated from serum creatinine with the 2021 CKD-EPI creatinine equation, without a race term, for patients aged 18 years or older.');
     if (res.mode !== 'none') {
       const per = res.labs.filter((l) => res.winOf(l) !== res.defW).map((l) => `${l} ${winText(res.winOf(l), anchorWord)}`);

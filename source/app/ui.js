@@ -624,6 +624,8 @@
         S.ran = true;
         renderResults();
         $('runMsg').innerHTML = `<span class="ok">Done in ${Math.max(1, Math.round(performance.now() - t0))} ms.</span> <span class="mute">${bigData() ? 'Press Run again after you change a setting.' : 'Results update as you change settings.'}</span>`;
+        if (S.res.nConf) $('runMsg').innerHTML += ` <span>${S.res.nConf} picked result${S.res.nConf > 1 ? 's' : ''} had a second, different value at the same time. <button type="button" class="btn alt" data-conf="1">Choose which to use</button></span>`;
+        if (!auto && $('autoTal').checked && window.RT) toData(true);
         if (!auto) { goStep(4); $('results').scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth' }); }
       } catch (e) {
         if (e.dateAsk) { $('runMsg').innerHTML = dateAskHtml(e); if (!auto) goStep(4); }
@@ -936,19 +938,26 @@
   });
   // inside TAL: hand the main table to the other tools and the pipeline
   $('sendTal').hidden = !window.RT;
-  $('sendTal').addEventListener('click', () => {
+  $('autoTalWrap').hidden = !window.RT;
+  $('autoTal').addEventListener('change', () => { if ($('autoTal').checked && S.res) toData(); });
+  $('sendTal').addEventListener('click', () => toData());
+  // auto: the table added by the last automatic run is replaced, so repeated runs do not pile up
+  function toData(auto) {
     if (!S.res || !window.RT) return;
     const t = (S.tables || E.tables(S.res))[0];
     const rows = t.rows.map((r) => r.map((v) => (v && typeof v === 'object' && 'd' in v ? E.fmtDate(v.d, v.t) : v)));
-    const name = window.RT.addTable ? window.RT.addTable(`Labs · ${t.name}`, { cols: t.head.map(String), rows }, 'Labs') : null;
+    const table = { cols: t.head.map(String), rows }, W = window.RTApp && window.RTApp.S.ws.tables; let name = null;
+    if (auto && S.autoTable && W && W[S.autoTable.name] === S.autoTable.table) { name = S.autoTable.name; W[name] = table; } else name = window.RT.addTable ? window.RT.addTable(`Labs · ${t.name}`, table, 'Labs') : null;
+    S.autoTable = name ? { name, table: W[name] } : null;
     $('saveMsg').innerHTML = name ? `<span class="ok">Added "${esc(name)}" to your tables. Pick it in any tool or as a pipeline start.</span>` : '<span class="err">Could not add the table.</span>';
-  });
+  }
   $('saveKey').addEventListener('click', async () => {
     if (!S.res || !S.res.key) return;
     const data = await window.XlsxW.build([{ name: 'Key', head: ['MRN', 'Study ID', 'Date shift (days)', 'Status'], rows: S.res.key.map((k) => [k.mrn, k.id, k.shift, k.status]), meta: { freezeCols: 0 } }]);
     saveBytes(`id-key-${stamp()}-KEEP-SEPARATE.xlsx`, data, 'Key saved. Keep it apart from the cleaned data, in approved storage. To keep the same study IDs next time, load it under Extras, De-identify.', XMIME);
   });
 
+  $('runMsg').addEventListener('click', (e) => { if (!e.target.closest('[data-conf]')) return; const c = $('conflict'), pg = c.closest('[data-page]'); if (pg) goStep(+pg.dataset.page); $('oneAdv').open = true; c.focus(); c.scrollIntoView({ block: 'center' }); });
   /* ---------- setups (recipes): settings only, never data ---------- */
   function recipe() {
     const hdr = labRows()[S.lab.header] || [];

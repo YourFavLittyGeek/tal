@@ -231,10 +231,13 @@
   }
   function guessFor(p, inputs) { const t = inputs[p.of || 'main']; if (p.type === 'col' && t && p.guess) return RT.guessCol(t.cols, p.guess, p.not) || ''; if (p.type === 'cols' && t && p.guess) return RT.guessCols(t.cols, p.guess, p.not); return p.def; }
   function paramVal(p, params, inputs) { const v = params[p.key]; if (v !== undefined && !(p.type === 'col' && v === '' && params['__set_' + p.key] !== true)) return v; const g = guessFor(p, inputs); return g === undefined ? (p.type === 'cols' || p.type === 'multi' || p.type === 'list' ? [] : '') : JSON.parse(JSON.stringify(g)); }
+  const ADVOPEN = {}; // which "Advanced settings" boxes the user opened
+  document.addEventListener('toggle', (e) => { const d = e.target && e.target.dataset; if (d && d.adv) ADVOPEN[d.adv] = e.target.open; }, true);
   function formHtml(tool, params, inputs, opt = {}) {
-    let h = '';
+    let h = '', adv = '';
     for (const p of tool.params) {
-      if (p.hide || (p.ifIn && !inputs[p.ifIn]) || (p.ifNoIn && inputs[p.ifNoIn])) continue;
+      const h0 = h; if (p.adv) h = '';
+      if (p.hide || (p.ifIn && !inputs[p.ifIn]) || (p.ifNoIn && inputs[p.ifNoIn])) { h = h0; continue; }
       const v = paramVal(p, params, inputs); const t = inputs[p.of || 'main'];
       const id = `f-${opt.prefix || 'x'}-${p.key}`; const key = opt.keys ? `<span class="key">setting key: ${esc(p.key)}</span>` : '';
       const help = p.help ? `<span class="help">${esc(p.help)}</span>` : '';
@@ -248,8 +251,9 @@
       else if (p.type === 'textarea') h += `<label class="rt-f wide" for="${id}">${lab}<textarea id="${id}" ${d} data-k="text" rows="${p.rows || 4}" spellcheck="false">${esc(v)}</textarea>${help}${key}</label>`;
       else if (p.type === 'list') h += `<div class="rt-f wide">${lab}${help}${key}<div class="rt-list" ${d} data-k="list">${(v || []).map((row, i) => listRowHtml(p, row, i, inputs)).join('')}</div><div><button type="button" class="rt-btn sm" data-listadd="${p.key}">${ic('plus')}Add a row</button></div></div>`;
       else h += `<label class="rt-f" for="${id}">${lab}<input id="${id}" ${d} data-k="${p.type === 'num' ? 'num' : 'text'}" type="${p.type === 'num' ? 'number' : p.type === 'date' ? 'date' : 'text'}" value="${esc(v ?? '')}" ${p.type === 'num' ? 'step="any"' : ''}>${help}${key}</label>`;
+      if (p.adv) { adv += h; h = h0; }
     }
-    return `<div class="rt-form">${h}</div>`;
+    return `<div class="rt-form">${h}</div>${adv ? `<details class="rt-adv" data-adv="${esc(tool.id)}" ${ADVOPEN[tool.id] ? 'open' : ''}><summary>Advanced settings</summary><div class="rt-form">${adv}</div></details>` : ''}`;
   }
   function listRowHtml(p, row, i, inputs) {
     const f = p.fields.map((fd) => {
@@ -320,18 +324,45 @@
     if (!e.length) return '';
     return `<span class="small" id="rt-dans" style="margin-left:10px">Your date answers: ${e.map(([k, v]) => `${esc(k)} ${v === 'dmy' ? 'day first' : 'month first'}`).join('; ')} <button class="rt-btn sm" data-act="dateclear">Clear</button></span>`;
   }
-  function runToolPage(stay) {
+  /* ---------- big runs go to the background (bg.js), with a bar that shows the time and a Cancel button ---------- */
+  const rowsOf = (ts) => ts.reduce((n, t) => n + (t && t.rows ? t.rows.length : 0), 0);
+  const inBg = (n) => window.TalBg && n >= window.TalBg.from && typeof Worker !== 'undefined';
+  const usedTables = (o) => { const txt = JSON.stringify(o), T = {}; for (const [k, t] of Object.entries(S.ws.tables)) if (txt.includes(JSON.stringify(k).slice(1, -1))) T[k] = t; return T; };
+  function bgBar(label) {
+    let el = $('rt-bg'); if (!el) { el = document.createElement('div'); el.id = 'rt-bg'; el.className = 'rt-bgbar'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
+    el.innerHTML = `<span class="rt-spin"></span><span id="rt-bgtext"></span><button class="rt-btn sm" data-act="bgcancel">Cancel</button>`;
+    const t0 = Date.now(); let step = ''; const tick = () => { const x = $('rt-bgtext'); if (x) x.textContent = `${label}${step} · ${Math.round((Date.now() - t0) / 1000)} s`; }; tick(); const h = setInterval(tick, 500);
+    return { step: (x) => { step = x; tick(); }, end: () => { clearInterval(h); el.remove(); } };
+  }
+  const onToolPage = (id) => S.view === 'tool' && S.tool === id && $('rt-tstatus');
+  async function runToolBg(tool, I, st, n) {
+    if (window.TalBg.busy()) { toast('A run is still going. Wait for it or cancel it first.'); return true; }
+    const bar = bgBar(`${tool.name}: ${fmtN(n)} rows`); $('rt-tstatus').textContent = 'Running in the background. You can keep using TAL.';
+    try {
+      const out = await window.TalBg.run({ kind: 'tool', tool: tool.id, inputs: I, params: st.params, ws: { tables: usedTables(st.params) } });
+      S.toolOut[tool.id] = out;
+      if (onToolPage(tool.id)) { $('rt-tstatus').innerHTML = `<span class="rt-okt">Done in ${RT.fmt(out.ms / 1000, 1)} s.</span>`; drawResult($('rt-res'), out, 'tool'); } else toast(`${tool.name} is done. Open the tool to see the result.`);
+    } catch (e) {
+      if (e && e.fallback) return false;
+      if (e && e.cancelled) { if (onToolPage(tool.id)) $('rt-tstatus').textContent = 'Cancelled. Nothing was changed.'; toast('Run cancelled.'); } else if (onToolPage(tool.id)) toolErr(e); else toast(`${tool.name} stopped: ${e.message || e}`);
+    } finally { bar.end(); }
+    return true;
+  }
+  function toolErr(e) {
+    $('rt-tstatus').innerHTML = `<span class="rt-err">${esc(e.message || String(e))}</span>`;
+    if (e.dateAsk) { const box = $('rt-res'); box.innerHTML = `<div class="rt-card"><p class="rt-err" style="margin:0">${esc(e.message)}</p>${dateAskHtml(e.dateAsk, 'tool')}</div>`; }
+  }
+  function runToolPage(stay, onPage) {
     const tool = RT.byId[S.tool], st = tState(tool.id), form = $('rt-toolform');
     st.params = { ...st.params, ...readForm(form, tool) };
-    const I = toolInputs(tool, st); const status = $('rt-tstatus');
+    const I = toolInputs(tool, st); const status = $('rt-tstatus'); const nRows = rowsOf(Object.values(I));
+    if (!onPage && inBg(nRows)) { runToolBg(tool, I, st, nRows).then((ok) => { if (!ok && onToolPage(tool.id)) runToolPage(stay, true); }); return; }
     try {
       status.innerHTML = 'Running…';
       const out = RT.runTool(tool, I, st.params, { ws: S.ws });
       S.toolOut[tool.id] = out; status.innerHTML = `<span class="rt-okt">Done in ${out.ms} ms.</span>`;
       drawResult($('rt-res'), out, 'tool'); if (!stay) $('rt-res').scrollIntoView({ behavior: 'smooth', block: 'start' });
-    } catch (e) {
-      status.innerHTML = `<span class="rt-err">${esc(e.message || String(e))}</span>`;
-      if (e.dateAsk) { const box = $('rt-res'); box.innerHTML = `<div class="rt-card"><p class="rt-err" style="margin:0">${esc(e.message)}</p>${dateAskHtml(e.dateAsk, 'tool')}</div>`; }
+    } catch (e) { toolErr(e);
     }
   }
 
@@ -800,6 +831,7 @@
     if (b.type === 'love') return chartBox(b.title, loveSvg(b));
     if (b.type === 'hist2') return chartBox(b.title, histSvg(b));
     if (b.type === 'stack') return chartBox(b.title, stackSvg(b));
+    if (b.type === 'qq') return chartBox(b.title, qqSvg(b));
     return '';
   }
   const chartBox = (title, svg) => `<div><h3 class="rt-h3" style="margin-top:0">${esc(title || '')}</h3>${svg}</div>`;
@@ -814,6 +846,15 @@
     b.curves.forEach((c, i) => { let d = `M${X(0)} ${Y(1)}`, s = 1; for (const p of c.steps) { d += ` H${X(p.t)} V${Y(p.s)}`; s = p.s; } d += ` H${X(last(c))}`; g += `<path d="${d}" fill="none" stroke="${PAL[i % 6]}" stroke-width="2.2"/>`; });
     const leg = b.curves.length > 1 ? `<div class="rt-legend">${b.curves.map((c, i) => `<span><i style="background:${PAL[i % 6]}"></i>${esc(c.name)}</span>`).join('')}</div>` : '';
     return `<svg class="rt-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Kaplan-Meier curve">${g}</svg>${leg}`;
+  }
+  function qqSvg(b) {
+    const W = 640, H = 300, L = 40, R = 12, T = 10, B = 34, all = b.groups.flatMap((g) => g.pts), m = Math.max(2.5, ...all.map((p) => Math.max(Math.abs(p[0]), Math.abs(p[1])))) * 1.05;
+    const X = (v) => L + ((v + m) / (2 * m)) * (W - L - R), Y = (v) => T + ((m - v) / (2 * m)) * (H - T - B);
+    let g = `<line class="ax" x1="${L}" y1="${Y(-m)}" x2="${W - R}" y2="${Y(-m)}"/><line class="ax" x1="${L}" y1="${T}" x2="${L}" y2="${Y(-m)}"/><line x1="${X(-m)}" y1="${Y(-m)}" x2="${X(m)}" y2="${Y(m)}" stroke="var(--line2)" stroke-dasharray="4 3"/>`;
+    for (let v = -Math.floor(m); v <= m; v += m > 5 ? 2 : 1) g += `<text x="${X(v)}" y="${H - 18}" text-anchor="middle">${v}</text><text x="${L - 6}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`;
+    g += `<text x="${W - R}" y="${H - 3}" text-anchor="end">Expected if normal (SDs from the mean); up = your data</text>`;
+    b.groups.forEach((x, i) => { for (const p of x.pts) g += `<circle cx="${RT.round(X(p[0]), 1)}" cy="${RT.round(Y(p[1]), 1)}" r="3" fill="${PAL[i % 6]}" fill-opacity=".75"/>`; });
+    return `<svg class="rt-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Normality plot">${g}</svg><div class="rt-legend">${b.groups.map((x, i) => `<span><i style="background:${PAL[i % 6]}"></i>${esc(x.name)}</span>`).join('')}</div>`;
   }
   function forestSvg(b) {
     const rows = b.rows.filter((r) => isFinite(r[1]) && isFinite(r[2]) && isFinite(r[3])); if (!rows.length) return '<p class="muted small">No estimates to plot.</p>';
@@ -963,13 +1004,30 @@
   function refreshFlow() { const sc = window.scrollY; const keep = $('rt-panel') && $('rt-panel').scrollTop; $('rt-main').innerHTML = pipeHtml(); drawPanel(); window.scrollTo(0, sc); if (keep && $('rt-panel')) $('rt-panel').scrollTop = keep; renderSide(); }
   function runPipe(upTo) {
     saveStepForm();
+    const n = rowsOf([S.ws.tables[S.ws.start], ...Object.values(usedTables(P.steps))]);
+    if (S.ws.tables[S.ws.start] && inBg(n)) { runPipeBg(upTo, n); return; }
+    runPipeHere(upTo);
+  }
+  async function runPipeBg(upTo, n) {
+    if (window.TalBg.busy()) { toast('A run is still going. Wait for it or cancel it first.'); return; }
+    const sig = () => JSON.stringify([S.ws.start, P.steps]), was = sig(), total = (upTo == null ? P.steps.length : upTo + 1), bar = bgBar(`Pipeline: ${fmtN(n)} rows`); bar.step(` · step 1 of ${total}`);
+    try {
+      const res = await window.TalBg.run({ kind: 'pipe', ws: { start: S.ws.start, tables: { ...usedTables(P.steps), [S.ws.start]: S.ws.tables[S.ws.start] } }, steps: P.steps, upTo }, (k) => bar.step(` · step ${Math.min(k + 1, total)} of ${total}`));
+      if (sig() !== was) toast('The pipeline was changed while it ran, so that result was not used. Run it again.'); else showPipe(res);
+    } catch (e) {
+      if (e && e.fallback) runPipeHere(upTo); else toast(e && e.cancelled ? 'Run cancelled.' : `The pipeline stopped: ${e.message || e}`);
+    } finally { bar.end(); }
+  }
+  function runPipeHere(upTo) {
     if (!S.ws.tables[S.ws.start]) { toast('Choose or import a start table first.'); return; }
     const res = RT.runPipeline(S.ws, P.steps, upTo, null);
-    res.forEach((r) => { if (r && r.params) { /* keep */ } });
+    showPipe(res);
+  }
+  function showPipe(res) {
     P.results = res; const err = res.findIndex((r) => r && r.error);
     if (err >= 0) { P.sel = P.steps[err].id; P.peek = null; toast(`Step ${err + 1} stopped: ${res[err].error}`); }
     else { const last = res.length - 1; toast(`Ran ${res.length} step${res.length > 1 ? 's' : ''}. ${res[last] && res[last].table ? dims(res[last].table) + ' at the end.' : ''}`); if (!P.sel && P.steps[last]) P.sel = P.steps[last].id; }
-    refreshFlow();
+    if (S.view === 'pipeline') refreshFlow();
   }
   // step lists only: no table or column names, so each step suggests the tables and columns that fit your own data
   const PIPE_TEMPLATES = [
@@ -1114,6 +1172,7 @@
         S.dataSel = nn; render(); break; }
       case 'pipestart': S.ws.start = d.t; P.results = []; go('pipeline'); break;
       case 'runall': runPipe(); break;
+      case 'bgcancel': window.TalBg.cancel(); break;
       case 'runto': runPipe(+d.i); break;
       case 'dateans': { RT.dateAnswers = { ...RT.dateAnswers, [d.col]: d.o === 'dmy' ? 'dmy' : 'mdy' }; toast(`Dates in "${d.col}" will be read ${d.o === 'dmy' ? 'day first' : 'month first'}. Saved with the pipeline.`); if (d.where === 'pipe') runPipe(+d.i); else runToolPage(true); break; }
       case 'dateclear': RT.dateAnswers = {}; toast('Date answers cleared. TAL will ask again where a column could be read either way.'); render(); break;

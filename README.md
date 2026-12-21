@@ -27,7 +27,7 @@ Every tool uses MRN by default. Study IDs and a key are made only when you ask f
 
 ## Row limits
 
-Most tools handle 1,000,000 rows. The Propensity matcher slows down above about 50,000 rows and the Duplicate finder above about 500,000. Measured times are in [the per-tool audit](tool-audits/32-per-tool-audit.md#row-limits).
+Most tools handle 1,000,000 rows. The slowest is the Duplicate finder: 13 seconds at 500,000 rows and 43 at 1,000,000. From 20,000 rows, tools and pipelines run in the background and can be cancelled. Labs and Imaging reports run on the page. Measured times are in [the per-tool audit](tool-audits/32-per-tool-audit.md#row-limits).
 
 ## Patient data
 
