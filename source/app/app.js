@@ -367,28 +367,6 @@
   }
 
 
-  /* harmonizer: one editable table per column */
-  const HOWCLS = { rule: 'ok', typo: 'stale', spelling: 'stale', yours: 'ok', unmatched: 'err', check: 'stale', rare: 'stale' };
-  function mapEditHtml(b) {
-    const HOW = RT.HARM_HOW || {};
-    const top = `<div class="rt-maptop"><p class="small" style="margin:0">Each value below shows what it becomes. Type in any "Becomes" box to change it, or pick from the list; type (blank) to empty it. The results update and your changes are kept with this tool or step.</p>
-      <div class="rt-row"><label class="rt-btn sm">${ic('drop')}Load a mapping file<input type="file" accept=".json,.csv,.tsv,.txt" data-mapload="1" hidden></label><button type="button" class="rt-btn sm" data-mapreset="1">${ic('power')}Undo my changes and templates</button></div></div>`;
-    return top + b.cols.map((c, bi) => {
-      const p = c.profile;
-      const facts = [[p.rows, 'rows'], [p.empty, 'empty'], [p.blankCodes, 'missing codes made blank'], [p.notStated, 'not stated'], [p.unmatched, 'with no match']].filter(([v], i) => i === 0 || v).map(([v, l]) => `${fmtN(v)} ${l}`).join(' · ');
-      const rows = c.rows.map(([raw, n, to, how, why, miss], ri) => `<tr data-mr="${ri}" data-q="${esc(String(raw).toLowerCase())}" class="${miss ? 'miss' : ''}"><td>${esc(raw)}</td><td class="n">${fmtN(n)}</td><td><input class="rt-mapin" data-mapto="${bi}:${ri}" list="rt-dl-${bi}" value="${esc(miss ? '' : to === '' ? '(blank)' : to)}" placeholder="${miss ? 'No match: type a group' : ''}" aria-label="What ${esc(raw)} becomes"></td><td><span class="rt-badge ${HOWCLS[how] || ''}">${esc(HOW[how] || how)}</span><div class="small muted">${esc(why || '')}</div></td></tr>`).join('');
-      return `<details class="rt-map" ${bi < 3 || c.profile.unmatched ? 'open' : ''}><summary><b>${esc(c.col)}</b> <span class="small muted">${esc(c.kindName)} · ${fmtN(p.distinctBefore)} → ${fmtN(p.distinctAfter)} values${p.unmatched ? ` · <span class="rt-err">${fmtN(p.unmatched)} rows with no match</span>` : ''}</span></summary>
-        <div class="rt-maphd"><label class="small">Template <select data-maptpl="${bi}">${tplOptions(b, c)}</select></label><span class="small muted">${esc(c.kindWhy || '')}</span></div>
-        ${tplEditorHtml(c, bi)}
-        <p class="small muted" style="margin:4px 0 8px">${facts}</p>
-        <div class="rt-mapcats">${c.counts.map(([k, n]) => `<span class="rt-in-chip${k === '(no match)' ? ' miss' : ''}">${esc(k)} <b>${fmtN(n)}</b></span>`).join('')}</div>
-        ${c.rows.length > 8 ? `<input class="rt-mapq" data-mapfilter="${bi}" placeholder="Filter values" aria-label="Filter values in ${esc(c.col)}">` : ''}
-        <div class="rt-tw"><table><tr><th>Value as written</th><th>Rows</th><th>Becomes</th><th>How and why</th></tr>${rows}</table></div>
-        <datalist id="rt-dl-${bi}">${[...new Set([...c.cats, ...c.counts.map((x) => x[0]).filter((x) => !/^\(/.test(x))])].map((x) => `<option value="${esc(x)}">`).join('')}<option value="(blank)"></datalist>
-        ${c.more ? `<p class="small muted">Showing the first 300 of ${fmtN(c.rows.length + c.more)} values. All of them are in the Value map tab.</p>` : ''}</details>`;
-    }).join('');
-  }
-
   /* ===== harmonizer, generic flow: pick columns, see groups, edit by tapping ===== */
   const HSEL = {}, HHIST = {}, HREDO = {}, HPICKHINT = { text: '', codes: 'Number codes', numbers: 'Numbers, nothing to group', dates: 'Dates, nothing to group', unique: 'Almost every row is different (IDs or free text)', empty: 'Empty or only missing' };
   const hKeyOf = (b) => b.cols.map((c) => c.col).join('\u0001');
@@ -642,22 +620,9 @@
   }
   const hHistKey = (box) => (box.dataset.where === 'tool' ? `tool:${S.tool}` : `step:${P.sel}`);
   function hRedraw(box, focusTop) { drawResult(box, box._out, box.dataset.where, box._title); if (focusTop) { const el = box.querySelector('.rt-hg'); if (el) el.scrollIntoView({ block: 'start' }); } }
-  // settings saved before Dec 15: the first edit or approval saves the migrated recipes and a record of the migration in the step.
-  // Every earlier setting is kept in the step as it was, and a copy of the whole original step is kept in the record.
-  function migSeed(box, tg) {
-    const m = box && box._out && box._out.migration;
-    if (!tg || tg.params.recipes || !m || !m.recipes || !Object.keys(m.recipes).length) return;
-    const original = {}; for (const [k, v] of Object.entries(tg.params)) if (k !== 'recipes' && k !== 'migration') original[k] = JSON.parse(JSON.stringify(v === undefined ? null : v));
-    tg.params.migration = { ...JSON.parse(JSON.stringify(m.record)), at: new Date().toISOString(), original };
-    tg.params.recipes = JSON.parse(JSON.stringify(m.recipes));
-    const cols = Array.isArray(tg.params.cols) ? tg.params.cols.slice() : [];
-    for (const c of Object.keys(m.recipes)) if (!cols.some((x) => String(x).toLowerCase() === c.toLowerCase())) cols.push(c);
-    tg.params.cols = cols;
-  }
   function hEdit(el, fn, msg, keepAppr) {
     const box = el.closest('#rt-res,#rt-pres'); const tg = mapTarget(box);
     if (!tg) { toast('Open this step in the pipeline to change it.'); return; }
-    migSeed(box, tg);
     const b = box._out.report.find((x) => x.type === 'groups'); if (!b) return;
     const c = b.cols[hSel(b)];
     const before = JSON.stringify(tg.params.recipes || null);
@@ -716,67 +681,12 @@
   }
 
   /* harmonizer templates: ready-made ones, the user's own (kept in this browser), and an editor */
-  const MYTPL = 'tal-harm-templates';
-  const myTpls = () => { try { const a = JSON.parse(localStorage.getItem(MYTPL) || '[]'); return Array.isArray(a) ? a.filter((t) => t && Array.isArray(t.cats)) : []; } catch (x) { return []; } };
-  const saveMyTpls = (a) => { try { localStorage.setItem(MYTPL, JSON.stringify(a)); return true; } catch (x) { return false; } };
-  function tplOptions(b, c) {
-    const cur = c.tpl || {}; const mine = myTpls();
-    const isPre = (id) => !c.chosen ? false : cur.id === id && !cur.edited;
-    let h = `<option value="auto" ${!c.chosen ? 'selected' : ''}>Guess from the column (${esc(c.chosen ? 'off' : cur.name || '')})</option><optgroup label="Ready-made">${b.premade.map(([id, l]) => `<option value="pre:${esc(id)}" ${isPre(id) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</optgroup>`;
-    if (mine.length) h += `<optgroup label="My templates">${mine.map((t, i) => `<option value="my:${i}" ${c.chosen && cur.edited && cur.name === t.name ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</optgroup>`;
-    if (c.chosen && cur.edited && !mine.some((t) => t.name === cur.name)) h += `<option value="cur" selected>${esc(cur.name)} (edited, not saved)</option>`;
-    h += `<optgroup label="New"><option value="new:groups">New template from this column's groups</option><option value="new:empty">New empty template</option></optgroup>`;
-    return h;
-  }
-  function tplExamples(c) { const m = new Map(); for (const [raw, n, to] of c.rows) if (to) { if (!m.has(to)) m.set(to, []); m.get(to).push([raw, n]); } return m; }
-  function tplCatRow(cat, ex) {
-    const e = (ex || []).slice(0, 6).map(([r, n]) => `${r} (${fmtN(n)})`).join(', ');
-    return `<div class="rt-tcat" data-tcat data-from="${esc(JSON.stringify(cat.from || []))}"><input data-tc-name value="${esc(cat.name)}" aria-label="Category name" placeholder="Category name"><input data-tc-words value="${esc((cat.words || []).join(', '))}" aria-label="Spellings for ${esc(cat.name)}" placeholder="Other spellings, separated by commas"><button type="button" class="rt-btn sm" data-tcdel="1" aria-label="Remove ${esc(cat.name)}">${ic('power')}Remove</button>${e ? `<div class="small muted rt-tex">In this column: ${esc(e)}</div>` : ''}</div>`;
-  }
-  function tplEditorHtml(c, bi) {
-    const t = c.tpl || { cats: [] }; if (t.base === 'skip') return '';
-    const ex = tplExamples(c);
-    const sel = (key, val, opts) => `<select data-${key}>${opts.map(([v, l]) => `<option value="${esc(v)}" ${String(val || '') === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
-    return `<details class="rt-tpl" ${c.chosen ? 'open' : ''}><summary class="small"><b>Edit this template</b> <span class="muted">${fmtN(t.cats.length)} categories</span></summary>
-      <div class="rt-tplbody" data-tpled="${bi}" data-base="${esc(t.base || '')}" data-std="${esc(t.std || '')}" data-id="${esc(t.id || '')}">
-      <p class="small muted">${t.base ? `The built-in ${esc(t.name.split(':')[0].toLowerCase())} rules still run. Rename a category to change what it is called, give two categories the same name to merge them, and add spellings to catch more values. Spellings you add are checked first.` : 'Each category takes the spellings listed next to it. Case, spacing, accents and small typos are ignored, and a spelling also matches when it appears as whole words inside a value. Give two categories the same name to merge them.'}</p>
-      <label class="small rt-f">Template name<input data-tname value="${esc(t.name || '')}"></label>
-      <div class="rt-tcats">${t.cats.map((cat) => tplCatRow(cat, ex.get(cat.name))).join('')}</div>
-      <div class="rt-row"><button type="button" class="rt-btn sm" data-tcadd="1">${ic('plus')}Add a category</button></div>
-      <div class="rt-tplopts"><label class="small">Values that fit no category ${sel('trest', t.rest, [['', 'Flag them for review'], ['group', 'Group their spellings'], ['keep', 'Keep them as written'], ['Other', 'Call them Other'], ['blank', 'Make them blank']])}</label>
-      <label class="small">Values that fit several categories ${sel('tsev', t.several, [['', t.base === 'race' ? 'Use the race rule above' : 'Pick the best fit'], ['label', 'Give them one label'], ['list', 'List every category']])}</label>
-      <label class="small">Label for several <input data-tsevl value="${esc(t.severalLabel || '')}" placeholder="${t.base === 'race' ? 'More than one race' : 'More than one'}"></label></div>
-      <div class="rt-row"><button type="button" class="rt-btn pri sm" data-tapply="1">${ic('check')}Apply changes</button><button type="button" class="rt-btn sm" data-tsave="1">${ic('save')}Save to my templates</button><button type="button" class="rt-btn sm" data-tfile="1">${ic('save')}Save template file</button><label class="rt-btn sm">${ic('drop')}Load a template file<input type="file" accept=".json" data-tload="${bi}" hidden></label>${myTpls().some((x) => x.name === t.name) ? `<button type="button" class="rt-btn sm" data-tforget="1">${ic('power')}Remove from my templates</button>` : ''}</div>
-      <p class="small muted">My templates are kept in this browser and hold only category names and spellings. Keep patient details out of them.</p></div></details>`;
-  }
-  function readTplEditor(ed) {
-    const cats = [...ed.querySelectorAll('[data-tcat]')].map((r) => ({ name: r.querySelector('[data-tc-name]').value.trim(), from: JSON.parse(r.dataset.from || '[]'), words: r.querySelector('[data-tc-words]').value.split(/[,;\n]/).map((x) => x.trim()).filter(Boolean) })).filter((x) => x.name);
-    const t = RTHarm.tidyTemplate({ name: ed.querySelector('[data-tname]').value.trim() || 'My template', base: ed.dataset.base || null, std: ed.dataset.std || '', id: ed.dataset.id || '', cats, rest: ed.querySelector('[data-trest]').value, several: ed.querySelector('[data-tsev]').value, severalLabel: ed.querySelector('[data-tsevl]').value.trim() });
-    t.edited = true; return t;
-  }
-  function tplFromGroups(c) {
-    const ex = tplExamples(c); const cats = [];
-    for (const [to, list] of ex) { if (cats.length >= 80) break; cats.push({ name: to, from: to === 'Unknown' || /^unknown/i.test(to) ? [to] : [], words: list.map((x) => x[0]).filter((r) => RTHarm.norm(r) !== RTHarm.norm(to)).slice(0, 40) }); }
-    const t = RTHarm.tidyTemplate({ name: `${c.col} template`, base: null, cats, rest: '' }); t.edited = true; return t;
-  }
-  const setTpl = (params, col, t) => { const all = { ...(params.tpl || {}) }; if (t) all[col] = t; else delete all[col]; params.tpl = all; if (params.kinds) { const k = { ...params.kinds }; delete k[col]; params.kinds = k; } };
   function mapTarget(box) {
     const where = box && box.dataset.where;
     if (where === 'tool') { const st = tState(S.tool); return { params: st.params, rerun: () => runToolPage(true) }; }
     if (where === 'step') { const i = stepIndex(P.sel); if (i < 0) return null; const s = P.steps[i]; return { params: s.params, rerun: () => { stale(i); runPipe(i); } }; }
     return null;
   }
-  function mapEdit(el, change) {
-    const box = el.closest('#rt-res,#rt-pres'); const tg = mapTarget(box);
-    if (!tg) { toast('Open this step in the pipeline to change its mapping.'); return; }
-    const blk = box._out.report.find((x) => x.type === 'mapedit');
-    change(tg.params, blk);
-    const focus = el.dataset.mapto; const y = window.scrollY;
-    tg.rerun();
-    window.scrollTo(0, y);
-    if (focus) { const [bi, ri] = focus.split(':').map(Number); const nb = document.querySelector(`#rt-res [data-mapto="${bi}:${ri + 1}"],#rt-pres [data-mapto="${bi}:${ri + 1}"]`); if (nb) nb.focus({ preventScroll: true }); }
-  }
-  const setMap = (params, col, from, to) => { const m = (Array.isArray(params.map) ? params.map : []).filter((r) => !(String(r.col).toLowerCase() === String(col).toLowerCase() && String(r.from) === String(from))); m.push({ col, from, to }); params.map = m; };
   /* ---------------- results ---------------- */
   // Drug at event (Dec 2026): a keep-or-exclude list in the results; Apply writes the choices that differ from the default into the tool's setting and runs again
   function chooseHtml(b) {
@@ -821,7 +731,6 @@
     if (b.type === 'svg') return `<div><h3 class="rt-h3" style="margin-top:0">${esc(b.title || '')}</h3>${b.svg}</div>`;
     if (b.type === 'copy') return `<div class="rt-copy"><div class="rt-row" style="margin-bottom:6px"><b>${esc(b.title)}</b><span class="rt-sp"></span><button class="rt-btn sm" data-copy="1">${ic('copy')}Copy</button></div><pre>${esc(b.text)}</pre></div>`;
     if (b.type === 'pick') return `<div class="rt-pickbox"><span class="muted small">Recommended test</span><b>${esc(b.main)}</b><div class="small">${esc(b.why || '')}</div><div class="small muted" style="margin-top:4px">Alternative: ${esc(b.alt || '')}</div></div>`;
-    if (b.type === 'mapedit') return mapEditHtml(b);
     if (b.type === 'groups') return hGroupsHtml(b);
     if (b.type === 'choose') return chooseHtml(b);
     if (b.type === 'hpick') return hPickHtml(b);
@@ -1048,12 +957,20 @@
   // second pass: the date setting and the per-column date answers are saved with the pipeline (settings only, no data)
   const dateAnsClean = (o) => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([k, v]) => typeof k === 'string' && (v === 'dmy' || v === 'mdy')));
   function pipeJson() { return JSON.stringify({ kind: 'research-toolkit-pipeline', version: 1, name: P.name, start: S.ws.start, note: 'Settings only. No data is stored in this file.', dateOrder: RT.dateOrder, dateAnswers: dateAnsClean(RT.dateAnswers), steps: P.steps.map((s) => ({ tool: s.tool, off: s.off, inputs: Object.fromEntries(Object.entries(s.inputs).map(([k, v]) => [k, v && v.startsWith('@step:') ? '@step:' + (stepIndex(v.slice(6)) + 1) : v && v.startsWith('@extra:') ? `@extra:${stepIndex(v.split(':')[1]) + 1}:${v.split(':').slice(2).join(':')}` : v])), params: Object.fromEntries(Object.entries(s.params).filter(([k]) => !k.startsWith('__'))) })) }, null, 2); }
+  // harmonizer settings from versions before December 15 are not read any more: only the columns are kept, and the step says so
+  function harmParams(p0, old) {
+    const out = {}; for (const k of ['cols', 'fuzzy', 'num9', 'out', 'recipes', 'oldset']) if (p0[k] !== undefined && !(old && k === 'recipes')) out[k] = p0[k];
+    const on = (v) => (Array.isArray(v) ? v.length > 0 : v && typeof v === 'object' ? Object.keys(v).length > 0 : !!v);
+    const had = old || ['col', 'preset', 'rules', 'custom', 'split', 'tpl', 'kinds', 'map', 'minn'].some((k) => on(p0[k])) || (p0.style && p0.style !== 'words') || p0.unk === 'blank' || (p0.unmatched && p0.unmatched !== 'keep') || (p0.case && p0.case !== 'keep') || (p0.raceStd && p0.raceStd !== '1997');
+    if (had && !out.recipes) { out.oldset = true; if (!(out.cols && out.cols.length) && p0.col) out.cols = [p0.col]; }
+    return out;
+  }
   function loadPipeJson(text) {
     const j = JSON.parse(text); if (j.kind !== 'research-toolkit-pipeline' || !Array.isArray(j.steps)) throw new Error('This file is not a saved pipeline.');
     const OLD = { recode: 'harmonize', 'harmonize-v1': 'harmonize' };
     // DA-8: an Exposure windows step saved with no settings used the older defaults; it keeps the older rules (Drug at event saves "rules" or "drugs")
     for (const x of j.steps) if (x && x.tool === 'exposure' && x.params && typeof x.params === 'object' && x.params.drugs === undefined && x.params.rules === undefined && x.params.look === undefined) x.params.look = 90; else if (x && x.tool === 'exposure' && !x.params) x.params = { look: 90 };
-    const steps = j.steps.filter((x) => x && (OLD[x.tool] || (RT.byId[x.tool] && RT.byId[x.tool].pipe))).map((x) => { const p0 = x.params && typeof x.params === 'object' ? x.params : {}; return { id: uid(), tool: OLD[x.tool] || RT.byId[x.tool].id, off: !!x.off, params: OLD[x.tool] ? { ...p0, legacyTool: x.tool } : p0, inputs: x.inputs && typeof x.inputs === 'object' ? { ...x.inputs } : {} }; });
+    const steps = j.steps.filter((x) => x && (OLD[x.tool] || (RT.byId[x.tool] && RT.byId[x.tool].pipe))).map((x) => { const p0 = x.params && typeof x.params === 'object' ? x.params : {}; return { id: uid(), tool: OLD[x.tool] || RT.byId[x.tool].id, off: !!x.off, params: OLD[x.tool] || x.tool === 'harmonize' ? harmParams(p0, !!OLD[x.tool]) : p0, inputs: x.inputs && typeof x.inputs === 'object' ? { ...x.inputs } : {} }; });
     for (const s of steps) for (const [k, v] of Object.entries(s.inputs)) { if (typeof v !== 'string') { delete s.inputs[k]; continue; } const m = v.match(/^@(step|extra):(\d+)(?::(.*))?$/); if (m) { const ref = steps[+m[2] - 1]; s.inputs[k] = ref ? (m[1] === 'step' ? '@step:' + ref.id : `@extra:${ref.id}:${m[3]}`) : ''; } }
     P.steps = steps; P.results = []; P.name = String(j.name || 'Loaded pipeline').slice(0, 80); P.sel = steps[0] ? steps[0].id : null; P.peek = null;
     if (j.start && S.ws.tables[j.start]) S.ws.start = j.start;
@@ -1101,12 +1018,6 @@
     if (d.dsel) { S.dataSel = d.dsel; drawDataPreview(); return; }
     if (d.copy) { const pre = el.closest('.rt-copy').querySelector('pre'); try { await navigator.clipboard.writeText(pre.textContent); toast('Copied.'); } catch (x) { const r = document.createRange(); r.selectNodeContents(pre); getSelection().removeAllRanges(); getSelection().addRange(r); toast('Selected: press Ctrl+C or Cmd+C to copy.'); } return; }
     if (d.file != null) { const box = el.closest('#rt-res,#rt-pres'); const out = box && box._out; const blk = out && out.report.find((b) => b.type === 'files'); const f = blk && blk.files[+d.file]; if (f) await saveBytes(f.name, f.data, f.mime); return; }
-    if (d.tcadd) { const ed = el.closest('[data-tpled]'); const div = document.createElement('div'); div.innerHTML = tplCatRow({ name: '', from: [], words: [] }); ed.querySelector('.rt-tcats').appendChild(div.firstElementChild); ed.querySelector('.rt-tcats [data-tcat]:last-child [data-tc-name]').focus(); return; }
-    if (d.tcdel) { el.closest('[data-tcat]').remove(); return; }
-    if (d.tapply) { const ed = el.closest('[data-tpled]'); const t = readTplEditor(ed); mapEdit(el, (params, blk) => setTpl(params, blk.cols[+ed.dataset.tpled].col, t)); toast('Template applied.'); return; }
-    if (d.tsave) { const ed = el.closest('[data-tpled]'); const t = readTplEditor(ed); const mine = myTpls(); const i = mine.findIndex((x) => x.name === t.name); const keep = { ...t }; delete keep.edited; delete keep.id; if (i >= 0) mine[i] = keep; else mine.push(keep); if (!saveMyTpls(mine)) { toast('This browser would not keep it. Use "Save template file" instead.'); return; } mapEdit(el, (params, blk) => setTpl(params, blk.cols[+ed.dataset.tpled].col, t)); toast(`Saved "${t.name}" to My templates. Pick it from the Template list on any column.`); return; }
-    if (d.tfile) { const ed = el.closest('[data-tpled]'); const t = readTplEditor(ed); await saveBytes(`${t.name.replace(/[^\w-]+/g, '-').toLowerCase() || 'template'}.json`, new TextEncoder().encode(RTHarm.templateToJson(t)), 'application/json'); return; }
-    if (d.tforget) { const ed = el.closest('[data-tpled]'); const name = ed.querySelector('[data-tname]').value.trim(); saveMyTpls(myTpls().filter((x) => x.name !== name)); el.remove(); toast(`Removed "${name}" from My templates. This column keeps using it until you pick another.`); return; }
     if (d.hsel != null || d.hnav) { const box = el.closest('#rt-res,#rt-pres'); const b = box._out.report.find((x) => x.type === 'groups'); HSEL[hKeyOf(b)] = d.hnav ? hSel(b) + +d.hnav : +d.hsel; hRedraw(box, !!d.hnav); return; }
     if (d.hchip) { el.setAttribute('aria-pressed', String(el.getAttribute('aria-pressed') !== 'true')); hMoveBar(el.closest('.rt-hcard')); return; }
     if (d.hselall) { const g = el.closest('.rt-hgrp'); const chips = [...g.querySelectorAll('.rt-hchip')]; const on = !chips.every((x) => x.getAttribute('aria-pressed') === 'true'); chips.forEach((x) => x.setAttribute('aria-pressed', String(on))); hMoveBar(el.closest('.rt-hcard')); return; }
@@ -1134,7 +1045,7 @@
     if (d.happrove) { const box = el.closest('#rt-res,#rt-pres'); const b = box._out.report.find((x) => x.type === 'groups'); const si = hSel(b); const c0 = b.cols[si];
       if (!c0.proposal) { const n = c0.validation ? c0.validation.errors.length : 0; toast(n ? `Fix ${n === 1 ? 'the blocking error' : `the ${n} blocking errors`} first.` : 'This column cannot be approved yet.'); return; }
       hEdit(el, () => { const R = RTHarm.tidyRecipe(c0.proposed); R.approved = true; R.approval = c0.proposal; R.history = [...(R.history || []), { rev: R.rev || 0, version: c0.proposal.version, at: c0.proposal.at, note: `Approved on ${c0.proposal.rows} rows`, approved: true }].slice(-20); return R; }, si < b.cols.length - 1 ? `Approved and applied "${c0.col}". Next column.` : `Approved and applied "${c0.col}".`, true); if (si < b.cols.length - 1) { HSEL[hKeyOf(b)] = si + 1; const nb = box._out.report.find((x) => x.type === 'groups'); if (nb) hRedraw(box, true); } return; }
-    if (d.hcopygo) { const card = el.closest('.rt-hcopy'); const to = [...card.querySelectorAll('[data-hcopy]:checked')].map((x) => x.value); if (!to.length) { toast('Tick at least one column.'); return; } const box = el.closest('#rt-res,#rt-pres'); const tg = mapTarget(box); if (!tg) { toast('Open this step in the pipeline to change it.'); return; } migSeed(box, tg); const b = box._out.report.find((x) => x.type === 'groups'); const c = b.cols[hSel(b)]; const hk = hHistKey(box); (HHIST[hk] = HHIST[hk] || []).push(JSON.stringify(tg.params.recipes || null)); const R = RTHarm.tidyRecipe(RTHarm.recipeFrom(c)); const recipes = { ...(tg.params.recipes || {}), [c.col]: R }; for (const col of to) recipes[col] = { ...JSON.parse(JSON.stringify(R)), approved: false, approval: null, history: [], rev: 0, rid: '' }; tg.params.recipes = recipes; const cols = b.cols.map((x) => x.col); for (const col of to) if (!cols.includes(col)) cols.push(col); hSetCols(box, cols); toast(`Used for ${to.length} more ${to.length === 1 ? 'column' : 'columns'}. Check and approve each one.`); return; }
+    if (d.hcopygo) { const card = el.closest('.rt-hcopy'); const to = [...card.querySelectorAll('[data-hcopy]:checked')].map((x) => x.value); if (!to.length) { toast('Tick at least one column.'); return; } const box = el.closest('#rt-res,#rt-pres'); const tg = mapTarget(box); if (!tg) { toast('Open this step in the pipeline to change it.'); return; } const b = box._out.report.find((x) => x.type === 'groups'); const c = b.cols[hSel(b)]; const hk = hHistKey(box); (HHIST[hk] = HHIST[hk] || []).push(JSON.stringify(tg.params.recipes || null)); const R = RTHarm.tidyRecipe(RTHarm.recipeFrom(c)); const recipes = { ...(tg.params.recipes || {}), [c.col]: R }; for (const col of to) recipes[col] = { ...JSON.parse(JSON.stringify(R)), approved: false, approval: null, history: [], rev: 0, rid: '' }; tg.params.recipes = recipes; const cols = b.cols.map((x) => x.col); for (const col of to) if (!cols.includes(col)) cols.push(col); hSetCols(box, cols); toast(`Used for ${to.length} more ${to.length === 1 ? 'column' : 'columns'}. Check and approve each one.`); return; }
     if (d.hver != null) { const k = +d.hver; hEdit(el, ({ c }) => { const h = (c.history || [])[k]; if (!h || !h.recipe) return false; return { ...h.recipe, history: c.history, rev: c.rev, rid: c.rid, prev: null }; }, 'Brought back that version. Approve it to apply it.'); return; }
     if (d.hunapprove) { hEdit(el, ({ full }) => full(), 'Approval removed. The column is no longer changed.'); return; }
     if (d.hok) { hEdit(el, ({ full }) => full({ pinAll: true }), 'Every suggestion is confirmed. Approve the column when it looks right.'); return; }
@@ -1145,7 +1056,6 @@
     if (d.hsavefile) { const box = el.closest('#rt-res,#rt-pres'); const b = box._out.report.find((x) => x.type === 'groups'); if (b && b.file) await saveBytes(b.file.name, b.file.data, b.file.mime); return; }
     if (d.hup != null || d.hdn != null) { const gi = +(d.hup != null ? d.hup : d.hdn), step = d.hup != null ? -1 : 1; hEdit(el, ({ c, full }) => { const R = full(); const ok = (g) => !g.missing && !g.unsorted && !g.multi && (g.n > 0 || !(c.kind === 'words' || c.kind === 'multi')); let to = gi + step; while (to >= 0 && to < c.groups.length && !ok(c.groups[to])) to += step; if (to < 0 || to >= c.groups.length) return false; [R.groups[gi], R.groups[to]] = [R.groups[to], R.groups[gi]]; if (c.srcUsed === 'groups') R.ordered = true; return R; }); return; }
     if (d.hpickgo) { const box = el.closest('#rt-res,#rt-pres'); const cols = [...box.querySelectorAll('[data-hpc]:checked')].map((x) => x.value); if (!cols.length) { toast('Tick at least one column.'); return; } hSetCols(box, cols); return; }
-    if (d.mapreset) { mapEdit(el, (params) => { params.map = []; params.kinds = null; params.tpl = null; }); toast('Back to the built-in rules.'); return; }
     if (d.rtab) return;
     if (d.peek) { saveStepForm(); P.peek = P.peek === d.peek ? null : d.peek; P.adding = null; refreshFlow(); return; }
     if (d.addat != null) { saveStepForm(); P.adding = +d.addat; P.peek = null; P.pickq = ''; refreshFlow(); return; }
@@ -1232,11 +1142,6 @@
     if (el.dataset.hcode != null && el.matches('[data-hcode]')) { const k = el.dataset.hcode, v = el.value.trim(); hEdit(el, ({ full }) => { const R = full(); const gi = R.groups.findIndex((g) => !g.unsorted && g.values.includes(k)); const name = v || k; if (gi >= 0 && R.groups[gi].values.length === 1) R.groups[gi].name = name; else { if (gi >= 0) R.groups[gi].values = R.groups[gi].values.filter((x) => x !== k); R.groups.push({ name, values: [k] }); } return R; }); return; }
     if (el.matches('[data-husesaved]')) { const x = myRecs()[+el.value]; if (!x) return; hEdit(el, ({ c }) => ({ ...x.recipe, approved: false, approval: null, prev: hSnap(c, 'before you used a kept recipe') }), `Used the kept "${x.name}" recipe. Look it over, then approve it for this table.`); return; }
     if (el.matches('[data-hload]')) { const f = el.files[0]; el.value = ''; if (!f) return; let list; try { list = RTHarm.recipesFromText(await f.text()); } catch (x) { toast(`That file could not be read as a recipe: ${x.message}`); return; } if (!list.length) { toast('That file has no groups in it.'); return; } hEdit(el, ({ c, b, recipes }) => { let n = 0; for (const x of list) { const col = b.cols.find((y) => x.column && y.col.toLowerCase() === String(x.column).toLowerCase()); if (col) { recipes[col.col] = { ...x.recipe, approved: false, approval: null }; n++; } } if (!n) recipes[c.col] = { ...list[0].recipe, approved: false, approval: null }; }, 'Recipe loaded. Look it over, then approve it for this table.'); return; }
-    if (el.dataset.mapto) { const [bi, ri] = el.dataset.mapto.split(':').map(Number); mapEdit(el, (params, blk) => { const c = blk.cols[bi], raw = c.rows[ri][0]; const v = el.value.trim(); setMap(params, c.col, raw, /^\(?blank\)?$/i.test(v) || v === '' ? '' : v); }); return; }
-    if (el.dataset.maptpl) { const bi = +el.dataset.maptpl, v = el.value; mapEdit(el, (params, blk) => { const c = blk.cols[bi]; let t = null; if (v.startsWith('pre:')) t = RTHarm.premade(v.slice(4)); else if (v.startsWith('my:')) { t = myTpls()[+v.slice(3)]; if (t) t = { ...RTHarm.tidyTemplate(t), edited: true }; } else if (v === 'new:groups') t = tplFromGroups(c); else if (v === 'new:empty') t = { ...RTHarm.tidyTemplate({ name: `${c.col} template`, base: null, cats: [], rest: 'group' }), edited: true }; else if (v === 'cur') return; setTpl(params, c.col, t); }); return; }
-    if (el.dataset.tload) { const bi = +el.dataset.tload; const f = el.files[0]; el.value = ''; if (!f) return; let list; try { list = RTHarm.templateFromText(await f.text()); } catch (x) { toast(`That file could not be read as a template: ${x.message}`); return; } mapEdit(el, (params, blk) => { const c = blk.cols[bi]; const t = list.find((x) => x.column && String(x.column).toLowerCase() === c.col.toLowerCase()) || list[0]; setTpl(params, c.col, { ...t, edited: true }); }); const mine = myTpls(); for (const t of list) { const i = mine.findIndex((x) => x.name === t.name); if (i >= 0) mine[i] = t; else mine.push(t); } saveMyTpls(mine); toast(`Loaded ${list.length === 1 ? `the "${list[0].name}" template` : `${list.length} templates`} and added ${list.length === 1 ? 'it' : 'them'} to My templates.`); return; }
-    if (el.dataset.mapkind) { const bi = +el.dataset.mapkind; mapEdit(el, (params, blk) => { params.kinds = { ...(params.kinds || {}), [blk.cols[bi].col]: el.value }; }); return; }
-    if (el.dataset.mapload) { const f = el.files[0]; el.value = ''; if (!f) return; let rows; try { rows = RTHarm.mapFromText(await f.text()); } catch (x) { toast(`That file could not be read as a mapping: ${x.message}`); return; } if (!rows.length) { toast('That file has no mapping rows.'); return; } mapEdit(el, (params, blk) => { const one = blk.cols.length === 1 ? blk.cols[0].col : null; for (const r of rows) setMap(params, r.col === '*' && one ? one : r.col, r.from, r.to); }); toast(`Loaded ${rows.length} mapping rows.`); return; }
     if (el.dataset.inp) { const st = tState(S.tool); st.params = { ...st.params, ...readForm($('rt-toolform'), RT.byId[S.tool]) }; setInp(S.tool, el.dataset.inp, el.value); render(); return; }
     if (el.dataset.sinp) { saveStepForm(); setSinp(stepIndex(P.sel), el.dataset.sinp, el.value); refreshFlow(); return; }
     if (el.dataset.ltable) { const li = el.closest('[data-li]'); const tc = li.querySelector('[data-lf=col]'); if (tc) tc.innerHTML = colOpts(S.ws.tables[el.value], ''); }
@@ -1248,7 +1153,6 @@
     if (e.target.dataset && e.target.dataset.hefind) { hEntFilter(e.target.closest('.rt-hcard')); return; }
     if (e.target.matches && e.target.matches('input[data-hcs]')) { hStylePreview(e.target.closest('.rt-hstyle')); return; }
     if (e.target.dataset && e.target.dataset.hfilter) { const q = e.target.value.trim().toLowerCase(); const card = e.target.closest('.rt-hcard'); card.querySelectorAll('.rt-hgrp').forEach((g, i) => { g.hidden = q ? !g.dataset.q.includes(q) : i >= 40; }); }
-    if (e.target.dataset && e.target.dataset.mapfilter) { const q = e.target.value.trim().toLowerCase(); e.target.closest('.rt-map').querySelectorAll('tr[data-mr]').forEach((tr) => { tr.hidden = q && !tr.dataset.q.includes(q); }); }
     if (e.target.id === 'rt-pq') { P.pickq = e.target.value; const pos = e.target.selectionStart; drawPanel(); const q = $('rt-pq'); if (q) { q.focus(); q.setSelectionRange(pos, pos); } }
   });
   // drag and drop of files onto the data page
@@ -1387,7 +1291,7 @@
     render();
   }
   // Built-in Figures page: shows how the figure engine reads a table. The figure editor registers its own page later.
-  if (window.SGS && window.SGS.data) registerView('figdata', {
+  if (window.SGS && window.SGS.data) { window.SGS.data.useReader(RT.figReader); registerView('figdata', {
     label: 'Figure data check', icon: 'chart', group: 'figures', desc: 'How the figure engine reads each column: role, levels, missing values and a fingerprint',
     render(main, api) {
       const SG = window.SGS, names = api.names(); const sel = S.figTable && api.table(S.figTable) ? S.figTable : names[0];
@@ -1396,8 +1300,8 @@
         try {
           const ref = SG.data.describeTable(api.table(sel), { kind: 'toolkit-table', name: sel, step: null }); const flags = RT.figFlags ? RT.figFlags(api.table(sel), ref) : [];
           body = `<div class="rt-tiles"><div class="rt-tile"><b>${fmtN(ref.nRows)}</b><span>rows</span></div><div class="rt-tile"><b>${ref.columns.length}</b><span>columns</span></div><div class="rt-tile"><b>${esc(ref.fingerprint.value.slice(0, 12))}</b><span>table fingerprint (SHA-256, first 12)</span></div></div>
-            <div class="rt-tw" style="margin-top:12px"><table><tr><th>Column</th><th>Read as</th><th>Missing</th><th>Levels or note</th><th>TAL's check</th></tr>${ref.columns.map((c, k) => { const lv = c.levels ? RT.natSort(c.levels) : null; return `<tr><td>${esc(c.name)}</td><td>${esc(c.role)}</td><td class="n">${c.nMissing}</td><td>${esc(lv ? lv.slice(0, 8).join(', ') + (lv.length > 8 ? ` … (${lv.length})` : '') : c.nNonNumeric ? `${c.nNonNumeric} text entries left out of numbers` : c.coding ? 'coded 1 = event, 0 = other' : '')}</td><td class="small">${esc(flags[k] || '')}</td></tr>`; }).join('')}</table></div>
-            ${flags.some(Boolean) ? `<p class="rt-warnbox small" style="margin-top:8px">${flags.filter(Boolean).length} column${flags.filter(Boolean).length > 1 ? 's are' : ' is'} read differently by the figure engine and the rest of TAL (see "TAL's check"). The engine's reading has not been changed yet; fix the column in TAL or check the plot.</p>` : ''}`;
+            <div class="rt-tw" style="margin-top:12px"><table><tr><th>Column</th><th>Read as</th><th>Missing</th><th>Levels or note</th><th>Check before plotting</th></tr>${ref.columns.map((c, k) => { const lv = c.levels ? RT.natSort(c.levels) : null; return `<tr><td>${esc(c.name)}</td><td>${esc(c.role)}</td><td class="n">${c.nMissing}</td><td>${esc(lv ? lv.slice(0, 8).join(', ') + (lv.length > 8 ? ` … (${lv.length})` : '') : c.nNonNumeric ? `${c.nNonNumeric} text entries left out of numbers` : c.coding ? 'coded 1 = event, 0 = other' : c.hasTime ? 'dates with times' : '')}</td><td class="small">${esc(flags[k] || '')}</td></tr>`; }).join('')}</table></div>
+            ${flags.some(Boolean) ? `<p class="rt-warnbox small" style="margin-top:8px">${flags.filter(Boolean).length} column${flags.filter(Boolean).length > 1 ? 's need' : ' needs'} a look before you plot (see "Check before plotting").</p>` : ''}`;
         } catch (e) { body = `<p class="rt-err">${esc(e.message)}</p>`; }
       }
       main.innerHTML = `<div class="rt-toolhead"><span class="rt-bigic c-red">${ic('chart')}</span><div style="flex:1 1 400px"><p class="rt-kick"><span class="dot c-red"></span>Figures</p><h1 class="rt-h1">Figure data check</h1><p class="rt-lede" style="margin:0">Shows how the figure engine reads a table before you plot it: each column's type, its levels and missing values, and a fingerprint that later ties a figure to this exact data. The figure editor itself is still being built.</p></div></div>
@@ -1406,6 +1310,6 @@
         <p class="small muted" style="margin:12px 0 0">Figure engine ${esc(SG.VERSION.app)} · statistics ${esc(SG.VERSION.stats)} · figure spec ${esc(SG.VERSION.schema)}</p></div>`;
       const s = main.querySelector('#rt-figt'); if (s) s.onchange = () => { S.figTable = s.value; render(); };
     },
-  });
+  }); }
   window.RTApp = { S, go, render, runPipe, loadTemplate, templates: PIPE_TEMPLATES, importInto, toast, addStep, pipeJson, loadPipeJson, registerView, views: VIEWS, _dnd: { state: DND, end: dndEnd } };
 })();

@@ -409,16 +409,26 @@ if (negHits) notes.push(`Rule ${k + 1}: ${negHits} matching row${negHits > 1 ? '
   RT.tool({
     id: 'textmine', group: 'clinical', name: 'Report text miner', icon: 'search',
     desc: 'Reads radiology or clinical report text and pulls findings such as microbleed count, Fazekas grade, siderosis, hemorrhage, infarcts and aneurysm size. "No microbleeds" counts as absent; "possible microbleed" and "cannot exclude microbleeds" as uncertain.',
-    inputs: [{ key: 'main', label: 'Reports (one row per report)' }],
+    inputs: [{ key: 'main', label: 'Reports (one row per report)' }, { key: 'list', label: 'Your findings list (optional: finding, words to look for)', need: false }],
     params: [{ key: 'text', label: 'Report text column', type: 'col', guess: /text|impression|finding|narrative|note|report/i, not: /date|time|mrn|\bid\b|number/i, need: true },
       { key: 'find', label: 'Findings to look for', type: 'multi', def: ['cmb', 'css', 'ich', 'fazekas', 'lacune', 'aneurysm'], options: Object.entries(FINDINGS).map(([k, v]) => [k, v.name]) },
       { key: 'custom', label: 'Your own findings: Name: term, term', type: 'textarea', def: '', help: 'Example  Cavernoma: cavernoma, cavernous malformation' },
+      { key: 'lname', label: 'Findings list: finding', type: 'col', of: 'list', ifIn: 'list', guess: /finding|name|label|concept/i }, { key: 'lterms', label: 'Findings list: words to look for', type: 'col', of: 'list', ifIn: 'list', guess: /term|word|synonym|keyword|phrase/i, help: 'Separate words with commas, or give one word per row. Leave empty to look for the finding name itself.' },
       { key: 'hist', label: '"History of" or "prior" findings', type: 'select', def: 'own', options: [['own', 'Their own answer: History'], ['present', 'Count as Present']] },
       { key: 'snip', label: 'Add the sentence each finding came from', type: 'bool', def: true }],
     run(I, P) {
       const t = RT.copy(I.main), j = RT.ci(t, P.text);
       const list = (P.find || []).map((k) => FINDINGS[k]).filter(Boolean);
       for (const l of RT.lines(P.custom)) { const m = l.match(/^([^:]+):(.*)$/); if (m) list.push({ name: m[1].trim(), terms: m[2].split(',').map((x) => x.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).filter(Boolean) }); }
+      let ownNote = '';
+      if (I.list) {
+        const jn = RT.ci(I.list, P.lname), jw = P.lterms ? RT.ci(I.list, P.lterms) : -1; if (jn < 0) throw new Error('Choose the finding column of your findings list.');
+        const by = new Map(); let last = ''; // a blank finding under a filled one belongs to it (one word per row)
+        for (const r of I.list.rows) { const nm = RT.blank(r[jn]) ? last : RT.str(r[jn]).trim(); if (!nm) continue; last = nm; const f = by.get(nm.toLowerCase()) || by.set(nm.toLowerCase(), { name: nm, w: new Set() }).get(nm.toLowerCase()); if (jw >= 0) RT.str(r[jw]).split(/[,;\n]/).map((x) => x.trim()).filter(Boolean).forEach((x) => f.w.add(x)); }
+        if (!by.size) throw new Error('Your findings list has no findings in the chosen column.');
+        for (const f of by.values()) list.push({ name: f.name, terms: (f.w.size ? [...f.w] : [f.name]).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) });
+        ownNote = `Your findings list: ${by.size} finding${by.size > 1 ? 's' : ''} read.`;
+      }
       if (!list.length) throw new Error('Pick at least one finding.');
       const summary = [];
       for (const f of list) {
@@ -432,7 +442,7 @@ if (negHits) notes.push(`Rule ${k + 1}: ${negHits} matching row${negHits > 1 ? '
         summary.push([f.name, ...['present', 'uncertain', 'history', 'absent', ''].map((s) => res.filter((x) => x.status === s).length)]);
       }
       return { table: t, extras: [{ name: 'Findings summary', table: RT.table(['Finding', 'Present', 'Uncertain', 'History', 'Absent', 'Not mentioned'], summary) }],
-        report: [{ type: 'stack', title: 'Reports by result', rows: summary, keys: ['Present', 'Uncertain', 'History', 'Absent', 'Not mentioned'] }, RT.note((P.hist === 'present' ? '"History of" or "prior" findings count as Present, as you chose. ' : '"History of" or "prior" findings are marked History, not Present. ') + 'A family history counts as Absent. "Likely" and "probable" count as Uncertain; when a sentence gives more than one microbleed count, the largest is kept (marked).'), RT.note('Rule-based reading, not a trained model. Check a random sample by hand (the chart review sampler is on the list) and report its agreement before using the columns in a paper.')] };
+        report: [{ type: 'stack', title: 'Reports by result', rows: summary, keys: ['Present', 'Uncertain', 'History', 'Absent', 'Not mentioned'] }, ...(ownNote ? [RT.note(ownNote)] : []), RT.note((P.hist === 'present' ? '"History of" or "prior" findings count as Present, as you chose. ' : '"History of" or "prior" findings are marked History, not Present. ') + 'A family history counts as Absent. "Likely" and "probable" count as Uncertain; when a sentence gives more than one microbleed count, the largest is kept (marked).'), RT.note('Rule-based reading, not a trained model. Check a random sample by hand (the chart review sampler is on the list) and report its agreement before using the columns in a paper.')] };
     },
   });
 
@@ -908,7 +918,7 @@ if (negHits) notes.push(`Rule ${k + 1}: ${negHits} matching row${negHits > 1 ? '
   RT.tool({
     id: 'deid', group: 'setup', name: 'De-identifier', icon: 'shield',
     desc: 'Replaces MRNs with study IDs, shifts dates by a fixed random number of days per patient, drops identifier columns, groups ages over 89 as "90+" and scrubs names, numbers and emails from free text. The key is kept as a separate table.',
-    inputs: [{ key: 'main', label: 'Table' }, { key: 'other', label: 'Earlier key (optional, keeps the same study IDs)', need: false }],
+    inputs: [{ key: 'main', label: 'Table' }, { key: 'other', label: 'Earlier key (optional, keeps the same study IDs)', need: false }, { key: 'list', label: 'Your list of names to remove (optional: staff, relatives, places)', need: false }],
     // Dec 2026 audit fixes I1-I10: see tool-audits/23-deidentifier-and-shared-fixes-report.md
     params: [{ key: 'mrn', label: 'Patient ID column', type: 'col', guess: MRN, need: true }, { key: 'prefix', label: 'Study ID prefix', type: 'text', def: 'S' },
       { key: 'drop', label: 'Columns to remove', type: 'cols', emptyOk: true, guess: /name|address|street|city|phone|fax|email|ssn|social|zip|postal|accession|contact|birth|\bdob\b|insurance|member|account|acct|encounter|\bcsn\b|\bfin\b|visit.?(id|no|number)|license|licence|passport|device|serial|\bip\b|url|photo/i, not: /\blab|test|drug|medication|site|scale/i },
@@ -916,6 +926,7 @@ if (negHits) notes.push(`Rule ${k + 1}: ${negHits} matching row${negHits > 1 ? '
       { key: 'keyShift', label: 'Earlier key: patients with no date shift in it', type: 'select', def: 'stop', options: [['stop', 'Stop and tell me'], ['new', 'Give them a new shift (their dates will differ from earlier exports)']] },
       { key: 'scrub', label: 'Free-text columns to scrub', type: 'cols', emptyOk: true, guess: /note|comment|text|report|impression|narrative/i },
       { key: 'names', label: 'Name columns (these names are removed from the free text)', type: 'cols', emptyOk: true, guess: PERSON, not: NOTPERSON },
+      { key: 'lname', label: 'Names to remove: columns', type: 'cols', of: 'list', ifIn: 'list', guess: /name|person|staff|doctor|physician|provider|place|clinic|hospital/i, help: 'Removed from the free text of every patient. A row with one word (Patel) removes that word anywhere; a row with two or more (Ana Patel) removes them only where they stand together.' },
       { key: 'keepUnits', label: 'Free text: keep numbers followed by a clinical unit (15 mL, 7 mm) and blood pressures', type: 'bool', def: false }],
     run(I, P) {
       const t = I.main, jm = RT.ci(t, P.mrn); const key = new Map();
@@ -961,7 +972,14 @@ if (negHits) notes.push(`Rule ${k + 1}: ${negHits} matching row${negHits > 1 ? '
         if (m) { const o = ownOf.get(m) || ownOf.set(m, new Set()).get(m); ps.forEach((x) => o.add(x)); }
         for (let a = 0; a < ps.length; a++) for (let b = a + 1; b < ps.length; b++) pairs.add(ps[a] + ' ' + ps[b]);
       }
-      const NONE = new Set();
+      const NONE = new Set(), listed = new Set(); let nListed = 0;
+      if (I.list) {
+        const js = (P.lname || []).map((c) => RT.ci(I.list, c)).filter((j) => j >= 0); if (!js.length) throw new Error('Choose the column that holds the names in your list of names to remove.');
+        if (!scrub.size) throw new Error('A list of names to remove is loaded, but no free-text column is chosen to remove them from.');
+        for (const r of I.list.rows) { const ps = [...new Set(js.flatMap((j) => nameParts(r[j])))].slice(0, 12); if (!ps.length) continue; nListed++; if (ps.length === 1) listed.add(ps[0]); for (let a = 0; a < ps.length; a++) for (let b = a + 1; b < ps.length; b++) pairs.add(ps[a] + ' ' + ps[b]); }
+        if (!nListed) throw new Error('Your list of names to remove has no names in the chosen column.');
+      }
+      const ownSet = (m) => { const o = ownOf.get(m) || NONE; return listed.size ? { has: (k) => o.has(k) || listed.has(k) } : o; };
       const notShifted = []; const blankSet = new Set(blankRows);
       const rows = [];
       t.rows.forEach((r, i) => {
@@ -971,7 +989,7 @@ if (negHits) notes.push(`Rule ${k + 1}: ${negHits} matching row${negHits > 1 ? '
           if (j === jm) return k.id; const v = r[j];
           if (P.shift && dinfo.has(j)) { const di = dinfo.get(j); if (RT.blank(v)) return v; const d = readD(v, di.order); if (d == null) { di.notShifted++; if (notShifted.length < 5000) notShifted.push([i + 1, t.cols[j], RT.str(v)]); return v; } di.shifted++; return RT.iso(d + k.sh * RT.DAY, RT.hasTime(v)); }
           if (ageJ.has(j)) { const o = over89(v, ageJ.get(j)); if (o === 1) { nAge++; return '90+'; } if (o === 2) nOdd++; }
-          if (scrub.has(j)) { const x = E.scrubText(v, { keepUnits: !!P.keepUnits }); if (!pairs.size && !ownOf.size || RT.blank(x)) return x; const [y, n] = scrubNames(x, ownOf.get(RT.mrn(r[jm])) || NONE, pairs); nNames += n; return y; }
+          if (scrub.has(j)) { const x = E.scrubText(v, { keepUnits: !!P.keepUnits }); if (!pairs.size && !ownOf.size && !listed.size || RT.blank(x)) return x; const [y, n] = scrubNames(x, ownSet(RT.mrn(r[jm])), pairs); nNames += n; return y; }
           return v;
         }));
       });
@@ -990,7 +1008,8 @@ if (negHits) notes.push(`Rule ${k + 1}: ${negHits} matching row${negHits > 1 ? '
       if (noShift && P.shift) notes.push(`${noShift} patient${noShift > 1 ? 's' : ''} from the earlier key had no date shift and got a new one; their dates differ from earlier exports. The new shifts are in the key.`);
       if (nAge) notes.push(`${nAge} age${nAge > 1 ? 's' : ''} over 89 ${nAge > 1 ? 'were' : 'was'} changed to "90+" in ${[...ageJ.keys()].map((j) => t.cols[j]).join(', ')}. HIPAA Safe Harbor does not allow exact ages over 89.`);
       if (nOdd) notes.push(`${nOdd} age value${nOdd > 1 ? 's are' : ' is'} above 130 years, so ${nOdd > 1 ? 'they look' : 'it looks'} like a missing-value code or an error and ${nOdd > 1 ? 'were' : 'was'} left as written. Check ${nOdd > 1 ? 'them' : 'it'} before sharing.`);
-      if (nameJ.length) notes.push(`${nNames} name${nNames === 1 ? '' : 's'} from ${nameJ.map((j) => t.cols[j]).join(', ')} ${nNames === 1 ? 'was' : 'were'} replaced with [name] in the free text. Misspelled names, nicknames and people not in those columns can remain.`);
+      if (nListed) notes.push(`Your list of names to remove: ${nListed} rows read. ${nNames} name${nNames === 1 ? '' : 's'} in all ${nNames === 1 ? 'was' : 'were'} replaced with [name].`);
+      if (nameJ.length) notes.push(`${nNames} name${nNames === 1 ? '' : 's'} from ${nameJ.map((j) => t.cols[j]).join(', ')}${nListed ? ' and your list' : ''} ${nNames === 1 ? 'was' : 'were'} replaced with [name] in the free text. Misspelled names, nicknames and people not in those columns can remain.`);
       else if (scrub.size) notes.push('No name column was chosen, so patient names could not be looked for in the free text. Choose one under "Name columns" if the table has it.');
       if (drop.size) notes.push(`Columns removed: ${[...drop].map((j) => t.cols[j]).join(', ')}.`);
       const maybe = keepJ.filter((j) => j !== jm && /name|address|phone|email|zip|birth|dob|insurance|account|ssn|mrn|record/i.test(t.cols[j])); if (maybe.length) notes.push(`Kept, but the name suggests an identifier: ${maybe.map((j) => t.cols[j]).join(', ')}. Remove them if they identify patients.`);
@@ -1190,17 +1209,20 @@ if (negHits) notes.push(`Rule ${k + 1}: ${negHits} matching row${negHits > 1 ? '
       return { table: RT.table(['Kind', 'Level', 'What', 'Where'], out), report: [RT.tiles([[nAcr, 'acronyms defined'], [nRefs, 'references in the list'], [(by.get('Problem') || []).length, 'problems'], [(by.get('Check') || []).length + (by.get('Style') || []).length, 'to check']]), RT.note('This page works offline, so it cannot look DOIs up or check retraction databases. Run the final list through your reference manager\'s retraction alerts (Zotero and EndNote have them) or Retraction Watch.')] };
     },
   });
-  // Tool 27 (Figure data check): the figure engine's reader (sgs adapter) is held for the project owner's decision, so TAL flags where its own
-  // readers disagree with the engine instead of changing how the engine reads the table. Levels are shown in natural order (G6).
+  // Figure data check: the figure engine reads a table through this reader, so figures and tools agree on what is missing, a number, a date or an ID.
+  RT.figReader = {
+    isMissing: (v) => RT.blank(v) || (typeof v === 'number' && isNaN(v)) || (typeof v === 'string' && /^(\.|na|n\/a|nan|null)$/i.test(v.trim())),
+    toNumber: RT.num, isId: RT.isIdCol, hasTime: (v) => RT.hasTime(v), isDateColumn: (vals) => RT.isDateCol({ rows: vals.map((v) => [v]) }, 0),
+  };
   RT.natSort = (a) => [...a].sort((x, y) => String(x).localeCompare(String(y), undefined, { numeric: true, sensitivity: 'base' }));
+  // what to look at before plotting: text left out of a number column, "Unknown" levels, repeated IDs, unreadable dates
   RT.figFlags = (t, ref) => (ref.columns || []).map((c) => {
-    const j = t.cols.indexOf(c.name); if (j < 0) return '';
-    const vals = t.rows.map((r) => r[j]), filled = vals.filter((v) => !RT.blank(v)); const f = [];
-    if (RT.isIdCol(c.name) && c.role !== 'id') { const rep = new Set(filled.map((v) => RT.str(v).trim())).size < filled.length; f.push(`the name says ID${rep ? ' (values repeat: long format)' : ''}, but the figure engine reads it as ${c.role}`); } // G1, G2
-    if (c.role !== 'date' && RT.isDateCol(t, j)) f.push(`TAL reads these as dates${filled.some((v) => RT.hasTime(v)) ? ' with times' : ''}, but the figure engine reads them as ${c.role}${c.levels ? ` (${c.levels.length} levels)` : ''}`); // G3
-    const mw = filled.filter((v) => /^(\.|na|n\/a)$/i.test(RT.str(v).trim()) && !/^(NA)$/.test(RT.str(v).trim())); if (mw.length) f.push(`${mw.length} entr${mw.length > 1 ? 'ies' : 'y'} written ${[...new Set(mw.map((v) => `"${RT.str(v).trim()}"`))].join(', ')} ${mw.length > 1 ? 'are' : 'is'} counted as values, not missing`); // G4
+    const j = t.cols.indexOf(c.name); if (j < 0) return ''; const vals = t.rows.map((r) => r[j]).filter((v) => !RT.figReader.isMissing(v)), f = [];
+    if (c.repeats) f.push('IDs repeat: more than one row per patient, so count patients, not rows');
+    if (c.nNonNumeric) { const m = new Map(); vals.filter((v) => RT.num(v) == null).forEach((v) => { const k = RT.str(v).trim(); m.set(k, (m.get(k) || 0) + 1); }); f.push(`text left out of the numbers: ${RT.listCounts([...m])}`); }
+    if (c.role === 'date') { const bad = vals.filter((v) => !RT.dateText(v)); if (bad.length) f.push(`${bad.length} entr${bad.length > 1 ? 'ies are' : 'y is'} not a readable date (${[...new Set(bad.map((v) => `"${RT.str(v).trim()}"`))].slice(0, 4).join(', ')})`); }
     const unk = (c.levels || []).filter((l) => /^(unknown|unk|not recorded|not known|missing|declined)$/i.test(String(l).trim())); if (unk.length) f.push(`level${unk.length > 1 ? 's' : ''} ${unk.map((l) => `"${l}"`).join(', ')} ${unk.length > 1 ? 'are' : 'is'} kept as a category`);
-    if (c.role === 'categorical') { const tx = RT.textInNumbers(vals, 0.5); if (tx && tx.length <= 5) f.push(`mostly numbers, but text (${RT.listCounts(tx)}) made every number a level`); } // G5
+    if (c.role === 'categorical' && c.levels.length > 30) f.push(`${c.levels.length} different values: probably free text, not a category`);
     return f.join('; ');
   });
   if (typeof module !== 'undefined' && module.exports) module.exports = RT;

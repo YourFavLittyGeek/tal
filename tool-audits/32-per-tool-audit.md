@@ -104,7 +104,7 @@ A saved pipeline can give different results if the setting was not saved in it.
 ### 10. Category harmonizer
 - Nothing changes until each column is approved, so a first run changes 0 cells [run]. This is safe but easy to miss.
 - It is the most complex tool: separate old and new versions are kept for old pipelines [read].
-- **Done:** a "Nothing has been changed yet" note says each column waits for approval. **Waiting for you:** retiring the old version.
+- **Done:** a "Nothing has been changed yet" note says each column waits for approval. **Done (Dec 21):** the old version, the Free-text recoder and their templates are removed. A pipeline file that still uses them loads, keeps its columns, changes nothing and says so.
 
 ### 11. Logic checker
 - Automatic rules cover ages, impossible dates, date order and negative weight or height only (table above, 9) [run].
@@ -119,7 +119,7 @@ A saved pipeline can give different results if the setting was not saved in it.
 ### 13. Medication normalizer
 - Two drugs in one cell (table above, 4) [run]. "asprin" is listed as not recognised, with no suggestion [run].
 - The list has 168 drugs [run].
-- **Done:** every listed drug is returned; "Not recognised" has a ready mapping line for close spellings. **Waiting for you:** drugs to add to the list.
+- **Done:** every listed drug is returned; "Not recognised" has a ready mapping line for close spellings. **Done (Dec 21):** you can load your own drug list here, in Drug at event and in Medication adherence. It is checked before the built-in list.
 
 ### 14. Phenotype builder
 - Negated text and repeated patients (table above, 7 and 8) [run].
@@ -190,7 +190,7 @@ A saved pipeline can give different results if the setting was not saved in it.
 
 ### 28. Figure data check
 - The figure engine can read some values differently from TAL, such as "90+" or "na" (flagged) [read].
-- **Not done:** one shared reader; this needs a change in the figure engine, so only with your approval.
+- **Done (Dec 21, with your approval):** the figure engine now reads values through TAL's reader. "na", "n/a" and "." are missing, "1,200" is a number, date-times and US dates are dates, IDs stay IDs, and a number column with a few "90+" stays numbers with the text counted. The table fingerprint is unchanged. The change is in `source/app/sgs/src/data/adapter.js` (`useReader`) and two optional column fields in `sgs/src/spec/schema.js`; the separate master copy of the figure engine needs the same change.
 
 ### 29. Aneurysm imaging reports (ALA)
 - It is rule-based and has not been checked against reports read by a clinician [read]. Do not use its output without review.

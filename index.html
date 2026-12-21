@@ -483,33 +483,8 @@ body.rt-dragging,body.rt-dragging *{cursor:grabbing!important;-webkit-user-selec
 .rt-in-chip.flow{color:var(--mute);background:transparent}
 .rt-in-chip.miss{border-color:var(--bad);color:var(--bad)}
 /* harmonizer mapping editor */
-.rt-maptop{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin:12px 0 6px}
-.rt-maptop .rt-row{margin:0}
-.rt-map{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:10px 0;background:var(--glass2)}
-.rt-map>summary{cursor:pointer;list-style:none;display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;min-height:32px}
-.rt-map>summary::-webkit-details-marker{display:none}
-.rt-maphd{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:8px}
-.rt-maphd select{margin-left:6px}
-.rt-mapcats{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
 .rt-mapq{width:100%;max-width:320px;margin:0 0 8px}
-.rt-map .rt-tw{max-height:420px}
-.rt-map td{vertical-align:top}
-.rt-mapin{width:100%;min-width:140px;font:inherit;padding:4px 8px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--ink)}
-.rt-map tr.miss td:first-child{color:var(--bad);font-weight:600}
-.rt-map tr[hidden]{display:none}
-@media (pointer:coarse){.rt-mapin{min-height:40px}}
-.rt-tpl{margin:8px 0 10px;border-top:1px solid var(--line);padding-top:8px}
-.rt-tpl>summary{cursor:pointer;min-height:32px;display:flex;align-items:center;gap:8px}
-.rt-tplbody{display:grid;gap:8px;margin-top:6px}
-.rt-tplbody p{margin:0}
-.rt-tcats{display:grid;gap:6px}
-.rt-tcat{display:grid;grid-template-columns:minmax(120px,1fr) minmax(160px,2fr) auto;gap:6px;align-items:center}
-.rt-tcat input,.rt-tplbody [data-tname],.rt-tplopts input{font:inherit;padding:5px 8px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--ink);min-width:0}
 .rt-tex{grid-column:1/-1;margin:-2px 0 4px}
-.rt-tplopts{display:flex;flex-wrap:wrap;gap:10px}
-.rt-tplopts label{display:flex;flex-direction:column;gap:3px}
-@media (max-width:640px){.rt-tcat{grid-template-columns:1fr auto}.rt-tcat [data-tc-words]{grid-column:1/-1;grid-row:2}}
-@media (pointer:coarse){.rt-tcat input,.rt-tplopts input,.rt-tplopts select{min-height:40px}}
 /* harmonizer: generic groups */
 .rt-hpick,.rt-hg{margin-top:12px}
 .rt-hpcs{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}
@@ -3996,8 +3971,6 @@ fingolimod|S1P modulator|Multiple sclerosis|Gilenya`;
     exact: { w: 'White', b: 'Black or African American', aa: 'Black or African American', a: 'Asian', ai: 'American Indian or Alaska Native', pi: 'Native Hawaiian or Other Pacific Islander' },
     rules: RACE_RULES,
   };
-  H.KINDS = KINDS;
-  H.KIND_LIST = [['auto', 'Guess from the column'], ['smoking', 'Smoking status'], ['race', 'Race'], ['ethnicity', 'Ethnicity'], ['sex', 'Sex'], ['yesno', 'Yes / No'], ['alcohol', 'Alcohol use'], ['generic', 'Any other text: group spellings'], ['skip', 'Leave this column alone']];
 
   // vocabulary of each kind, for typo repair
   const vocab = {};
@@ -4084,31 +4057,6 @@ fingolimod|S1P modulator|Multiple sclerosis|Gilenya`;
     return { to: undefined, how: 'unmatched', why: 'no rule matched', parts: [] };
   }
 
-  /* ---------- guess what a column holds ---------- */
-  H.detect = (name, values) => {
-    // values: Map raw -> count
-    const keys = [...values.keys()];
-    const real = keys.filter((k) => { const n = H.norm(k); return n && !BLANK.test(n) && !BLANK_RAW.test(k) && !NOTSTATED.test(n); });
-    const total = real.reduce((a, k) => a + values.get(k), 0) || 1;
-    const nameHit = Object.entries(KINDS).find(([, K]) => K.col && K.col.test(String(name || '')));
-    if (nameHit) return { kind: nameHit[0], why: `column name "${name}"` };
-    if (!real.length) return { kind: 'generic', why: 'only blanks or not-stated entries' };
-    const numShare = real.filter((k) => isNum(H.norm(k).replace(/ /g, ''))).reduce((a, k) => a + values.get(k), 0) / total;
-    const dateShare = real.filter((k) => isDateish(String(k).trim())).reduce((a, k) => a + values.get(k), 0) / total;
-    if (dateShare > 0.8) return { kind: 'skip', why: 'looks like dates' };
-    if (numShare > 0.8 && real.length > 3) return { kind: 'skip', why: 'looks like numbers' };
-    // try each kind on the values; take the one that explains most rows
-    let best = null;
-    if (real.length <= 2000) for (const k of ['yesno', 'sex', 'smoking', 'ethnicity', 'race', 'alcohol']) {
-      let hit = 0; for (const v of real) { const r = H.classify(v, k, {}); if (r.to !== undefined && r.how !== 'check') hit += values.get(v); }
-      const share = hit / total;
-      if (!best || share > best.share) best = { kind: k, share };
-    }
-    if (best && best.share >= 0.85 && real.length <= 40) return { kind: best.kind, why: `${Math.round(best.share * 100)}% of the values fit` };
-    if (real.length > 200 && real.length > 0.5 * total) return { kind: 'skip', why: 'almost every row is different (free text or IDs)' };
-    return { kind: 'generic', why: 'no built-in rules fit; spellings will be grouped' };
-  };
-
   /* ---------- group spellings of any column ---------- */
   // two values that differ only in a short word (A vs B, II vs III, 1 vs 2) are different things, not typos
   const ROMAN = /^(i|ii|iii|iv|v|vi|vii|viii|ix|x|xi|xii)$/;
@@ -4172,184 +4120,6 @@ fingolimod|S1P modulator|Multiple sclerosis|Gilenya`;
       }
     }
     return out;
-  };
-
-  /* ---------- whole column ---------- */
-  // returns { kind, kindWhy, rows: [{raw, n, to, how, why}], profile }
-
-  /* ---------- templates: a list of categories, each with the spellings it takes ---------- */
-  // {kind:'tal-harmonizer-template', version:1, name, base (built-in rules or null), std, cats:[{name, from:[built-in names], words:[spellings]}], rest, several, severalLabel}
-  const PRE = [
-    ['smoking', 'Smoking: Never, Former, Current', 'smoking'], ['smoking-ever', 'Smoking: Never, Ever', 'smoking'],
-    ['race-1997', 'Race: 1997 federal standard', 'race'], ['race-2024', 'Race: 2024 federal standard', 'race'],
-    ['ethnicity', 'Ethnicity: Hispanic or not', 'ethnicity'], ['sex', 'Sex', 'sex'], ['yesno', 'Yes / No', 'yesno'], ['alcohol', 'Alcohol use', 'alcohol'],
-    ['generic', 'Any column: group spellings', null], ['skip', 'Leave this column alone', 'skip']];
-  H.PREMADE = PRE.map(([id, name]) => [id, name]);
-  H.premade = (id) => {
-    const p = PRE.find((x) => x[0] === id); if (!p) return null;
-    const [, name, base] = p;
-    const t = { kind: 'tal-harmonizer-template', version: 1, id, name, base, cats: [], rest: '', several: '', severalLabel: '' };
-    if (base === 'skip') return t;
-    if (!base) { t.rest = 'group'; t.cats = [{ name: 'Unknown', from: ['Unknown'], words: [] }]; return t; }
-    if (base === 'race') t.std = id === 'race-2024' ? '2024' : '1997';
-    const cats = base === 'race' && t.std === '2024' ? KINDS.race.cats2024 : KINDS[base].cats;
-    t.cats = cats.map((c) => ({ name: c, from: [c], words: [] }));
-    if (id === 'smoking-ever') t.cats = [{ name: 'Never', from: ['Never'], words: [] }, { name: 'Ever', from: ['Former', 'Current'], words: [] }, { name: 'Unknown', from: ['Unknown'], words: [] }];
-    return t;
-  };
-  // tidy a template that came from a file or an editor: merge categories with the same name
-  H.tidyTemplate = (t0) => {
-    const t = { kind: 'tal-harmonizer-template', version: 1, name: String(t0.name || 'My template').slice(0, 80), base: t0.base || null, cats: [], rest: t0.rest || '', several: t0.several || '', severalLabel: String(t0.severalLabel || '') };
-    if (t0.id) t.id = String(t0.id); if (t0.std) t.std = String(t0.std); if (t0.edited) t.edited = true;
-    if (t.base && !KINDS[t.base] && t.base !== 'skip') t.base = null;
-    const by = new Map();
-    for (const c of (Array.isArray(t0.cats) ? t0.cats : [])) {
-      const name = String(c && c.name != null ? c.name : '').trim(); if (!name) continue;
-      const k = name.toLowerCase(); if (!by.has(k)) { by.set(k, { name, from: [], words: [] }); t.cats.push(by.get(k)); }
-      const tgt = by.get(k);
-      for (const f of [].concat(c.from || [])) if (f && !tgt.from.includes(String(f))) tgt.from.push(String(f));
-      for (const w of [].concat(c.words || [])) { const x = String(w).trim(); if (x && !tgt.words.some((y) => H.norm(y) === H.norm(x))) tgt.words.push(x); }
-    }
-    return t;
-  };
-  H.templateFromText = (text) => {
-    const j = JSON.parse(String(text || ''));
-    const list = Array.isArray(j) ? j : j && Array.isArray(j.templates) ? j.templates : [j];
-    const out = list.filter((x) => x && Array.isArray(x.cats)).map(H.tidyTemplate);
-    if (!out.length) throw new Error('This file has no template in it.');
-    return out;
-  };
-  H.templateToJson = (t) => JSON.stringify({ ...H.tidyTemplate(t), note: 'A TAL harmonizer template: category names and the spellings each one takes. Check that no spelling identifies a person before sharing this file.' }, null, 1);
-  // compile the spellings of a template once per column
-  const compileWords = (t, withNames) => {
-    const list = [];
-    for (const c of t.cats) {
-      const ws = [...c.words]; if (withNames) ws.push(c.name);
-      for (const w of ws) { const n = H.norm(w); if (n) list.push({ cat: c.name, n, fp: H.fingerprint(w), toks: n.split(' '), re: new RegExp(`(^| )${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}( |$)`) }); }
-    }
-    return list;
-  };
-  const tplHit = (nk, words, fuzzy) => {
-    if (!nk || !words.length) return null;
-    const fp = H.fingerprint(nk); const hits = new Map(); // cat -> {score, w}
-    const add = (cat, score, w, how) => { const h = hits.get(cat); if (!h || score > h.score) hits.set(cat, { score, w, how }); };
-    for (const w of words) {
-      if (w.n === nk || w.fp === fp) { add(w.cat, 1000 + w.n.length, w.n, 'same'); continue; }
-      if (w.re.test(nk)) { add(w.cat, 100 + w.n.length, w.n, 'word'); continue; }
-      if (/\d/.test(nk) || /\d/.test(w.n)) continue;
-      const a = allow(Math.min(nk.length, w.n.length), fuzzy || 'normal');
-      if (a && Math.abs(nk.length - w.n.length) <= a && tdist(nk, w.n, a + 1) <= a) add(w.cat, 50 + w.n.length, w.n, 'typo');
-    }
-    if (!hits.size) return null;
-    const ranked = [...hits].sort((x, y) => y[1].score - x[1].score);
-    return { ranked, best: ranked[0] };
-  };
-
-  const kindToPremade = (kind, opt) => kind === 'smoking' ? (opt.smk === 'ever' ? 'smoking-ever' : 'smoking') : kind === 'race' ? (opt.raceStd === '2024' ? 'race-2024' : 'race-1997') : kind;
-  H.column = (name, cells, opt = {}) => {
-    const values = new Map(); let empty = 0;
-    for (const c of cells) { if (c == null || String(c).trim() === '') { empty++; continue; } const k = H.clean(c); values.set(k, (values.get(k) || 0) + 1); }
-    let det, tpl;
-    if (opt.tpl && Array.isArray(opt.tpl.cats)) { tpl = H.tidyTemplate(opt.tpl); det = { kind: tpl.base || 'generic', why: `template "${tpl.name}"` }; }
-    else {
-      det = opt.kind && opt.kind !== 'auto' ? { kind: opt.kind, why: 'you chose it' } : H.detect(name, values);
-      tpl = H.premade(kindToPremade(det.kind, opt)) || H.premade('generic');
-      if (opt.kind === 'auto' || !opt.kind) det.why = `${det.why}; using the "${tpl.name}" template`;
-    }
-    const kind = tpl.base || 'generic';
-    const co = { ...opt };
-    if (kind === 'race') co.raceStd = tpl.std || opt.raceStd || '1997';
-    if (tpl.several === 'list') co.multi = 'list'; else if (tpl.several === 'label') co.multi = 'more';
-    const userMap = opt.map || new Map(); // norm(from) -> to ('' = blank)
-    const words = kind === 'skip' ? [] : compileWords(tpl, !tpl.base);
-    // built-in names -> template category names
-    const ren = new Map(); for (const c of tpl.cats) for (const f of c.from || []) ren.set(String(f).toLowerCase(), c.name);
-    const rename = (to) => { if (to == null) return to; const k = String(to).toLowerCase(); return ren.has(k) ? ren.get(k) : undefined; };
-    const rows = [];
-    const rest = new Map(); // values no category took
-    for (const [raw, n] of values) {
-      const nk = H.norm(raw);
-      if (userMap.has(nk)) { const to = userMap.get(nk); rows.push({ raw, n, to: to === '' ? null : to, how: 'yours', why: 'your mapping' }); continue; }
-      if (kind === 'skip') { const blank = opt.blanks !== false && (BLANK.test(nk) || BLANK_RAW.test(raw) || (opt.num9 && SENTINEL.test(nk))); rows.push({ raw, n, to: blank ? null : raw, how: blank ? 'blank' : 'same', why: blank ? 'missing-value code' : 'left as is' }); continue; }
-      if (!nk || BLANK.test(nk) || BLANK_RAW.test(raw) || (opt.num9 && SENTINEL.test(nk))) { rows.push({ raw, n, to: null, how: 'blank', why: opt.num9 && SENTINEL.test(nk) ? 'missing-value code' : 'no value recorded' }); continue; }
-      // spellings in the template come first
-      const th = tplHit(nk, words, opt.fuzzy);
-      if (th) {
-        const cats = [...new Set(th.ranked.filter((x) => x[1].score >= 100 || x === th.ranked[0]).map((x) => x[0]))];
-        const w = th.best[1]; const by = w.how === 'same' ? `is "${w.w}"` : w.how === 'word' ? `contains "${w.w}"` : `close to "${w.w}" (typo)`;
-        if (cats.length > 1 && (tpl.several === 'label' || tpl.several === 'list')) { rows.push({ raw, n, to: tpl.several === 'list' ? cats.join('; ') : (tpl.severalLabel || 'More than one'), how: 'multi', why: `fits ${cats.join(' and ')}`, parts: cats }); continue; }
-        if (th.best[0] === rename('Unknown') && kind === 'generic' && (NOTSTATED.test(nk) || w.how !== 'typo')) { rows.push({ raw, n, to: th.best[0], how: 'notstated', why: 'not stated, unknown or declined' }); continue; }
-        rows.push({ raw, n, to: th.best[0], how: 'template', why: `${by} in ${th.best[0]}${cats.length > 1 ? `; also fits ${cats.slice(1).join(', ')}` : ''}` }); continue;
-      }
-      if (opt.kw && opt.kw.length) { const hit = opt.kw.find(([, ws]) => ws.some((x) => new RegExp(`(^|[^a-z0-9])${x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z0-9]|$)`).test(nk))); if (hit) { rows.push({ raw, n, to: hit[0], how: 'yours', why: 'your keyword rule' }); continue; } }
-      if (NOTSTATED.test(nk) && kind === 'generic') { const to = rename('Unknown'); rows.push({ raw, n, to: to === undefined ? 'Unknown' : to, how: 'notstated', why: 'not stated, unknown or declined' }); continue; }
-      if (kind === 'generic') { rest.set(raw, n); continue; }
-      const r = H.classify(raw, kind, co);
-      if (r.to === undefined) { rest.set(raw, n); continue; }
-      let to = r.to, parts = r.parts, why = r.why;
-      if (to != null) {
-        if (parts && parts.length && /; /.test(to)) { parts = parts.map((x) => rename(x) || x); to = [...new Set(parts)].join('; '); }
-        else { const t2 = rename(to); if (t2 === undefined) { rest.set(raw, n); continue; } if (t2 !== to) why += `; "${to}" is called "${t2}" in this template`; to = t2; if (parts) parts = parts.map((x) => rename(x) || x); }
-      }
-      rows.push({ raw, n, to, how: r.how, why, parts });
-    }
-    // values no category took
-    let fuzzyNote = '';
-    const restMode = tpl.rest || (kind === 'generic' ? 'group' : '');
-    if (rest.size) {
-      if (restMode === 'group') {
-        if (rest.size > 3000 && (opt.fuzzy || 'normal') !== 'off') fuzzyNote = 'too many different values to compare spellings; only case, spacing, accents and word order were matched';
-        const cl = H.cluster(rest, fuzzyNote ? { ...opt, fuzzy: 'off' } : opt);
-        for (const [raw, n] of rest) { const c = cl.get(raw); rows.push({ raw, n, to: c.to, how: c.how, why: (kind === 'generic' ? '' : 'not in the template; ') + c.why }); }
-      } else {
-        for (const [raw, n] of rest) {
-          const why = kind === 'generic' || !words.length ? 'fits no category in the template' : 'fits no category in the template';
-          if (restMode === 'keep') rows.push({ raw, n, to: raw, how: 'rest', why: `${why}; kept as written` });
-          else if (restMode === 'Other') rows.push({ raw, n, to: 'Other', how: 'rest', why: `${why}; called Other` });
-          else if (restMode === 'blank') rows.push({ raw, n, to: null, how: 'rest', why: `${why}; made blank` });
-          else { const nk = H.norm(raw); rows.push({ raw, n, to: undefined, how: 'unmatched', why: isNum(nk) ? 'number code: add it to a category in the template, or type what it becomes' : 'fits no category: add it to the template, or type what it becomes' }); }
-        }
-      }
-    }
-    // not stated: category or blank
-    for (const r of rows) if (r.how === 'notstated' && opt.unk === 'blank') { r.to = null; r.why += '; made blank'; }
-    // rare groups into Other
-    if (opt.minn > 0 && kind === 'generic') {
-      const tot = new Map(); for (const r of rows) if (r.to != null) tot.set(r.to, (tot.get(r.to) || 0) + r.n);
-      const named = new Set(tpl.cats.map((c) => c.name));
-      for (const r of rows) if (r.to != null && r.how !== 'yours' && r.how !== 'notstated' && !named.has(r.to) && tot.get(r.to) < opt.minn) { r.why = `fewer than ${opt.minn} rows; grouped as Other (was "${r.to}")`; r.to = 'Other'; r.how = 'rare'; }
-    }
-    // smoking ever/never (old setting)
-    if (kind === 'smoking' && opt.smk === 'ever' && !opt.tpl) for (const r of rows) if (r.to === 'Former' || r.to === 'Current') { r.why += `; ${r.to} counted as Ever`; r.to = 'Ever'; }
-    // letter case for spelling groups
-    if (opt.case) for (const r of rows) if ((r.how === 'spelling' || r.how === 'typo' || r.how === 'same') && kind === 'generic' && typeof r.to === 'string') r.to = opt.case === 'lower' ? r.to.toLowerCase() : opt.case === 'upper' ? r.to.toUpperCase() : r.to.toLowerCase().replace(/(^|[\s(/-])(\p{L})/gu, (m, a1, c) => a1 + c.toUpperCase());
-    rows.sort((a, b) => b.n - a.n || (a.raw < b.raw ? -1 : a.raw > b.raw ? 1 : 0));
-    const nRows = cells.length;
-    const after = new Set(rows.filter((r) => r.to != null && r.to !== undefined).map((r) => r.to));
-    const sum = (f) => rows.filter(f).reduce((a, r) => a + r.n, 0);
-    const profile = {
-      rows: nRows, empty, blankCodes: sum((r) => r.how === 'blank'), notStated: sum((r) => r.how === 'notstated'),
-      distinctBefore: values.size, distinctAfter: after.size, unmatched: sum((r) => r.to === undefined || r.how === 'rest'), unmatchedValues: rows.filter((r) => r.to === undefined || r.how === 'rest').length,
-      changed: sum((r) => r.to !== undefined && r.to !== r.raw),
-    };
-    const cats = tpl.cats.map((c) => c.name);
-    if (kind !== 'skip') { const have = new Set(cats); for (const c of after) if (!have.has(c) && have.size < 400) { have.add(c); cats.push(c); } }
-    return { kind, kindWhy: det.why + (fuzzyNote ? `; ${fuzzyNote}` : ''), tpl, rows, profile, cats };
-  };
-  H.mapToJson = (list) => JSON.stringify({ kind: 'tal-harmonizer-mapping', version: 1, note: 'Each row maps a value as written to the category it should become. Check that no value here identifies a person before sharing this file.', rows: list.map((r) => ({ column: r.col || '*', from: r.from, to: r.to })) }, null, 1);
-  H.mapFromText = (text) => {
-    const t = String(text || '').trim(); if (!t) return [];
-    if (t.startsWith('{') || t.startsWith('[')) {
-      const j = JSON.parse(t); const rows = Array.isArray(j) ? j : j.rows;
-      if (!Array.isArray(rows)) throw new Error('This file has no mapping rows.');
-      return rows.filter((r) => r && r.from != null).map((r) => ({ col: String(r.column || r.col || '*'), from: String(r.from), to: r.to == null ? '' : String(r.to) }));
-    }
-    // CSV or tab text: Column, From, To (header optional)
-    const lines = t.split(/\r?\n/).filter((l) => l.trim());
-    const split = (l) => { const out = []; let cur = '', q = false; for (let i = 0; i < l.length; i++) { const ch = l[i]; if (q) { if (ch === '"' && l[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') q = false; else cur += ch; } else if (ch === '"') q = true; else if (ch === ',' || ch === '\t' || ch === ';') { out.push(cur); cur = ''; } else cur += ch; } out.push(cur); return out.map((x) => x.trim()); };
-    let rows = lines.map(split);
-    if (rows.length && /column/i.test(rows[0][0]) && /from/i.test(rows[0][1] || '')) rows = rows.slice(1);
-    return rows.filter((r) => r.length >= 2).map((r) => r.length >= 3 ? { col: r[0] || '*', from: r[1], to: r[2] } : { col: '*', from: r[0], to: r[1] });
   };
 
   /* ================= generic grouping: one flow for every column, no column types =================
@@ -6114,6 +5884,7 @@ nextstellis|estetrol+drospirenone`;
   const deLast = (a, f) => { for (let i = a.length - 1; i >= 0; i--) if (f(a[i])) return a[i]; return undefined; };
   const DE_ASPFREE = /\b(aspirin free|non aspirin|no aspirin)\b/;
   const deRead = (raw, norm) => { // one reading of a name: listed products (longest first, each piece of text used once), then the shared drug list
+    const mine = norm.own && norm.own(raw); if (mine) return new Set(mine.generic.split(/\s*[/+]\s*/).filter(Boolean)); // your own list comes first
     const out = new Set(); let s = ' ' + deNorm(raw) + ' ', took = false;
     for (const k of DE_PKEYS) { const w = ' ' + k + ' '; let at; while ((at = s.indexOf(w)) >= 0) { took = true; for (const g of DE_PROD.get(k)) out.add(g); s = s.slice(0, at) + ' ' + '\u0001'.repeat(k.length) + ' ' + s.slice(at + w.length); } }
     // DB-1: with no listed product the shared list reads the name as written (it needs the "-" or "/" of a combination);
@@ -6148,10 +5919,17 @@ nextstellis|estetrol+drospirenone`;
   const deNumIn = (v) => { if (typeof v === 'number') return isFinite(v) ? v : null; const m = /^\s*(\d+(?:\.\d+)?)\s*(?:d|days?)?\s*$/i.exec(RT.str(v)); return m ? +m[1] : null; };
   const deIntIn = (v) => { if (typeof v === 'number') return isFinite(v) && v >= 0 && Math.floor(v) === v ? v : null; const m = /^\s*(\d+)(?:\.0+)?\s*$/.exec(RT.str(v)); return m ? +m[1] : null; };
 
+  // Your own drug list (Dec 21): an optional table for every tool that reads drug names. One row per name; it is checked before the built-in list.
+  const DRUGLIST = { key: 'list', label: 'Your drug list (optional: name, generic, class, group)', need: false };
+  const NOTNAME = /generic|ingredient|class|group|categor|\bid\b|code|ndc|rxcui|date|dose|strength/i;
+  const drugListParams = () => [
+    { key: 'lname', label: 'Drug list: name as written (brand or other name)', type: 'col', of: 'list', ifIn: 'list', guess: [/brand|trade|synonym|as.?written/i, /name|medication|drug|product/i], not: NOTNAME, help: 'Several names in one cell can be separated by commas.' },
+    { key: 'lgen', label: 'Drug list: generic name', type: 'col', of: 'list', ifIn: 'list', guess: /generic|ingredient/i, help: 'Leave empty if the list has only one column of names; each name is then its own generic name.' },
+    { key: 'lcls', label: 'Drug list: class', type: 'col', of: 'list', ifIn: 'list', guess: /class/i }, { key: 'lgrp', label: 'Drug list: group', type: 'col', of: 'list', ifIn: 'list', guess: /group|categor/i }];
   // the older Exposure windows rules, kept so setups saved before Dec 20 2026 give the same answers
   function legacyExposure(I, P) {
     P = { filter: 'apixaban\nrivaroxaban\ndabigatran\nedoxaban\nwarfarin', by: 'class', nostop: 'ongoing', look: 90, ...Object.fromEntries(Object.entries(P).filter(([, v]) => v !== undefined)) };
-    const A = I.main, M = I.other, norm = medNormalizer('');
+    const A = I.main, M = I.other, norm = medNormalizer('', ownDrugs(I.list, P));
     if (P.look === '' || P.look == null || !isFinite(+P.look) || +P.look < 0) throw new Error('Fill in the look-back window as a number of days, 0 or more.'); // E14
       const typed = RT.lines(String(P.filter || '').replace(/,/g, '\n'));
       const want = typed.map((w) => (norm(w).generic || w).toLowerCase()); const known = typed.map((w) => !!norm(w).generic);
@@ -6213,7 +5991,7 @@ nextstellis|estetrol+drospirenone`;
   RT.tool({
     id: 'exposure', group: 'cohort', name: 'Drug at event', icon: 'pill',
     desc: 'Says Yes, No or Unknown for whether each patient was on a drug of interest at their event date (for example estrogen at a stroke, or aspirin at a fibroid diagnosis). Cleans the medication rows first (blanks, dates, drug names, route, status), merges refills into periods, and counts every removed or changed row with its reason.',
-    inputs: [{ key: 'main', label: 'Event dates (MRN and event date; can be the medication table itself)' }, { key: 'other', label: 'Medications (MRN, drug, start and stop)' }, { key: 'enc', label: 'Encounters (optional: MRN and visit date, to tell No from Unknown)', need: false }],
+    inputs: [{ key: 'main', label: 'Event dates (MRN and event date; can be the medication table itself)' }, { key: 'other', label: 'Medications (MRN, drug, start and stop)' }, { key: 'enc', label: 'Encounters (optional: MRN and visit date, to tell No from Unknown)', need: false }, DRUGLIST],
     params: [
       { key: 'mrn', label: 'Event table: patient ID (MRN)', type: 'col', guess: [MRN, MRN2], need: true },
       { key: 'anchor', label: 'Event table: event date', type: 'col', guess: [/event|stroke|diagnos|index|anchor|onset|admi/i, /date|time/i], not: /birth|dob|death|died|start|stop|end|order/i, need: true },
@@ -6255,6 +6033,7 @@ nextstellis|estetrol+drospirenone`;
       { key: 'evcols', adv: true, label: 'Columns of the event table in the result', type: 'select', def: 'auto', options: [['auto', 'All, unless the event table is the medication table (then MRN and event date only)'], ['all', 'All columns'], ['id', 'MRN and event date only']] },
       { key: 'rules', adv: true, label: 'Rules', type: 'select', def: 'auto', options: [['auto', 'Drug at event (setups saved with the older Exposure windows keep the older rules)'], ['new', 'Drug at event, always'], ['old', 'Older Exposure windows rules']] },
       // older Exposure windows settings, read only by the older rules
+      ...drugListParams(),
       { key: 'filter', label: 'Older rules: drugs', type: 'textarea', hide: true }, { key: 'by', label: 'Older rules: columns', type: 'text', hide: true },
       { key: 'look', label: 'Older rules: look-back', type: 'num', hide: true }, { key: 'nostop', label: 'Older rules: no stop', type: 'text', hide: true },
     ],
@@ -6262,14 +6041,15 @@ nextstellis|estetrol+drospirenone`;
       if (P.rules === 'old' || (P.rules !== 'new' && P.look !== undefined)) {
         const o = legacyExposure(I, P);
         o.report = [...(o.report || []), RT.note(P.rules === 'old' ? 'Older Exposure windows rules were chosen in "Rules".' : 'This setup was saved with the older Exposure windows tool, so it used the older rules (a drug started on the anchor day counts; one column set per drug or class). Set "Rules" to "Drug at event, always" to use the new rules.')];
+        if (I.list) o.report.push(RT.note(ownDrugs(I.list, P).note));
         return o;
       }
-      return drugAtEvent(I, P);
+      const o = drugAtEvent(I, P); if (I.list) o.report.push(RT.note(ownDrugs(I.list, P).note)); return o;
     },
   });
 
   function drugAtEvent(I, P) {
-    const A = I.main, M = I.other, X = I.enc || null, norm = medNormalizer('');
+    const A = I.main, M = I.other, X = I.enc || null, norm = medNormalizer('', ownDrugs(I.list, P));
     const numP = (v, label, min, blankOk) => { if ((v === '' || v == null) && blankOk) return null; const n = +v; if (v === '' || v == null || !isFinite(n) || n < min || Math.floor(n) !== n) throw new Error(`Fill in "${label}" as a whole number of days, ${min} or more${blankOk ? ', or leave it blank' : ''}.`); return n; };
     const B = numP(P.blackout, 'blackout days', 0), AC = numP(P.acute, 'orders from the event\'s own visit', 0), GR = numP(P.grace, 'grace days', 0), GAP = numP(P.gap, 'merge gap', 0), LOOSE = numP(P.loose, 'loose version days', 0), UNKD = numP(P.unkdays, 'lookback for Unknown', 1), MAXO = numP(P.maxopen, 'longest an open order can last', 1, true);
     const sameDay = P.sameday === 'counts';
@@ -6298,6 +6078,7 @@ nextstellis|estetrol+drospirenone`;
     const tIng = new Set(), tWords = [], explicitContra = new Set(); const typedHit = typed.map(() => 0);
     typed.forEach((w) => { const n = deNorm(w);
       if (DE_GROUPS[n]) { DE_GROUPS[n].forEach((g) => tIng.add(g)); tWords.push(...(n === 'estrogen' || n === 'estrogens' ? ['estrogen', 'estrogens'] : [n])); return; } // DA-1: singular and plural group word
+      const grp = norm.inGroup(w); if (grp.length) { grp.forEach((g) => g.split(/\s*[/+]\s*/).forEach((x) => tIng.add(x))); return; } // a class or group of your own list
       const ing = deIngredients(w, norm); if (ing.length) { ing.forEach((g) => { tIng.add(g); if (DE_CONTRA.has(g)) explicitContra.add(g); }); return; }
       tWords.push(n); });
     const nameChoice = deChoices(P.names);
@@ -6313,7 +6094,7 @@ nextstellis|estetrol+drospirenone`;
       const rw = DE_ROUTEWORDS.filter(([, re]) => re.test(nn)).map(([w]) => w); if (hit && rw.length) notes.push(`route in the name: ${rw.join(', ')}`);
       if (hit && ing.length > 1) notes.push('combination product');
       const ch = nameChoice.get(k); o = { shown: RT.str(raw).trim(), n: 0, ing, hit, def, choice: ch || (def === 'other' ? 'other' : def), set: !!ch, note: notes.join('; ') };
-      typed.forEach((w, j) => { const n2 = deNorm(w); if ((DE_GROUPS[n2] && (hitIng.some((g) => DE_GROUPS[n2].includes(g)) || hitWord.some((x) => DE_GROUPS[x] === DE_GROUPS[n2]))) || hitWord.includes(n2) || deIngredients(w, norm).some((g) => hitIng.includes(g))) o.tj = (o.tj || []).concat(j); });
+      typed.forEach((w, j) => { const n2 = deNorm(w); if ((DE_GROUPS[n2] && (hitIng.some((g) => DE_GROUPS[n2].includes(g)) || hitWord.some((x) => DE_GROUPS[x] === DE_GROUPS[n2]))) || hitWord.includes(n2) || [...norm.inGroup(w), ...deIngredients(w, norm)].some((g) => hitIng.includes(g))) o.tj = (o.tj || []).concat(j); });
       names.set(k, o); return o;
     };
     // values found in route, form, status, class and discontinue reason columns
@@ -6649,15 +6430,15 @@ nextstellis|estetrol+drospirenone`;
   RT.tool({
     id: 'pdc', group: 'cohort', name: 'Medication adherence', icon: 'calendar',
     desc: 'Proportion of days covered (PDC) and medication possession ratio from refill dates and days supply. Overlapping fills are shifted forward.',
-    inputs: [{ key: 'main', label: 'Refills (MRN, drug, fill date, days supply)' }],
+    inputs: [{ key: 'main', label: 'Refills (MRN, drug, fill date, days supply)' }, DRUGLIST],
     params: [{ key: 'mrn', label: 'Patient ID', type: 'col', guess: MRN, need: true }, { key: 'drug', label: 'Drug name (optional)', type: 'col', guess: DRUGCOL, not: NOTDRUG }, { key: 'date', label: 'Fill date', type: 'col', guess: /fill|disp|date/i, need: true }, { key: 'sup', label: 'Days supply', type: 'col', guess: /suppl/i, need: true },
       { key: 'by', label: 'Measure per', type: 'select', def: 'class', options: [['all', 'Patient (any drug)'], ['class', 'Patient and drug class'], ['drug', 'Patient and drug']] },
       { key: 'days', label: 'Period length from the first fill (days)', type: 'num', def: 365 }, { key: 'shift', label: 'Shift overlapping fills forward', type: 'bool', def: true }, { key: 'cut', label: 'Adherent at PDC of at least (0 to 1, for example 0.8)', type: 'num', def: 0.8 },
       { key: 'endobs', label: 'End of observation date (optional: death, leaving the plan, last data date)', type: 'col' }, { key: 'studyEnd', label: 'Data end date (optional)', type: 'date' },
       { key: 'dupes', label: 'Identical fill rows (same patient, drug, date, supply)', type: 'select', def: 'once', options: [['once', 'Count them once'], ['keep', 'Count each row']], help: 'A repeated export row adds supply that was never dispensed.' },
-      { key: 'maxSup', label: 'Largest believable days supply', type: 'num', def: 365 }],
+      { key: 'maxSup', label: 'Largest believable days supply', type: 'num', def: 365 }, ...drugListParams()],
     run(I, P) {
-      const t = I.main, im = RT.ci(t, P.mrn), idr = RT.ci(t, P.drug), id = RT.ci(t, P.date), isu = RT.ci(t, P.sup), ie = RT.ci(t, P.endobs), norm = medNormalizer('');
+      const t = I.main, im = RT.ci(t, P.mrn), idr = RT.ci(t, P.drug), id = RT.ci(t, P.date), isu = RT.ci(t, P.sup), ie = RT.ci(t, P.endobs), own = ownDrugs(I.list, P), norm = medNormalizer('', own);
       if (P.days === '' || P.days == null || !(+P.days > 0) || !Number.isInteger(+P.days)) throw new Error('"Period length" must be a whole number of days, more than 0.'); // A7
       if (P.cut === '' || P.cut == null || !isFinite(+P.cut)) throw new Error('Fill in the adherence cut-off, for example 0.8.'); // A4
       if (+P.cut > 1 || +P.cut < 0) throw new Error(`The adherence cut-off is a share between 0 and 1 (for 80% type 0.8; it is ${P.cut}).`);
@@ -6701,6 +6482,7 @@ nextstellis|estetrol+drospirenone`;
       if (multi) nts.push(`${multi} fill row${multi > 1 ? 's name' : ' names'} more than one drug and ${multi > 1 ? 'count' : 'counts'} as a fill of each.`);
       if (shortened) nts.push(`${shortened} period${shortened > 1 ? 's were' : ' was'} shortened to the end of observation.`);
       if (pastData) nts.push(`${pastData} period${pastData > 1 ? 's run' : ' runs'} past the last fill date in the file. If the data end there, days after it count as not covered; add an end of observation date or a data end date.`);
+      if (own) nts.push(own.note);
       nts.push('PDC caps each day at one supply; MPR is total days supplied divided by period days and can exceed 1. Days supply is rounded up to whole days. Open choice, not yet decided: the period starts at the first fill (not an index date). Switching drugs within a class carries leftover supply forward.');
       return { table: RT.table(['MRN', 'Drug or class', 'Fills in period', 'Period start', 'Period days', 'Days covered', 'PDC', 'MPR', 'Adherent'], rows), extras: notUsed.length ? [{ name: 'Fill rows not used', table: RT.table(['Fill row', 'Patient ID', 'Drug', 'Fill date', 'Days supply', 'Reason'], notUsed) }] : [],
         report: [RT.tiles([[rows.length, 'patient-drug periods'], [rows.length ? RT.round((ad / rows.length) * 100, 1) + '%' : '', `adherent (PDC ≥ ${P.cut})`], [rows.length ? RT.round(St.median(rows.map((r) => r[6])), 2) : '', 'median PDC'], [notUsed.length, 'fill rows not used']]), ...nts.map((x) => RT.note(x))] };
@@ -6712,228 +6494,13 @@ nextstellis|estetrol+drospirenone`;
   const Core = root.RTHarmCore || require('./harmcore.js');
   RT.HARM_CORE = Core;
   RT.HARM = HM;
-  const HOW = { template: 'Your template', rest: 'Not in template', rule: 'Built-in rule', typo: 'Typo fixed', spelling: 'Same words', multi: 'Several groups', notstated: 'Not stated', blank: 'Made blank', yours: 'Your mapping', unmatched: 'No match', check: 'Check this', rare: 'Rare value', same: 'Kept' };
-  RT.HARM_HOW = HOW;
-  const KIND_NAME = Object.fromEntries(HM.KIND_LIST.map(([k, l]) => [k, l]));
-  const harmTool = RT.tool({
-    id: 'harmonize-v1', group: 'clean', name: 'Category harmonizer (earlier version)', icon: 'equal', nav: false, pipe: false,
-    desc: 'Works on any column. It reads each column first, then sorts its values into categories using a template: ready-made ones for smoking, race, ethnicity, sex, yes/no and alcohol, or your own. Edit any template (rename, merge, add categories and spellings), build one from a column, save it and reuse it.',
-    inputs: [{ key: 'main', label: 'Table' }],
-    params: [{ key: 'cols', label: 'Columns (blank = every column that holds categories)', type: 'cols' },
-      { key: 'unk', label: 'Unknown, declined, not stated', type: 'select', def: 'cat', options: [['cat', 'Keep as their own category'], ['blank', 'Make them blank']] },
-      { key: 'blanks', label: 'Turn NA, N/A, ".", "-" and null into blanks', type: 'bool', def: true },
-      { key: 'num9', label: 'Also treat 99, 999, -999, 9999 as missing', type: 'bool', def: false },
-      { key: 'unmatched', label: 'Values no rule matched', type: 'select', def: 'keep', options: [['keep', 'Keep them as written (listed for review)'], ['blank', 'Make them blank'], ['Other', 'Call them Other']] },
-      { key: 'fuzzy', label: 'Fix typos and group close spellings', type: 'select', def: 'normal', options: [['normal', 'Yes (1 to 2 letters off)'], ['loose', 'Yes, more loosely'], ['off', 'No, exact spelling only (case and spacing still ignored)']] },
-      { key: 'raceStd', hide: true, label: 'Race categories', type: 'select', def: '1997', options: [['1997', '1997 federal standard (5 races; Hispanic is an ethnicity)'], ['2024', '2024 federal standard (adds Hispanic or Latino, and Middle Eastern or North African)']] },
-      { key: 'multi', hide: true, label: 'Cells naming several races', type: 'select', def: 'more', options: [['more', 'More than one race'], ['list', 'Keep the list, e.g. Asian; White']] },
-      { key: 'split', label: 'Also add a yes/no column for each race named', type: 'bool', def: false },
-      { key: 'smk', hide: true, label: 'Smoking groups', type: 'select', def: '3', options: [['3', 'Never, Former, Current, Unknown'], ['ever', 'Never, Ever, Unknown']] },
-      { key: 'style', label: 'Yes/no and sex columns', type: 'select', def: 'words', options: [['words', 'Words: Yes / No, Female / Male'], ['codes', 'Numbers: Yes = 1, No = 0, Female = 1, Male = 0']] },
-      { key: 'case', label: 'Other columns: how to write each group', type: 'select', def: 'keep', options: [['keep', 'As most rows write it'], ['title', 'Title Case'], ['lower', 'lower case'], ['upper', 'UPPER CASE']] },
-      { key: 'minn', label: 'Other columns: group values with fewer rows than this as Other (0 = off)', type: 'num', def: 0 },
-      { key: 'out', label: 'Write the result', type: 'select', def: 'replace', options: [['replace', 'In place of the column'], ['add', 'As a new column next to it']] },
-      { key: 'custom', label: 'Quick replacements, one per line: from = to', type: 'textarea', def: '', help: 'Applies to every chosen column. Use "Column: from = to" for one column. Leave "to" empty to make a value blank. Changes you make in the table under the results are kept too.' },
-      { key: 'map', label: 'Your mapping', type: 'list', hide: true, def: [] }, { key: 'kinds', label: 'Column kinds', type: 'obj', hide: true, def: null }, { key: 'tpl', label: 'Templates', type: 'obj', hide: true, def: null },
-      // settings of the old Free-text recoder, so its saved pipelines still run
-      { key: 'col', type: 'text', hide: true, def: '' }, { key: 'preset', type: 'text', hide: true, def: '' }, { key: 'rules', type: 'text', hide: true, def: '' }, { key: 'other', type: 'text', hide: true, def: '' }, { key: 'name', type: 'text', hide: true, def: '' }, { key: 'missing', type: 'bool', hide: true, def: true }],
-    run(I, P) {
-      const t = RT.copy(I.main);
-      const kinds = { ...(P.kinds || {}) }; const tpls = P.tpl && typeof P.tpl === 'object' ? P.tpl : {};
-      let cols = P.cols && P.cols.length ? P.cols.slice() : [];
-      let outMode = P.out, unmatched = P.unmatched;
-      if (P.col) { // old recoder step
-        if (!cols.length) cols = [P.col];
-        if (P.preset) kinds[P.col] = P.preset === 'custom' ? 'generic' : P.preset;
-        if (P.name) outMode = 'add';
-        if (P.other) unmatched = P.other === 'flag' ? 'blank' : P.other;
-      }
-      const kw = []; for (const line of RT.lines(P.rules)) { const m = line.match(/^([^:=]+)[:=](.*)$/); if (m) kw.push([m[1].trim(), m[2].split(',').map((w) => HM.norm(w)).filter(Boolean)]); }
-      // your mapping: rows from the table under the results, then quick replacements
-      const maps = new Map(); const mapFor = (c) => { const k = c.toLowerCase(); if (!maps.has(k)) maps.set(k, new Map()); return maps.get(k); };
-      for (const r of (Array.isArray(P.map) ? P.map : [])) if (r && r.from != null) mapFor(String(r.col || '*')).set(HM.norm(r.from), r.to == null ? '' : String(r.to));
-      for (const l of RT.lines(P.custom)) { const m = l.match(/^(?:([^:=]+):\s*)?(.*?)\s*=\s*(.*)$/); if (m) mapFor(m[1] ? m[1].trim() : '*').set(HM.norm(m[2]), m[3].trim()); }
-      const auto = !cols.length;
-      if (auto) cols = t.cols.slice();
-      const opt = { unk: P.unk, blanks: P.blanks !== false && P.missing !== false, num9: !!P.num9, fuzzy: P.fuzzy || 'normal', raceStd: P.raceStd, multi: P.multi, smk: P.smk, case: P.case === 'keep' ? '' : P.case, minn: +P.minn || 0, kw };
-      const results = [], clean = [];
-      for (const c of cols) {
-        const j = RT.ci(t, c); if (j < 0) continue;
-        const um = new Map([...(maps.get('*') || new Map()), ...(maps.get(c.toLowerCase()) || new Map())]);
-        const tp = tpls[c] || tpls[t.cols[j]] || null; const chosen = !!(tp || kinds[c]);
-        const res = HM.column(c, t.rows.map((r) => r[j]), { ...opt, kind: kinds[c] || 'auto', tpl: tp, map: um });
-        if (auto && res.kind === 'skip' && !chosen) continue;
-        if (auto && !chosen && res.kind === 'yesno' && res.rows.every((r) => r.raw === '0' || r.raw === '1')) { clean.push(c + ' (coded 1/0)'); continue; } // already coded, keep numbers for analysis
-        if (auto && !chosen && !res.profile.changed && !res.profile.unmatched && !res.profile.notStated && !res.profile.blankCodes) { clean.push(c); continue; } // already tidy
-        results.push({ col: t.cols[j], j, res });
-      }
-      const valueRows = [], profRows = [], unRows = [], blocks = [], mapOut = [];
-      let changedRows = 0, unmatchedRows = 0, notStated = 0, before = 0, after = 0;
-      const addCols = [];
-      for (const { col, j, res } of results) {
-        const lookup = new Map(res.rows.map((r) => [r.raw, r]));
-        const codes = P.style === 'codes' && (res.kind === 'sex' || res.kind === 'yesno');
-        const conv = (v) => { if (!codes) return v; if (res.kind === 'yesno') return v === 'Yes' ? 1 : v === 'No' ? 0 : v; return v === 'Female' ? 1 : v === 'Male' ? 0 : v; };
-        const vals = t.rows.map((r) => {
-          const cell = r[j]; if (cell == null || String(cell).trim() === '') return null;
-          const x = lookup.get(RT.str(cell).replace(/\s+/g, ' ').trim()); if (!x) return cell;
-          if (x.to === undefined) return unmatched === 'blank' ? null : unmatched === 'Other' ? 'Other' : x.raw;
-          return x.to == null ? null : conv(x.to);
-        });
-        if (outMode === 'add' || P.name) addCols.push([P.name && P.col === col ? P.name : `${col} (harmonized)`, j, vals]); else t.rows.forEach((r, i) => { r[j] = vals[i]; });
-        if (P.split && res.kind === 'race') {
-          const seen = new Set(); for (const x of res.rows) for (const c of (x.parts && x.parts.length ? x.parts : [x.to])) if (c) seen.add(c);
-          const cats = res.cats.filter((x) => seen.has(x) && !/^(More than one|Unknown)/.test(x));
-          for (const cat of cats) addCols.push([`${col}: ${cat}`, j, t.rows.map((r, i) => { const x = lookup.get(RT.str(I.main.rows[i][j]).replace(/\s+/g, ' ').trim()); if (!x || x.to == null || x.how === 'notstated') return null; const parts = x.parts && x.parts.length ? x.parts : [x.to]; return parts.includes(cat) ? 'Yes' : 'No'; })]);
-        }
-        const p = res.profile; before += p.distinctBefore; after += p.distinctAfter; unmatchedRows += p.unmatched; notStated += p.notStated; changedRows += p.changed;
-        for (const r of res.rows) {
-          if (res.kind === 'skip' && r.how === 'same') continue;
-          valueRows.push([col, res.tpl.name, r.raw, r.n, r.to === undefined ? (unmatched === 'blank' ? '(blank)' : unmatched === 'Other' ? 'Other' : `${r.raw} (no match)`) : r.to == null ? '(blank)' : r.to, HOW[r.how] || r.how, r.why]);
-          if (r.to === undefined) unRows.push([col, r.raw, r.n, r.why]);
-          if (r.to !== undefined && r.how !== 'same') mapOut.push({ col, from: r.raw, to: r.to == null ? '' : r.to });
-        }
-        profRows.push([col, res.tpl.name, res.kindWhy, p.rows, p.empty, p.blankCodes, p.notStated, p.distinctBefore, p.distinctAfter, p.unmatched]);
-        blocks.push({ col, kind: res.kind, tpl: res.tpl, chosen: !!(tpls[col]), kindName: res.tpl.name, kindWhy: res.kindWhy, cats: res.cats, profile: p,
-          rows: res.rows.slice(0, 300).map((r) => [r.raw, r.n, r.to === undefined ? null : r.to == null ? '' : r.to, r.how, r.why, r.to === undefined]), more: Math.max(0, res.rows.length - 300),
-          counts: (() => { const m = new Map(); for (const r of res.rows) { const k = r.to === undefined ? '(no match)' : r.to == null ? '(blank)' : r.to; m.set(k, (m.get(k) || 0) + r.n); } return [...m].sort((a, b) => b[1] - a[1]).slice(0, 12); })() });
-      }
-      // add new columns right after their source, last first so positions hold
-      addCols.sort((a, b) => b[1] - a[1]);
-      const byPos = new Map(); for (const [name, j, vals] of addCols) { if (!byPos.has(j)) byPos.set(j, []); byPos.get(j).push([name, vals]); }
-      for (const [j, list] of [...byPos].sort((a, b) => b[0] - a[0])) {
-        const names = list.map((x) => x[0]), valsets = list.map((x) => x[1]);
-        t.cols.splice(j + 1, 0, ...names); t.rows.forEach((r, i) => r.splice(j + 1, 0, ...valsets.map((v) => v[i])));
-      }
-      const extras = [{ name: 'Value map', table: RT.table(['Column', 'Template', 'Value as written', 'Rows', 'Becomes', 'How', 'Why'], valueRows) },
-        { name: 'Column profile', table: RT.table(['Column', 'Template', 'Why this template', 'Rows', 'Empty cells', 'Missing codes made blank', 'Not stated', 'Different values before', 'Different values after', 'Rows with no match'], profRows) }];
-      if (unRows.length) extras.push({ name: 'Values with no match', table: RT.table(['Column', 'Value as written', 'Rows', 'Why'], unRows) });
-      const enc = new TextEncoder();
-      return { table: t, extras,
-        report: [RT.tiles([[results.length, 'columns'], [`${before} → ${after}`, 'different values, before → after'], [changedRows, 'rows changed'], [notStated, 'rows not stated'], [unmatchedRows, 'rows with no match']]),
-          results.length ? { type: 'mapedit', cols: blocks, premade: HM.PREMADE } : RT.note('No columns with categories were found. Choose columns above.'),
-          results.length ? { type: 'files', files: [{ label: 'Save this mapping (.json)', name: 'harmonizer-mapping.json', mime: 'application/json', data: enc.encode(HM.mapToJson(mapOut)) }, { label: 'Save the templates used (.json)', name: 'harmonizer-templates.json', mime: 'application/json', data: enc.encode(JSON.stringify({ kind: 'tal-harmonizer-templates', version: 1, note: 'Category names and the spellings each one takes. Check that no spelling identifies a person before sharing this file.', templates: results.map((x) => ({ ...HM.tidyTemplate(x.res.tpl), column: x.col })) }, null, 1)) }] } : RT.note(''),
-          RT.note(`${unRows.length ? `${unmatchedRows} rows (${unRows.length} different values) matched no rule; they are marked in the table above and listed in "Values with no match". ` : ''}The mapping file lists each value as written and what it becomes, so it can be loaded for the next export. It holds the values from this table: check that none identifies a person before sharing it.`)],
-        log: [...(clean.length ? [`Already tidy, left as they are: ${clean.join(', ')}.`] : [])].concat(results.map(({ col, res }) => `${col}: ${res.kindWhy}; ${res.profile.distinctBefore} different values became ${res.profile.distinctAfter}.`)) };
-    },
-  });
-  // the Free-text recoder is now part of the harmonizer; old saved pipelines and links still work
-  RT.byId.recode = harmTool;
-  // Dec 16: settings saved before Dec 15 must not run around approval. The earlier engine is kept only to read, on a copy of the table,
-  // what it would have written (for the migration preview); its result is never returned. Every call by its old names
-  // ("harmonize-v1", "recode") goes through the approval-controlled harmonizer.
-  const legacyRun = harmTool.run;
-  harmTool.params.push({ key: 'recipes', type: 'obj', hide: true, def: null, label: 'recipes' }, { key: 'migration', type: 'obj', hide: true, def: null, label: 'migration' });
-  harmTool.run = (I, P, ctx) => RT.byId.harmonize.run(I, { ...P, legacyTool: P.legacyTool || true }, ctx);
-  RT.RECODE_PRESETS = HM.KINDS;
   /* The harmonizer: one flow for every column, no column types (Dec 15 redesign).
      1 pick columns, 2 see the groups, 3 edit them, 4 name number codes, 5 optional name suggestions, 6 recipe, 7 output and log. */
   const GHOW = { recipe: 'Your recipe', spelling: 'Same words', same: 'Same name', typo: 'Close spelling (check)', abbrev: 'Short form (check)', contains: 'Contains the name (check)', rule: 'Ready-made list (check)', wordorder: 'Same words, other order (check)', ambiguous: 'Fits more than one category', origin: 'A nationality or place, not a race', censored: 'A limit such as <5 (check)', range: 'In this range', unsorted: 'Not sorted yet', blank: 'Missing', notstated: 'Not stated', misscode: 'Missing code', code: 'Number code' };
   RT.HARM_GHOW = GHOW;
-  const LEG_DEF = Object.fromEntries(harmTool.params.map((p) => [p.key, p.def]));
-  const legacy = (P) => !P.recipes && !!(P.col || P.preset || P.rules || P.custom || P.split || (P.tpl && Object.keys(P.tpl).length) || (P.kinds && Object.keys(P.kinds).length) || (Array.isArray(P.map) && P.map.length)
-    || (P.style && P.style !== 'words') || (P.raceStd && P.raceStd !== '1997') || P.unk === 'blank' || (P.case && P.case !== 'keep') || +P.minn > 0 || (P.unmatched && P.unmatched !== 'keep'));
   const hid = (key, type, def) => ({ key, type, hide: true, def, label: key });
   const cellStr = (v) => (v == null ? null : RT.str(v));
-  // ---------- migration of settings saved before Dec 15 ----------
-  const MIG_COLS = ['Column', 'Migration status', 'Approval status', 'Mapping version', 'Data fingerprint', 'Earlier settings fingerprint', 'Flags for manual review', 'Migrated at', 'Approved at'];
-  const MISS_CAT = /^(unknown|unknown or not reported|not reported|not stated|not recorded|declined|refused|missing|prefer not to say|unknown or declined)$/i;
-  const NOT_LEG = ['recipes', 'migration', 'legacyTool'];
-  const migratePreview = (I, P) => {
-    const T0 = I.main; const t = RT.copy(T0);
-    const Q = { ...LEG_DEF }; for (const [k, v] of Object.entries(P)) if (v != null && v !== '') Q[k] = v;
-    for (const k of NOT_LEG) delete Q[k];
-    const settingsPrint = 's' + Core.hash(Core.stable(Q));
-    const tool = typeof P.legacyTool === 'string' && P.legacyTool ? P.legacyTool : (Q.col || Q.preset) && !(Q.cols && Q.cols.length) ? 'recode' : 'harmonize';
-    const from = tool === 'recode' ? 'Free-text recoder' : 'earlier harmonizer';
-    // what the earlier engine would write, read on a copy and never returned
-    let L = null, lerr = '';
-    try { L = legacyRun({ ...I, main: RT.copy(T0) }, { ...Q }); } catch (e) { lerr = e.message || String(e); }
-    const vm = L && Array.isArray(L.extras) ? L.extras.find((e) => e.name === 'Value map') : null;
-    const VC = vm ? vm.table.cols : []; const vi = (n) => VC.indexOf(n);
-    const vrows = vm ? vm.table.rows : [];
-    const cols = [];
-    for (const r of vrows) { const j = RT.ci(t, RT.str(r[vi('Column')])); if (j >= 0 && !cols.includes(t.cols[j])) cols.push(t.cols[j]); }
-    if (!vm) for (const c of [...(Array.isArray(Q.cols) ? Q.cols : []), Q.col].filter(Boolean)) { const j = RT.ci(t, c); if (j >= 0 && !cols.includes(t.cols[j])) cols.push(t.cols[j]); }
-    const okRows = !!(L && L.table && L.table.rows.length === T0.rows.length);
-    const added = okRows ? L.table.cols.filter((c) => RT.ci(T0, c) < 0) : [];
-    const key = (v) => (v == null ? '' : HM.clean(String(v)));
-    const recipes = {}, columns = [], prevRows = [];
-    for (const col of cols) {
-      const j = RT.ci(t, col); const cells = t.rows.map((r) => cellStr(r[j]));
-      const flags = [];
-      const mine = vrows.filter((r) => RT.lc(RT.str(r[vi('Column')])) === RT.lc(col));
-      // where the earlier engine wrote this column: in place, under its own new name, or next to it
-      let wcol = col;
-      if (Q.name && RT.lc(Q.col) === RT.lc(col)) { wcol = added.find((c) => RT.lc(c) === RT.lc(Q.name)) || null; flags.push(`The ${from} wrote this column into a new column named "${Q.name}". The new harmonizer writes in place of the column or as "${col} (harmonized)".`); }
-      else if (Q.out === 'add') { wcol = added.find((c) => RT.lc(c).startsWith(RT.lc(col)) && !/[:_]/.test(c.slice(col.length))) || null; flags.push(`The ${from} wrote the result as a new column next to "${col}". Choose "As a new column next to it" again if you want that.`); }
-      const wj = okRows && wcol ? RT.ci(L.table, wcol) : -1;
-      const wrote = new Map();
-      if (wj >= 0) T0.rows.forEach((r, i) => { const k = key(r[j]); if (k && !wrote.has(k)) { const v = L.table.rows[i][wj]; wrote.set(k, v == null ? '' : RT.str(v)); } });
-      if (!okRows) flags.push(lerr ? `The earlier settings could not be read (${lerr}), so the preview cannot show what they wrote.` : 'The earlier settings changed the number of rows, so the preview cannot line them up.');
-      // categories named by what the earlier engine wrote; only spellings you wrote yourself are kept as yours
-      const cats = [], byName = new Map(), toOf = new Map(), multiEx = [], blanked = [], missWords = new Set();
-      const tplMine = Q.tpl && typeof Q.tpl === 'object' && Object.keys(Q.tpl).some((k) => RT.lc(k) === RT.lc(col));
-      for (const r of mine) {
-        const raw = key(r[vi('Value as written')]); const to = String(r[vi('Becomes')] == null ? '' : r[vi('Becomes')]).trim(); const how = RT.str(r[vi('How')] || '');
-        if (!raw) continue;
-        if (how === HOW.multi) { multiEx.push(raw); continue; }
-        if (!to || to === '(blank)') { if (how !== HOW.notstated && how !== HOW.blank) blanked.push(raw); continue; }
-        if (how === HOW.notstated || MISS_CAT.test(to)) { if (wrote.get(raw)) missWords.add(wrote.get(raw)); continue; }
-        if (!byName.has(RT.lc(to))) { const c = { name: to, values: [], code: '' }; byName.set(RT.lc(to), c); cats.push(c); }
-        if (how === HOW.yours || (how === HOW.template && tplMine)) byName.get(RT.lc(to)).values.push(raw);
-        toOf.set(raw, to);
-      }
-      // earlier codes (such as 1 and 0) are carried over as codes, read from what the earlier engine actually wrote
-      let output = 'name';
-      if (Q.style && Q.style !== 'words') {
-        for (const c of cats) { const ws = new Set([...toOf].filter(([, to]) => to === c.name).map(([raw]) => wrote.get(raw)).filter((v) => v != null)); if (ws.size === 1) { const v = [...ws][0]; if (v !== '' && v !== c.name) c.code = v; } }
-        if (cats.some((c) => c.code)) { output = 'code'; const no = cats.filter((c) => !c.code).map((c) => c.name); if (no.length) flags.push(`The earlier settings wrote codes for some categories but none for ${no.join(', ')}. Choose their codes.`); }
-      }
-      if (+Q.minn > 0) flags.push(`The earlier settings put answers seen fewer than ${+Q.minn} times into "Other". The new harmonizer never merges answers by how often they occur: decide where they go.`);
-      if (Q.unmatched && Q.unmatched !== 'keep') flags.push(`The earlier settings made answers that matched nothing ${Q.unmatched === 'blank' ? 'blank' : `"${Q.other || 'Other'}"`}. The new harmonizer keeps them in "Not sorted yet" until you decide.`);
-      if (Q.split && /race|ethnic/i.test(col)) flags.push('The earlier settings added a yes/no (0/1) column for each race. In the new harmonizer you choose 0/1 columns in Codes; check how several races in one cell should count.');
-      if (Q.case && Q.case !== 'keep') flags.push(`The earlier settings changed letter case (${Q.case}). Category names are now written exactly as you name them.`);
-      if (blanked.length) flags.push(`The earlier settings made ${blanked.length} ${blanked.length === 1 ? 'answer' : 'answers'} blank that are not missing answers (for example "${blanked[0]}"). Decide whether they are missing or belong to a category.`);
-      if (multiEx.length) flags.push(`Cells with several answers (for example "${multiEx[0]}") were written as one category. Choose how several answers in one cell are read.`);
-      if (missWords.size) flags.push(`The earlier settings wrote missing answers as words (${[...missWords].slice(0, 3).map((x) => `"${x}"`).join(', ')}). The proposal leaves them blank until you choose how missing answers are written.`);
-      const recipe = HM.tidyRecipe({ src: 'mine', groups: cats.map((c) => ({ name: c.name, values: c.values, code: c.code })), output, missingOut: 'blank', origin: { from, tool, settings: settingsPrint, engine: 'harmonize-v1' } });
-      recipes[col] = recipe;
-      // the new proposal next to the earlier result, entry by entry
-      const res = HM.groupColumn(cells, { recipe, fuzzy: P.fuzzy, num9: !!P.num9, colName: col, parseDate: (s) => RT.date(s) });
-      const prop = new Map(); for (const g of res.groups || []) for (const v of g.values) prop.set(v[0], { g, how: v[2] });
-      const counts = new Map(); for (const c of cells) { const k = key(c); if (k) counts.set(k, (counts.get(k) || 0) + 1); }
-      let diff = 0, review = 0;
-      for (const [raw, n] of [...counts].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))) {
-        const pr = prop.get(raw); const lw = wj >= 0 ? (wrote.has(raw) ? wrote.get(raw) : '') : null;
-        let np = 'Not sorted yet', nv = null, why = '';
-        if (pr && !pr.g.unsorted) {
-          if (pr.g.missing) { nv = res.missingOut === 'name' ? pr.g.name : ''; np = `${pr.g.name} (missing, written ${nv === '' ? 'blank' : `"${nv}"`})`; }
-          else { const cd = Core.codeOf(pr.g); const useCode = res.output === 'code' && cd != null && cd !== ''; nv = useCode ? String(cd) : pr.g.name; np = useCode ? `${cd} = ${pr.g.name}` : pr.g.name; }
-          if (HM.CHECK_HOWS.has(pr.how) || pr.how === 'ambiguous' || pr.how === 'origin') why = `a suggestion to confirm (${String(GHOW[pr.how] || pr.how).replace(/ \(check\)$/, '').toLowerCase()})`;
-        } else why = pr && pr.how === 'origin' ? 'not sorted yet: a nationality or place, not a race' : pr && pr.how === 'ambiguous' ? 'not sorted yet: fits more than one category' : 'not sorted yet';
-        const same = lw != null && nv != null && nv === lw;
-        if (!same) { diff++; if (!why) why = 'differs from the earlier result'; }
-        if (why) review++;
-        prevRows.push([col, raw, n, lw == null ? '(could not be read)' : lw === '' ? '(blank)' : lw, np, same ? 'Yes' : 'No', why ? `Yes: ${why}` : 'No']);
-      }
-      columns.push({ col, flags, status: flags.length ? 'Needs manual review' : 'Migrated, waiting for approval', differ: diff, review, wroteTo: wcol || '' });
-    }
-    const record = { from, tool, settings: settingsPrint, engine: Core.ENGINE, status: 'migrated', columns: columns.map((c) => ({ col: c.col, status: c.status, flags: c.flags.slice() })) };
-    const migration = { from, tool, settingsPrint, recipes, columns, record };
-    const intro = `These settings were saved by the ${from} before Dec 15. They no longer run on their own, and nothing in this table was changed.`;
-    if (!cols.length) return { table: t, tableName: 'Unchanged', extras: [], migration, report: [RT.note(`${intro} They change no column of this table, so there is nothing to migrate.`)], log: [`Settings from the ${from}: they change no column of this table. Nothing was changed.`] };
-    const out = RT.byId.harmonize.run(I, { ...P, cols, recipes, migration: null, legacyTool: '', out: 'replace' });
-    const tl = (out.extras.find((e) => e.name === 'Transformation log') || { table: { rows: [] } }).table.rows;
-    const logRows = columns.map((c) => { const r = tl.find((x) => x[0] === c.col) || []; return [c.col, c.status, 'Waiting for approval', r[3] || '', r[4] || '', settingsPrint, c.flags.join(' | ') || 'None', 'Not yet: saved when you first edit or approve', '']; });
-    out.extras.unshift({ name: 'Migration preview', table: RT.table(['Column', 'Value as written', 'Rows', 'Earlier harmonizer wrote', 'New proposal', 'Same?', 'Needs review'], prevRows) },
-      { name: 'Migration log', table: RT.table(MIG_COLS, logRows) });
-    out.table = t; out.tableName = 'Unchanged'; out.migration = migration;
-    const nFlag = columns.filter((c) => c.flags.length).length;
-    out.report = [RT.note(`${intro} Each column below shows the new proposal; the "Migration preview" sheet puts it next to what the earlier settings wrote. Check and approve each column to apply it.${nFlag ? ` ${nFlag} ${nFlag === 1 ? 'column is' : 'columns are'} flagged for manual review (see "Migration log").` : ''}`), ...out.report];
-    out.log = [`Settings from the ${from} (fingerprint ${settingsPrint}) were not run. Nothing was changed; ${cols.length} ${cols.length === 1 ? 'column waits' : 'columns wait'} for approval.`, ...columns.flatMap((c) => c.flags.map((f) => `${c.col}: ${f}`)), ...out.log];
-    return out;
-  };
+  const OLDSET = 'This step was saved with an earlier version of the harmonizer. TAL no longer reads those settings, so they were left out. Choose the columns, check the groups and approve them again.';
   RT.tool({
     id: 'harmonize', group: 'clean', name: 'Category harmonizer', icon: 'equal',
     desc: 'Turns any column into clean categories, then into the codes you choose: words, several answers per cell, numbers into ranges and dates into periods.',
@@ -6942,15 +6509,9 @@ nextstellis|estetrol+drospirenone`;
       { key: 'fuzzy', label: 'Group close spellings and short forms', type: 'select', def: 'normal', options: [['normal', 'Yes (1 to 2 letters off)'], ['loose', 'Yes, more loosely'], ['off', 'No, same words only']] },
       { key: 'num9', label: 'Treat 99, 999, -999 and 9999 as missing', type: 'bool', def: false },
       { key: 'out', label: 'Write the result', type: 'select', def: 'replace', options: [['replace', 'In place of the column'], ['add', 'As a new column next to it']] },
-      hid('recipes', 'obj', null), hid('migration', 'obj', null), hid('legacyTool', 'text', ''),
-      // settings of the earlier harmonizer and the Free-text recoder, so their saved pipelines still run
-      hid('col', 'text', ''), hid('preset', 'text', ''), hid('rules', 'text', ''), hid('other', 'text', ''), hid('name', 'text', ''), hid('custom', 'text', ''), hid('missing', 'bool', true),
-      hid('tpl', 'obj', null), hid('kinds', 'obj', null), hid('map', 'list', []), hid('split', 'bool', false), hid('style', 'text', ''), hid('raceStd', 'text', ''), hid('multi', 'text', ''), hid('smk', 'text', ''),
-      hid('unk', 'text', ''), hid('blanks', 'bool', true), hid('unmatched', 'text', ''), hid('case', 'text', ''), hid('minn', 'num', 0)],
+      hid('recipes', 'obj', null), hid('oldset', 'bool', false)],
     run(I, P) {
       if (!['normal', 'loose', 'off'].includes(P.fuzzy)) P = { ...P, fuzzy: 'normal' };
-      // settings saved by the earlier harmonizer or the Free-text recoder: never run, only previewed next to the new proposal
-      if (!P.recipes && (legacy(P) || P.legacyTool)) return migratePreview(I, P);
       const t = RT.copy(I.main);
       const recs = P.recipes && typeof P.recipes === 'object' ? P.recipes : {};
       const want = (P.cols && P.cols.length ? P.cols : Object.keys(recs)).map((c) => { const j = RT.ci(t, c); return j < 0 ? null : t.cols[j]; }).filter(Boolean);
@@ -6960,7 +6521,7 @@ nextstellis|estetrol+drospirenone`;
         const items = t.cols.map((c, j) => ({ col: c, ...HM.profileColumn(t.rows.map((r) => cellStr(r[j])), { num9: P.num9 }) }));
         const rank = (x) => (x.hint === 'text' ? 0 : x.hint === 'codes' ? 1 : 2);
         items.sort((a, b) => rank(a) - rank(b) || ((b.distinct - (b.groups || b.distinct)) - (a.distinct - (a.groups || a.distinct))));
-        return { table: t, tableName: 'Unchanged', extras: [], report: [...(goneRec.length ? [RT.note(`Saved settings name ${goneRec.map((c) => `"${c}"`).join(', ')}, which ${goneRec.length > 1 ? 'are' : 'is'} not in this table. Nothing was changed; choose the columns again.`)] : []), { type: 'hpick', cols: items }], log: [goneRec.length ? `Saved columns not in this table: ${goneRec.join(', ')}. Nothing was changed.` : 'No columns chosen yet, so nothing was changed.'] };
+        return { table: t, tableName: 'Unchanged', extras: [], report: [...(P.oldset ? [RT.note(OLDSET)] : []), ...(goneRec.length ? [RT.note(`Saved settings name ${goneRec.map((c) => `"${c}"`).join(', ')}, which ${goneRec.length > 1 ? 'are' : 'is'} not in this table. Nothing was changed; choose the columns again.`)] : []), { type: 'hpick', cols: items }], log: [goneRec.length ? `Saved columns not in this table: ${goneRec.join(', ')}. Nothing was changed.` : 'No columns chosen yet, so nothing was changed.'] };
       }
       const blocks = [], logRows = [], mapRows = [], addCols = [], recOut = [], bookRows = [], notes = [], valRows = [], missRows0 = [], trRows = [], dictRows = []; const allCols = t.cols.slice();
       let changed = 0, missRows = 0, checkN = 0, unsortedN = 0, applied = 0, waiting = 0, blocked = 0;
@@ -7039,16 +6600,9 @@ nextstellis|estetrol+drospirenone`;
           { name: 'Data dictionary', table: RT.table(['Column', 'From', 'Type', 'Values', 'Note'], dictRows) },
           { name: 'Transformation log', table: RT.table(['Column', 'Status', 'Applied', 'Mapping version', 'Data fingerprint', 'Approved at', 'Rows'], trRows) },
           { name: 'Reproducibility', table: RT.table(['Item', 'Value'], meta) }],
-        report: [...(waiting + blocked > 0 && !applied ? [RT.note('Nothing has been changed yet. Each column waits for your approval: open a column below, check its groups, then press "Approve this version".')] : []), RT.tiles([[applied, 'columns applied'], [waiting, 'waiting for approval'], [blocked, 'with blocking errors'], [changed, 'cells changed'], [unsortedN, 'not sorted'], [checkN, 'to confirm']]),
+        report: [...(P.oldset ? [RT.note(OLDSET)] : []), ...(waiting + blocked > 0 && !applied ? [RT.note('Nothing has been changed yet. Each column waits for your approval: open a column below, check its groups, then press "Approve this version".')] : []), RT.tiles([[applied, 'columns applied'], [waiting, 'waiting for approval'], [blocked, 'with blocking errors'], [changed, 'cells changed'], [unsortedN, 'not sorted'], [checkN, 'to confirm']]),
           { type: 'groups', cols: blocks, file: { name: 'harmonizer-recipe.json', mime: 'application/json', data: enc.encode(HM.recipesToJson(recOut)) } }],
         log: [...notes, ...blocks.map((b) => b.kind === 'keep' ? `${b.col}: left unchanged.` : `${b.col}: ${b.distinct} entries became ${b.groups.filter((g) => !g.missing && !g.unsorted && !g.multi).length} ${KW[b.kind] || 'categories'}${b.groups.some((g) => g.missing) ? ' and missing kinds' : ''}.`)] };
-      if (P.migration && typeof P.migration === 'object' && Array.isArray(P.migration.columns)) {
-        const M = P.migration;
-        const rows = M.columns.map((c) => { const r = trRows.find((x) => x[0] === c.col) || [];
-          return [c.col, M.status === 'migrated' ? (c.flags && c.flags.length ? 'Migrated, flagged for manual review' : 'Migrated') : String(M.status || ''), r[2] === 'Yes' ? 'Approved' : r.length ? `Waiting for approval (${r[1]})` : 'Not in this step', r[3] || '', r[4] || '', M.settings || '', (c.flags || []).join(' | ') || 'None', M.at || '', r[2] === 'Yes' ? r[5] || '' : '']; });
-        RES.extras.push({ name: 'Migration log', table: RT.table(MIG_COLS, rows) });
-        RES.log.push(`Migrated from the ${M.from || 'earlier harmonizer'} on ${M.at || 'an earlier date'}; earlier settings ${M.settings || ''}. Only approved columns are applied.`);
-      }
       return RES;
     },
   });
@@ -7083,9 +6637,10 @@ aspects = 0 to 10`;
   RT.tool({
     id: 'logic', group: 'clean', name: 'Logic checker', icon: 'check',
     desc: 'Catches impossible rows: discharge before admission, death before the index date, age over 110, vital signs and scale scores outside their range, dates in the future, blanks in required columns, and your own rules.',
-    inputs: [{ key: 'main', label: 'Table' }],
+    inputs: [{ key: 'main', label: 'Table' }, { key: 'list', label: 'Your allowed ranges (optional: column name, lowest, highest)', need: false }],
     params: [{ key: 'id', label: 'Row ID column (for the report)', type: 'col', guess: MRN },
       { key: 'auto', label: 'Built-in checks', type: 'bool', def: true, help: 'Future dates, dates before 1900, ages outside 0–110, negative weights or heights, start after end in columns named like admission/discharge or start/stop.' },
+      { key: 'lname', label: 'Your ranges: column name', type: 'col', of: 'list', ifIn: 'list', guess: /name|variable|column|measure|test|lab|item/i, not: /low|high|min|max/i }, { key: 'llo', label: 'Your ranges: lowest', type: 'col', of: 'list', ifIn: 'list', guess: /low|min/i }, { key: 'lhi', label: 'Your ranges: highest', type: 'col', of: 'list', ifIn: 'list', guess: /high|max|upper/i },
       { key: 'ranges', label: 'Allowed ranges (column words = low to high)', type: 'textarea', def: RANGES, help: 'A value outside its range is flagged. The words are looked for in column names. Edit, add or delete lines; empty the box to turn this off. These are wide limits to catch errors, not clinical cut-offs.' },
       { key: 'rules', label: 'Your rules: a row is wrong if...', type: 'list', def: [], fields: [{ key: 'a', label: 'Column', type: 'col' }, { key: 'op', label: 'is', type: 'select', options: [['<', 'less than'], ['>', 'more than'], ['before', 'a date before'], ['after', 'a date after'], ['=', 'equal to'], ['!=', 'not equal to'], ['blank', 'blank'], ['notblank', 'not blank']] }, { key: 'b', label: 'Column (or leave and type a value)', type: 'col' }, { key: 'v', label: 'Value', type: 'text' }] },
       { key: 'action', label: 'Rows with problems', type: 'select', def: 'flag', options: [['flag', 'Keep and add an Issues column'], ['drop', 'Remove them']] }],
@@ -7113,11 +6668,19 @@ aspects = 0 to 10`;
           if (n) laterDeaths.push(`${n} row${n > 1 ? 's have' : ' has'} ${t.cols[b]} after ${t.cols[a]}. This can be correct (a death found later), so these are not listed as issues; check that follow-up was updated.`);
         }
       }
-      const ranged = [], unranged = []; const RG = P.ranges ? parseRanges(P.ranges) : [];
+      let ownNote = ''; const ranged = [], unranged = []; const RG = P.ranges ? parseRanges(P.ranges) : [];
+      if (I.list) { // your own ranges: they win over a built-in range for the same column
+        const L = I.list, jn = RT.ci(L, P.lname), jl = RT.ci(L, P.llo), jh = RT.ci(L, P.lhi); if (jn < 0 || jl < 0 || jh < 0) throw new Error('Choose the name, lowest and highest columns of your allowed ranges.');
+        let ok = 0; const bad = [];
+        L.rows.forEach((r, i) => { const nm = nameWords(RT.str(r[jn])), a = RT.num(r[jl]), b = RT.num(r[jh]); if (!nm.trim() && RT.blank(r[jl]) && RT.blank(r[jh])) return; if (!nm.trim() || a == null || b == null || a > b) { bad.push(i + 1); return; } RG.push({ names: [nm], spans: [[a, b]], mine: true }); ok++; });
+        if (!ok) throw new Error('Your allowed ranges have no row with a name, a lowest and a highest number.');
+        ownNote = `Your allowed ranges: ${ok} read and used before the built-in ones.${bad.length ? ` ${bad.length} row${bad.length > 1 ? 's were' : ' was'} not usable (no name, no number, or lowest above highest): row ${bad.slice(0, 10).join(', ')}.` : ''}`;
+      }
       if (RG.length) t.cols.forEach((c, j) => {
-        if (j === iid || dcols.includes(j) || /change|diff|delta|loss|gain|z.?score|percentile|variab|date|time|unit|categor|class|method|source/i.test(c)) return;
+        const mine = RG.some((g) => g.mine && g.names.includes(nameWords(c)));
+        if (j === iid || dcols.includes(j) || !mine && /change|diff|delta|loss|gain|z.?score|percentile|variab|date|time|unit|categor|class|method|source/i.test(c)) return;
         const keys = [nameWords(c), nameWords(String(c).replace(/([a-z])([A-Z])/g, '$1 $2'))]; let best = null, len = 0;
-        for (const g of RG) for (const n of g.names) if (n.length > len && keys.some((k) => k.includes(n))) { best = g; len = n.length; } // the most specific words win
+        for (const g of RG) for (const n of g.names) { const w = n.length + (g.mine ? 1e6 : 0); if (w > len && keys.some((k) => k.includes(n))) { best = g; len = w; } } // the most specific words win
         const vals = t.rows.map((r) => RT.num(r[j]));
         if (!best) { if (!/^age\b|age.?(at|years)|mrn|\bid\b/i.test(c) && vals.some((v) => v != null)) unranged.push(c); return; }
         const spanText = best.spans.map(([a, b]) => `${a} to ${b}`).join(' or '); ranged.push(`${c} (${spanText})`);
@@ -7147,6 +6710,7 @@ aspects = 0 to 10`;
       if (unreadable.length) nts.push(unreadable.join('. ') + '.');
       nts.push(...laterDeaths);
       const few = (l) => l.slice(0, 15).join(', ') + (l.length > 15 ? ` and ${l.length - 15} more` : '');
+      if (ownNote) nts.push(ownNote);
       if (ranged.length) nts.push(`Ranges checked: ${few(ranged)}.`);
       if (RG.length && unranged.length) nts.push(`Number columns with no range, so not checked: ${few(unranged)}. Add a line under "Allowed ranges" to check them.`);
       if (plannedHits) nts.push(`${plannedHits} future date${plannedHits > 1 ? 's are' : ' is'} in columns whose name suggests a planned date (next, due, scheduled...). They are listed as issues (open choice, not yet decided).`);
@@ -7225,16 +6789,38 @@ aspects = 0 to 10`;
     },
   });
   // medication normalizer shared with exposure and adherence tools
-  function medNormalizer(customText) {
+  function ownDrugs(L, P) {
+    if (!L) return null;
+    const c = (k) => (P[k] ? RT.ci(L, P[k]) : -1), jn = c('lname'), jg = c('lgen'), jc = c('lcls'), jr = c('lgrp');
+    if (jn < 0 && jg < 0) throw new Error('Choose the name column or the generic name column of your drug list.');
+    const out = [], seen = new Map(); let skipped = 0, clash = 0; const s = (r, j) => (j < 0 || RT.blank(r[j]) ? '' : RT.str(r[j]).trim());
+    for (const r of L.rows) {
+      const nm = s(r, jn), gen = (jg < 0 ? '' : s(r, jg)).toLowerCase(), names = nm.split(/[,;\n]/).map((x) => x.trim()).filter(Boolean);
+      if (jg >= 0 ? !gen : !names.length) { skipped++; continue; }
+      const cls = s(r, jc), group = s(r, jr) || cls;
+      for (const x of jg >= 0 ? [...names, gen] : names) { const k = x.toLowerCase(), v = { generic: gen || k, cls, group }; if (seen.has(k)) { if (seen.get(k) !== v.generic) clash++; continue; } seen.set(k, v.generic); out.push([k, v]); }
+    }
+    if (!out.length) throw new Error('Your drug list has no names in the chosen columns.');
+    return { entries: out, note: `Your drug list: ${out.length.toLocaleString('en-US')} names read and checked before the built-in list.${skipped ? ` ${skipped} row${skipped > 1 ? 's' : ''} with no ${jg >= 0 ? 'generic name' : 'name'} skipped.` : ''}${clash ? ` ${clash} name${clash > 1 ? 's are' : ' is'} listed with two different generic names; the first was used.` : ''}` };
+  }
+  function medNormalizer(customText, own) {
     const idx = new Map(); const add = (k, v) => { k = k.toLowerCase().trim(); if (k && !idx.has(k)) idx.set(k, v); };
     for (const l of RT.lines(customText)) { const m = l.match(/^(.*?)\s*=\s*([^|]*)(?:\|([^|]*))?(?:\|(.*))?$/); if (m) add(m[1], { generic: m[2].trim().toLowerCase(), cls: (m[3] || '').trim(), group: (m[4] || m[3] || '').trim() }); } // M8: name = generic | class | group
+    const listed = new Set(), ownIdx = new Map();
+    if (own) { // a row with no class or group takes them from the built-in list when the generic name is there
+      const built = new Map(REF.DRUGS.split('\n').map((l) => l.split('|')).map(([g, cls, group]) => [g, { cls, group }]));
+      for (const [k, v0] of own.entries) { const b = !v0.cls && !v0.group && built.get(v0.generic); const v = b ? { ...v0, ...b } : v0; add(k, v); listed.add(k); ownIdx.set(k, v); }
+    }
     for (const l of REF.DRUGS.split('\n')) { const [g, cls, grp, br] = l.split('|'); const v = { generic: g, cls, group: grp }; add(g, v); if (g.includes('/')) add(g.split('/').reverse().join('/'), v); for (const b of (br || '').split(',')) add(b, v); } // M3: a listed combination in either order
-    const keys = [...idx.keys()].sort((a, b) => b.length - a.length); const single = keys.filter((k) => !k.includes('/')), combos = keys.filter((k) => k.includes('/'));
+    const allKeys = [...idx.keys()].sort((a, b) => b.length - a.length);
+    // a listed name can only be in a text that has its first word, so a long list stays quick: only those names are tried, longest first
+    const TOK = /[\p{L}0-9]+/gu, TOKA = /[a-z0-9]+/g, byWord = new Map(); allKeys.forEach((k, q) => { const w = (k.match(TOK) || [])[0]; if (w) (byWord.get(w) || byWord.set(w, []).get(w)).push(q); });
+    const near = (s) => { const at = []; for (const w of new Set([...(s.match(TOK) || []), ...(s.match(TOKA) || [])])) if (byWord.has(w)) for (const q of byWord.get(w)) at.push(q); return at.sort((a, b) => a - b).map((q) => allKeys[q]); };
     const names = () => [...idx].filter(([k]) => /^\p{L}+$/u.test(k)); const cache = new Map(); const LET = /[\p{L}0-9]/u;
     const findWord = (m, k) => { let at = m.indexOf(k); while (at >= 0) { if (!LET.test(m[at - 1] || ' ') && !LET.test(m[at + k.length] || ' ')) return at; at = m.indexOf(k, at + 1); } return -1; };
     const norm = (raw) => {
       const s = RT.lc(raw); if (!s) return {}; if (cache.has(s)) return cache.get(s);
-      let v = idx.get(s), parts = null;
+      let v = idx.get(s), parts = null; const keys = near(s), single = keys.filter((k) => !k.includes('/')), combos = keys.filter((k) => k.includes('/'));
       if (!v) {
         const sc = ' ' + s.replace(/\s*[-+&]\s*/g, '/').replace(/[^\p{L}0-9/ ]/gu, ' ').replace(/\s*\/\s*/g, '/').replace(/\s+/g, ' ') + ' ';
         const ck = combos.find((x) => sc.includes(' ' + x + ' ')); if (ck) v = idx.get(ck); // M3: "carbidopa-levodopa" = levodopa/carbidopa
@@ -7271,7 +6857,9 @@ aspects = 0 to 10`;
       const o = v ? { ...v, matched: true, ...(parts ? { parts } : {}), ...(v.combo || v.generic.includes('/') ? { combo: true } : {}) } : { generic: '', cls: '', group: '', matched: false };
       cache.set(s, o); return o;
     };
-    norm.names = names; return norm;
+    norm.names = () => { const a = names(); return a.length > 5000 ? a.filter(([k]) => !listed.has(k)) : a; }; // spelling help stays quick with a very long list
+    norm.own = (raw) => ownIdx.get(RT.lc(raw).trim()); norm.inGroup = (w) => { const x = RT.lc(w).trim(); return [...new Set([...ownIdx.values()].filter((v) => x && (v.cls.toLowerCase() === x || v.group.toLowerCase() === x)).map((v) => v.generic))]; };
+    return norm;
   }
   RT.medNormalizer = medNormalizer;
   // M1, M5: "three times daily", "every 8 hours", "every other day"; the more specific wordings come before "daily"
@@ -7288,11 +6876,11 @@ aspects = 0 to 10`;
   RT.tool({
     id: 'medsnorm', group: 'clean', name: 'Medication normalizer', icon: 'pill',
     desc: 'Maps brand names to generic names (Eliquis → apixaban), adds drug class and group (DOAC, statin, antiplatelet...), and reads dose, frequency and daily dose from text like "5 mg BID".',
-    inputs: [{ key: 'main', label: 'Medication list' }],
+    inputs: [{ key: 'main', label: 'Medication list' }, DRUGLIST],
     params: [{ key: 'col', label: 'Medication name column', type: 'col', guess: [...DRUGCOL, /description/i], not: NOTDRUG, need: true }, { key: 'sig', label: 'Dose or instructions column (optional)', type: 'col', guess: /sig|dose|instruction|strength|direction/i },
-      { key: 'custom', label: 'Your own mappings: name = generic | class | group', type: 'textarea', def: '', help: 'Checked first. Example: ASA 81 = aspirin | Antiplatelet | Antithrombotic (the group is optional; without it the class is used)' }],
+      { key: 'custom', label: 'Your own mappings: name = generic | class | group', type: 'textarea', def: '', help: 'Checked first. Example: ASA 81 = aspirin | Antiplatelet | Antithrombotic (the group is optional; without it the class is used)' }, ...drugListParams()],
     run(I, P) {
-      const t = RT.copy(I.main), j = RT.ci(t, P.col), js = RT.ci(t, P.sig), norm = medNormalizer(P.custom);
+      const t = RT.copy(I.main), j = RT.ci(t, P.col), js = RT.ci(t, P.sig), own = ownDrugs(I.list, P), norm = medNormalizer(P.custom, own);
       const G = [], C = [], Gr = [], D = [], U = [], F = [], DD = [], PR = [], NT = [], DN = []; const un = new Map(); const byGroup = new Map();
       // shared fix H (Tool 12 M4), flag only: text that says the drug is not taken is marked; the drug is still mapped as before
       const NOTTAKEN = /\b(allerg\w*|intoleran\w*|stopped|discontinued|d\/c'?d|held|on hold|not taking|no longer|refused|declined|never took)\b|^\s*no\s+\w/i;
@@ -7325,7 +6913,8 @@ aspects = 0 to 10`;
       if (nDiff) nts.push(RT.note(`${nDiff} row${nDiff > 1 ? 's give' : ' gives'} a different dose in the name and the instructions. The instructions were used; see "Dose note".`));
       if (nRange) nts.push(RT.note(`${nRange} row${nRange > 1 ? 's give' : ' gives'} a dose range, so no daily dose was worked out.`));
       if (nLiquid) nts.push(RT.note(`${nLiquid} row${nLiquid > 1 ? 's are' : ' is'} liquid doses (ml or a concentration). Their daily dose is in ml, not mg, so don't add them to mg doses (open choice, not yet decided).`));
-      nts.push(RT.note(`The built-in list has ${nDrugs} drugs common in neurology and vascular research, not a full formulary. Add others as your own mappings.`));
+      if (own) nts.push(RT.note(own.note));
+      nts.push(RT.note(`The built-in list has ${nDrugs} drugs common in neurology and vascular research, not a full formulary. Load your own drug list under Tables, or add single names as your own mappings.`));
       return { table: t, extras: un.size ? [{ name: 'Not recognised', table: RT.table(['Medication text', 'Rows', 'Close spelling (paste into "Your own mappings" if right)'], [...un].sort((a, b) => b[1] - a[1]).map(([x, n]) => [x, n, sugg.get(x) || ''])) }] : [],
         report: [RT.tiles([[matched, 'rows recognised'], [un.size, 'names not recognised'], [blanks, 'blank rows']]), RT.bars('Rows per drug group', [...byGroup].sort((a, b) => b[1] - a[1])), ...nts] };
     },
@@ -7744,16 +7333,26 @@ if (negHits) notes.push(`Rule ${k + 1}: ${negHits} matching row${negHits > 1 ? '
   RT.tool({
     id: 'textmine', group: 'clinical', name: 'Report text miner', icon: 'search',
     desc: 'Reads radiology or clinical report text and pulls findings such as microbleed count, Fazekas grade, siderosis, hemorrhage, infarcts and aneurysm size. "No microbleeds" counts as absent; "possible microbleed" and "cannot exclude microbleeds" as uncertain.',
-    inputs: [{ key: 'main', label: 'Reports (one row per report)' }],
+    inputs: [{ key: 'main', label: 'Reports (one row per report)' }, { key: 'list', label: 'Your findings list (optional: finding, words to look for)', need: false }],
     params: [{ key: 'text', label: 'Report text column', type: 'col', guess: /text|impression|finding|narrative|note|report/i, not: /date|time|mrn|\bid\b|number/i, need: true },
       { key: 'find', label: 'Findings to look for', type: 'multi', def: ['cmb', 'css', 'ich', 'fazekas', 'lacune', 'aneurysm'], options: Object.entries(FINDINGS).map(([k, v]) => [k, v.name]) },
       { key: 'custom', label: 'Your own findings: Name: term, term', type: 'textarea', def: '', help: 'Example  Cavernoma: cavernoma, cavernous malformation' },
+      { key: 'lname', label: 'Findings list: finding', type: 'col', of: 'list', ifIn: 'list', guess: /finding|name|label|concept/i }, { key: 'lterms', label: 'Findings list: words to look for', type: 'col', of: 'list', ifIn: 'list', guess: /term|word|synonym|keyword|phrase/i, help: 'Separate words with commas, or give one word per row. Leave empty to look for the finding name itself.' },
       { key: 'hist', label: '"History of" or "prior" findings', type: 'select', def: 'own', options: [['own', 'Their own answer: History'], ['present', 'Count as Present']] },
       { key: 'snip', label: 'Add the sentence each finding came from', type: 'bool', def: true }],
     run(I, P) {
       const t = RT.copy(I.main), j = RT.ci(t, P.text);
       const list = (P.find || []).map((k) => FINDINGS[k]).filter(Boolean);
       for (const l of RT.lines(P.custom)) { const m = l.match(/^([^:]+):(.*)$/); if (m) list.push({ name: m[1].trim(), terms: m[2].split(',').map((x) => x.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).filter(Boolean) }); }
+      let ownNote = '';
+      if (I.list) {
+        const jn = RT.ci(I.list, P.lname), jw = P.lterms ? RT.ci(I.list, P.lterms) : -1; if (jn < 0) throw new Error('Choose the finding column of your findings list.');
+        const by = new Map(); let last = ''; // a blank finding under a filled one belongs to it (one word per row)
+        for (const r of I.list.rows) { const nm = RT.blank(r[jn]) ? last : RT.str(r[jn]).trim(); if (!nm) continue; last = nm; const f = by.get(nm.toLowerCase()) || by.set(nm.toLowerCase(), { name: nm, w: new Set() }).get(nm.toLowerCase()); if (jw >= 0) RT.str(r[jw]).split(/[,;\n]/).map((x) => x.trim()).filter(Boolean).forEach((x) => f.w.add(x)); }
+        if (!by.size) throw new Error('Your findings list has no findings in the chosen column.');
+        for (const f of by.values()) list.push({ name: f.name, terms: (f.w.size ? [...f.w] : [f.name]).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) });
+        ownNote = `Your findings list: ${by.size} finding${by.size > 1 ? 's' : ''} read.`;
+      }
       if (!list.length) throw new Error('Pick at least one finding.');
       const summary = [];
       for (const f of list) {
@@ -7767,7 +7366,7 @@ if (negHits) notes.push(`Rule ${k + 1}: ${negHits} matching row${negHits > 1 ? '
         summary.push([f.name, ...['present', 'uncertain', 'history', 'absent', ''].map((s) => res.filter((x) => x.status === s).length)]);
       }
       return { table: t, extras: [{ name: 'Findings summary', table: RT.table(['Finding', 'Present', 'Uncertain', 'History', 'Absent', 'Not mentioned'], summary) }],
-        report: [{ type: 'stack', title: 'Reports by result', rows: summary, keys: ['Present', 'Uncertain', 'History', 'Absent', 'Not mentioned'] }, RT.note((P.hist === 'present' ? '"History of" or "prior" findings count as Present, as you chose. ' : '"History of" or "prior" findings are marked History, not Present. ') + 'A family history counts as Absent. "Likely" and "probable" count as Uncertain; when a sentence gives more than one microbleed count, the largest is kept (marked).'), RT.note('Rule-based reading, not a trained model. Check a random sample by hand (the chart review sampler is on the list) and report its agreement before using the columns in a paper.')] };
+        report: [{ type: 'stack', title: 'Reports by result', rows: summary, keys: ['Present', 'Uncertain', 'History', 'Absent', 'Not mentioned'] }, ...(ownNote ? [RT.note(ownNote)] : []), RT.note((P.hist === 'present' ? '"History of" or "prior" findings count as Present, as you chose. ' : '"History of" or "prior" findings are marked History, not Present. ') + 'A family history counts as Absent. "Likely" and "probable" count as Uncertain; when a sentence gives more than one microbleed count, the largest is kept (marked).'), RT.note('Rule-based reading, not a trained model. Check a random sample by hand (the chart review sampler is on the list) and report its agreement before using the columns in a paper.')] };
     },
   });
 
@@ -8243,7 +7842,7 @@ if (negHits) notes.push(`Rule ${k + 1}: ${negHits} matching row${negHits > 1 ? '
   RT.tool({
     id: 'deid', group: 'setup', name: 'De-identifier', icon: 'shield',
     desc: 'Replaces MRNs with study IDs, shifts dates by a fixed random number of days per patient, drops identifier columns, groups ages over 89 as "90+" and scrubs names, numbers and emails from free text. The key is kept as a separate table.',
-    inputs: [{ key: 'main', label: 'Table' }, { key: 'other', label: 'Earlier key (optional, keeps the same study IDs)', need: false }],
+    inputs: [{ key: 'main', label: 'Table' }, { key: 'other', label: 'Earlier key (optional, keeps the same study IDs)', need: false }, { key: 'list', label: 'Your list of names to remove (optional: staff, relatives, places)', need: false }],
     // Dec 2026 audit fixes I1-I10: see tool-audits/23-deidentifier-and-shared-fixes-report.md
     params: [{ key: 'mrn', label: 'Patient ID column', type: 'col', guess: MRN, need: true }, { key: 'prefix', label: 'Study ID prefix', type: 'text', def: 'S' },
       { key: 'drop', label: 'Columns to remove', type: 'cols', emptyOk: true, guess: /name|address|street|city|phone|fax|email|ssn|social|zip|postal|accession|contact|birth|\bdob\b|insurance|member|account|acct|encounter|\bcsn\b|\bfin\b|visit.?(id|no|number)|license|licence|passport|device|serial|\bip\b|url|photo/i, not: /\blab|test|drug|medication|site|scale/i },
@@ -8251,6 +7850,7 @@ if (negHits) notes.push(`Rule ${k + 1}: ${negHits} matching row${negHits > 1 ? '
       { key: 'keyShift', label: 'Earlier key: patients with no date shift in it', type: 'select', def: 'stop', options: [['stop', 'Stop and tell me'], ['new', 'Give them a new shift (their dates will differ from earlier exports)']] },
       { key: 'scrub', label: 'Free-text columns to scrub', type: 'cols', emptyOk: true, guess: /note|comment|text|report|impression|narrative/i },
       { key: 'names', label: 'Name columns (these names are removed from the free text)', type: 'cols', emptyOk: true, guess: PERSON, not: NOTPERSON },
+      { key: 'lname', label: 'Names to remove: columns', type: 'cols', of: 'list', ifIn: 'list', guess: /name|person|staff|doctor|physician|provider|place|clinic|hospital/i, help: 'Removed from the free text of every patient. A row with one word (Patel) removes that word anywhere; a row with two or more (Ana Patel) removes them only where they stand together.' },
       { key: 'keepUnits', label: 'Free text: keep numbers followed by a clinical unit (15 mL, 7 mm) and blood pressures', type: 'bool', def: false }],
     run(I, P) {
       const t = I.main, jm = RT.ci(t, P.mrn); const key = new Map();
@@ -8296,7 +7896,14 @@ if (negHits) notes.push(`Rule ${k + 1}: ${negHits} matching row${negHits > 1 ? '
         if (m) { const o = ownOf.get(m) || ownOf.set(m, new Set()).get(m); ps.forEach((x) => o.add(x)); }
         for (let a = 0; a < ps.length; a++) for (let b = a + 1; b < ps.length; b++) pairs.add(ps[a] + ' ' + ps[b]);
       }
-      const NONE = new Set();
+      const NONE = new Set(), listed = new Set(); let nListed = 0;
+      if (I.list) {
+        const js = (P.lname || []).map((c) => RT.ci(I.list, c)).filter((j) => j >= 0); if (!js.length) throw new Error('Choose the column that holds the names in your list of names to remove.');
+        if (!scrub.size) throw new Error('A list of names to remove is loaded, but no free-text column is chosen to remove them from.');
+        for (const r of I.list.rows) { const ps = [...new Set(js.flatMap((j) => nameParts(r[j])))].slice(0, 12); if (!ps.length) continue; nListed++; if (ps.length === 1) listed.add(ps[0]); for (let a = 0; a < ps.length; a++) for (let b = a + 1; b < ps.length; b++) pairs.add(ps[a] + ' ' + ps[b]); }
+        if (!nListed) throw new Error('Your list of names to remove has no names in the chosen column.');
+      }
+      const ownSet = (m) => { const o = ownOf.get(m) || NONE; return listed.size ? { has: (k) => o.has(k) || listed.has(k) } : o; };
       const notShifted = []; const blankSet = new Set(blankRows);
       const rows = [];
       t.rows.forEach((r, i) => {
@@ -8306,7 +7913,7 @@ if (negHits) notes.push(`Rule ${k + 1}: ${negHits} matching row${negHits > 1 ? '
           if (j === jm) return k.id; const v = r[j];
           if (P.shift && dinfo.has(j)) { const di = dinfo.get(j); if (RT.blank(v)) return v; const d = readD(v, di.order); if (d == null) { di.notShifted++; if (notShifted.length < 5000) notShifted.push([i + 1, t.cols[j], RT.str(v)]); return v; } di.shifted++; return RT.iso(d + k.sh * RT.DAY, RT.hasTime(v)); }
           if (ageJ.has(j)) { const o = over89(v, ageJ.get(j)); if (o === 1) { nAge++; return '90+'; } if (o === 2) nOdd++; }
-          if (scrub.has(j)) { const x = E.scrubText(v, { keepUnits: !!P.keepUnits }); if (!pairs.size && !ownOf.size || RT.blank(x)) return x; const [y, n] = scrubNames(x, ownOf.get(RT.mrn(r[jm])) || NONE, pairs); nNames += n; return y; }
+          if (scrub.has(j)) { const x = E.scrubText(v, { keepUnits: !!P.keepUnits }); if (!pairs.size && !ownOf.size && !listed.size || RT.blank(x)) return x; const [y, n] = scrubNames(x, ownSet(RT.mrn(r[jm])), pairs); nNames += n; return y; }
           return v;
         }));
       });
@@ -8325,7 +7932,8 @@ if (negHits) notes.push(`Rule ${k + 1}: ${negHits} matching row${negHits > 1 ? '
       if (noShift && P.shift) notes.push(`${noShift} patient${noShift > 1 ? 's' : ''} from the earlier key had no date shift and got a new one; their dates differ from earlier exports. The new shifts are in the key.`);
       if (nAge) notes.push(`${nAge} age${nAge > 1 ? 's' : ''} over 89 ${nAge > 1 ? 'were' : 'was'} changed to "90+" in ${[...ageJ.keys()].map((j) => t.cols[j]).join(', ')}. HIPAA Safe Harbor does not allow exact ages over 89.`);
       if (nOdd) notes.push(`${nOdd} age value${nOdd > 1 ? 's are' : ' is'} above 130 years, so ${nOdd > 1 ? 'they look' : 'it looks'} like a missing-value code or an error and ${nOdd > 1 ? 'were' : 'was'} left as written. Check ${nOdd > 1 ? 'them' : 'it'} before sharing.`);
-      if (nameJ.length) notes.push(`${nNames} name${nNames === 1 ? '' : 's'} from ${nameJ.map((j) => t.cols[j]).join(', ')} ${nNames === 1 ? 'was' : 'were'} replaced with [name] in the free text. Misspelled names, nicknames and people not in those columns can remain.`);
+      if (nListed) notes.push(`Your list of names to remove: ${nListed} rows read. ${nNames} name${nNames === 1 ? '' : 's'} in all ${nNames === 1 ? 'was' : 'were'} replaced with [name].`);
+      if (nameJ.length) notes.push(`${nNames} name${nNames === 1 ? '' : 's'} from ${nameJ.map((j) => t.cols[j]).join(', ')}${nListed ? ' and your list' : ''} ${nNames === 1 ? 'was' : 'were'} replaced with [name] in the free text. Misspelled names, nicknames and people not in those columns can remain.`);
       else if (scrub.size) notes.push('No name column was chosen, so patient names could not be looked for in the free text. Choose one under "Name columns" if the table has it.');
       if (drop.size) notes.push(`Columns removed: ${[...drop].map((j) => t.cols[j]).join(', ')}.`);
       const maybe = keepJ.filter((j) => j !== jm && /name|address|phone|email|zip|birth|dob|insurance|account|ssn|mrn|record/i.test(t.cols[j])); if (maybe.length) notes.push(`Kept, but the name suggests an identifier: ${maybe.map((j) => t.cols[j]).join(', ')}. Remove them if they identify patients.`);
@@ -8525,17 +8133,20 @@ if (negHits) notes.push(`Rule ${k + 1}: ${negHits} matching row${negHits > 1 ? '
       return { table: RT.table(['Kind', 'Level', 'What', 'Where'], out), report: [RT.tiles([[nAcr, 'acronyms defined'], [nRefs, 'references in the list'], [(by.get('Problem') || []).length, 'problems'], [(by.get('Check') || []).length + (by.get('Style') || []).length, 'to check']]), RT.note('This page works offline, so it cannot look DOIs up or check retraction databases. Run the final list through your reference manager\'s retraction alerts (Zotero and EndNote have them) or Retraction Watch.')] };
     },
   });
-  // Tool 27 (Figure data check): the figure engine's reader (sgs adapter) is held for the project owner's decision, so TAL flags where its own
-  // readers disagree with the engine instead of changing how the engine reads the table. Levels are shown in natural order (G6).
+  // Figure data check: the figure engine reads a table through this reader, so figures and tools agree on what is missing, a number, a date or an ID.
+  RT.figReader = {
+    isMissing: (v) => RT.blank(v) || (typeof v === 'number' && isNaN(v)) || (typeof v === 'string' && /^(\.|na|n\/a|nan|null)$/i.test(v.trim())),
+    toNumber: RT.num, isId: RT.isIdCol, hasTime: (v) => RT.hasTime(v), isDateColumn: (vals) => RT.isDateCol({ rows: vals.map((v) => [v]) }, 0),
+  };
   RT.natSort = (a) => [...a].sort((x, y) => String(x).localeCompare(String(y), undefined, { numeric: true, sensitivity: 'base' }));
+  // what to look at before plotting: text left out of a number column, "Unknown" levels, repeated IDs, unreadable dates
   RT.figFlags = (t, ref) => (ref.columns || []).map((c) => {
-    const j = t.cols.indexOf(c.name); if (j < 0) return '';
-    const vals = t.rows.map((r) => r[j]), filled = vals.filter((v) => !RT.blank(v)); const f = [];
-    if (RT.isIdCol(c.name) && c.role !== 'id') { const rep = new Set(filled.map((v) => RT.str(v).trim())).size < filled.length; f.push(`the name says ID${rep ? ' (values repeat: long format)' : ''}, but the figure engine reads it as ${c.role}`); } // G1, G2
-    if (c.role !== 'date' && RT.isDateCol(t, j)) f.push(`TAL reads these as dates${filled.some((v) => RT.hasTime(v)) ? ' with times' : ''}, but the figure engine reads them as ${c.role}${c.levels ? ` (${c.levels.length} levels)` : ''}`); // G3
-    const mw = filled.filter((v) => /^(\.|na|n\/a)$/i.test(RT.str(v).trim()) && !/^(NA)$/.test(RT.str(v).trim())); if (mw.length) f.push(`${mw.length} entr${mw.length > 1 ? 'ies' : 'y'} written ${[...new Set(mw.map((v) => `"${RT.str(v).trim()}"`))].join(', ')} ${mw.length > 1 ? 'are' : 'is'} counted as values, not missing`); // G4
+    const j = t.cols.indexOf(c.name); if (j < 0) return ''; const vals = t.rows.map((r) => r[j]).filter((v) => !RT.figReader.isMissing(v)), f = [];
+    if (c.repeats) f.push('IDs repeat: more than one row per patient, so count patients, not rows');
+    if (c.nNonNumeric) { const m = new Map(); vals.filter((v) => RT.num(v) == null).forEach((v) => { const k = RT.str(v).trim(); m.set(k, (m.get(k) || 0) + 1); }); f.push(`text left out of the numbers: ${RT.listCounts([...m])}`); }
+    if (c.role === 'date') { const bad = vals.filter((v) => !RT.dateText(v)); if (bad.length) f.push(`${bad.length} entr${bad.length > 1 ? 'ies are' : 'y is'} not a readable date (${[...new Set(bad.map((v) => `"${RT.str(v).trim()}"`))].slice(0, 4).join(', ')})`); }
     const unk = (c.levels || []).filter((l) => /^(unknown|unk|not recorded|not known|missing|declined)$/i.test(String(l).trim())); if (unk.length) f.push(`level${unk.length > 1 ? 's' : ''} ${unk.map((l) => `"${l}"`).join(', ')} ${unk.length > 1 ? 'are' : 'is'} kept as a category`);
-    if (c.role === 'categorical') { const tx = RT.textInNumbers(vals, 0.5); if (tx && tx.length <= 5) f.push(`mostly numbers, but text (${RT.listCounts(tx)}) made every number a level`); } // G5
+    if (c.role === 'categorical' && c.levels.length > 30) f.push(`${c.levels.length} different values: probably free text, not a category`);
     return f.join('; ');
   });
   if (typeof module !== 'undefined' && module.exports) module.exports = RT;
@@ -9156,7 +8767,7 @@ if (negHits) notes.push(`Rule ${k + 1}: ${negHits} matching row${negHits > 1 ? '
       d.columns.forEach(function (c, i) {
         var p = '$.columns[' + i + ']';
         if (!check(v, c, p, 'object')) return;
-        keys(v, c, p, ['name', 'role', 'detectedRole', 'nMissing', 'nNonNumeric', 'levels', 'coding', 'label', 'unit']);
+        keys(v, c, p, ['name', 'role', 'detectedRole', 'nMissing', 'nNonNumeric', 'levels', 'coding', 'label', 'unit', 'repeats', 'hasTime']);
         if (need(v, c, p, 'name', 'string')) { if (seen[c.name]) v.err(p + '.name', 'duplicate column "' + c.name + '"'); seen[c.name] = 1; }
         need(v, c, p, 'role', ROLES); need(v, c, p, 'nMissing', 'count'); opt(v, c, p, 'nNonNumeric', 'count');
         opt(v, c, p, 'levels', 'strings'); opt(v, c, p, 'label', 'text'); opt(v, c, p, 'unit', 'text');
@@ -9453,15 +9064,24 @@ if (negHits) notes.push(`Rule ${k + 1}: ${negHits} matching row${negHits > 1 ? '
   var NUM_RE = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
   var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-  function isMissing(v) {
+  /* A host such as TAL can lend its own reader, so a table is read the same way in both:
+     { isMissing(v), toNumber(v), isId(name), isDateColumn(values), hasTime(v) }. Without one, the
+     engine's own rules below apply. The fingerprint always uses the engine's own rules, so it
+     does not depend on the host. */
+  var host = null;
+  function useReader(r) { host = r || null; }
+  function isMissing(v) { return host ? !!host.isMissing(v) : ownMissing(v); }
+  function toNumber(v) { return host ? (isMissing(v) ? null : host.toNumber(v)) : ownNumber(v); }
+
+  function ownMissing(v) {
     if (v === null || v === undefined) return true;
     if (typeof v === 'number') return isNaN(v);
     if (typeof v === 'string') return MISSING_STRINGS.hasOwnProperty(v.trim());
     return false;
   }
   /* Number or null. Accepts numbers and plain numeric text (no thousands separators). */
-  function toNumber(v) {
-    if (isMissing(v)) return null;
+  function ownNumber(v) {
+    if (ownMissing(v)) return null;
     if (typeof v === 'number') return isFinite(v) ? v : null;
     if (typeof v === 'boolean') return v ? 1 : 0;
     var s = String(v).trim();
@@ -9496,6 +9116,8 @@ if (negHits) notes.push(`Rule ${k + 1}: ${negHits} matching row${negHits > 1 ? '
   function detectRole(name, values) {
     var present = values.filter(function (v) { return !isMissing(v); });
     if (!present.length) return { role: 'empty' };
+    if (host && host.isId(name)) return { role: 'id', repeats: new Set(present.map(function (v) { return String(v).trim(); })).size < present.length };
+    if (host && host.isDateColumn(present)) return { role: 'date', hasTime: present.some(host.hasTime) };
     var nums = present.map(toNumber);
     var allNum = nums.every(function (x) { return x !== null; });
     var distinct = Array.from(new Set(present.map(function (v) { return allNum ? toNumber(v) : String(v); })));
@@ -9505,6 +9127,8 @@ if (negHits) notes.push(`Rule ${k + 1}: ${negHits} matching row${negHits > 1 ? '
        stated reason. Nothing is silently converted. */
     var nNum = nums.filter(function (x) { return x !== null; }).length;
     if (!allNum && nNum >= 0.9 * present.length && nNum >= 3) return { role: 'continuous', nNonNumeric: present.length - nNum };
+    /* With a host reader, a mostly numeric column with up to 5 kinds of text ("90+") also stays a number column. */
+    if (host && !allNum && new Set(nums.filter(function (n) { return n !== null; })).size > 2 && nNum >= 0.5 * present.length && new Set(present.filter(function (v, i) { return nums[i] === null; }).map(function (v) { return String(v).trim(); })).size <= 5) return { role: 'continuous', nNonNumeric: present.length - nNum };
     if (allNum) {
       if (distinct.length <= 2 && distinct.every(function (x) { return x === 0 || x === 1; })) return { role: 'binary', coding: { event: 1, other: 0 } };
       return { role: 'continuous' };
@@ -9519,7 +9143,7 @@ if (negHits) notes.push(`Rule ${k + 1}: ${negHits} matching row${negHits > 1 ? '
      newlines. Missing values become null; numeric text that round-trips exactly
      (so not '01') becomes a number. Row order and column order do not matter. */
   function canonicalValue(v) {
-    if (isMissing(v)) return null;
+    if (ownMissing(v)) return null;
     if (typeof v === 'number') return Object.is(v, -0) ? 0 : v;
     if (typeof v === 'string') {
       var s = v.trim();
@@ -9543,6 +9167,7 @@ if (negHits) notes.push(`Rule ${k + 1}: ${negHits} matching row${negHits > 1 ? '
   function describeTable(table, origin, opts) {
     opts = opts || {};
     checkTable(table);
+    var fp = fingerprint(table);
     var columns = table.cols.map(function (name) {
       var vals = column(table, name);
       var det = detectRole(name, vals);
@@ -9552,14 +9177,16 @@ if (negHits) notes.push(`Rule ${k + 1}: ${negHits} matching row${negHits > 1 ? '
       if (det.levels && (col.role === 'categorical')) col.levels = det.levels;
       if (col.role === 'categorical' && !det.levels) col.levels = Array.from(new Set(vals.filter(function (v) { return !isMissing(v); }).map(String))).sort();
       if (det.coding && col.role === 'binary') col.coding = det.coding;
+      if (det.repeats) col.repeats = true;
+      if (det.hasTime) col.hasTime = true;
       if (det.nNonNumeric) col.nNonNumeric = det.nNonNumeric;
       return col;
     });
     return {
       schema: 'sgs.dataref', schemaVersion: '1.0.0',
-      id: opts.id || 'ds_' + fingerprint(table).value.slice(0, 8),
+      id: opts.id || 'ds_' + fp.value.slice(0, 8),
       origin: origin || { kind: 'toolkit-table', name: null, step: null },
-      fingerprint: fingerprint(table),
+      fingerprint: fp,
       nRows: table.rows.length,
       rowKey: opts.rowKey || 'row_index',
       columns: columns
@@ -9572,7 +9199,7 @@ if (negHits) notes.push(`Rule ${k + 1}: ${negHits} matching row${negHits > 1 ? '
     return column(table, rowKey);
   }
 
-  SGS.data = { isMissing: isMissing, toNumber: toNumber, column: column, detectRole: detectRole,
+  SGS.data = { useReader: useReader, isMissing: isMissing, toNumber: toNumber, column: column, detectRole: detectRole,
     canonicalTable: canonicalTable, fingerprint: fingerprint, describeTable: describeTable,
     rowKeys: rowKeys, checkTable: checkTable };
   if (typeof module !== 'undefined' && module.exports) module.exports = SGS.data;
@@ -11530,28 +11157,6 @@ if (negHits) notes.push(`Rule ${k + 1}: ${negHits} matching row${negHits > 1 ? '
   }
 
 
-  /* harmonizer: one editable table per column */
-  const HOWCLS = { rule: 'ok', typo: 'stale', spelling: 'stale', yours: 'ok', unmatched: 'err', check: 'stale', rare: 'stale' };
-  function mapEditHtml(b) {
-    const HOW = RT.HARM_HOW || {};
-    const top = `<div class="rt-maptop"><p class="small" style="margin:0">Each value below shows what it becomes. Type in any "Becomes" box to change it, or pick from the list; type (blank) to empty it. The results update and your changes are kept with this tool or step.</p>
-      <div class="rt-row"><label class="rt-btn sm">${ic('drop')}Load a mapping file<input type="file" accept=".json,.csv,.tsv,.txt" data-mapload="1" hidden></label><button type="button" class="rt-btn sm" data-mapreset="1">${ic('power')}Undo my changes and templates</button></div></div>`;
-    return top + b.cols.map((c, bi) => {
-      const p = c.profile;
-      const facts = [[p.rows, 'rows'], [p.empty, 'empty'], [p.blankCodes, 'missing codes made blank'], [p.notStated, 'not stated'], [p.unmatched, 'with no match']].filter(([v], i) => i === 0 || v).map(([v, l]) => `${fmtN(v)} ${l}`).join(' · ');
-      const rows = c.rows.map(([raw, n, to, how, why, miss], ri) => `<tr data-mr="${ri}" data-q="${esc(String(raw).toLowerCase())}" class="${miss ? 'miss' : ''}"><td>${esc(raw)}</td><td class="n">${fmtN(n)}</td><td><input class="rt-mapin" data-mapto="${bi}:${ri}" list="rt-dl-${bi}" value="${esc(miss ? '' : to === '' ? '(blank)' : to)}" placeholder="${miss ? 'No match: type a group' : ''}" aria-label="What ${esc(raw)} becomes"></td><td><span class="rt-badge ${HOWCLS[how] || ''}">${esc(HOW[how] || how)}</span><div class="small muted">${esc(why || '')}</div></td></tr>`).join('');
-      return `<details class="rt-map" ${bi < 3 || c.profile.unmatched ? 'open' : ''}><summary><b>${esc(c.col)}</b> <span class="small muted">${esc(c.kindName)} · ${fmtN(p.distinctBefore)} → ${fmtN(p.distinctAfter)} values${p.unmatched ? ` · <span class="rt-err">${fmtN(p.unmatched)} rows with no match</span>` : ''}</span></summary>
-        <div class="rt-maphd"><label class="small">Template <select data-maptpl="${bi}">${tplOptions(b, c)}</select></label><span class="small muted">${esc(c.kindWhy || '')}</span></div>
-        ${tplEditorHtml(c, bi)}
-        <p class="small muted" style="margin:4px 0 8px">${facts}</p>
-        <div class="rt-mapcats">${c.counts.map(([k, n]) => `<span class="rt-in-chip${k === '(no match)' ? ' miss' : ''}">${esc(k)} <b>${fmtN(n)}</b></span>`).join('')}</div>
-        ${c.rows.length > 8 ? `<input class="rt-mapq" data-mapfilter="${bi}" placeholder="Filter values" aria-label="Filter values in ${esc(c.col)}">` : ''}
-        <div class="rt-tw"><table><tr><th>Value as written</th><th>Rows</th><th>Becomes</th><th>How and why</th></tr>${rows}</table></div>
-        <datalist id="rt-dl-${bi}">${[...new Set([...c.cats, ...c.counts.map((x) => x[0]).filter((x) => !/^\(/.test(x))])].map((x) => `<option value="${esc(x)}">`).join('')}<option value="(blank)"></datalist>
-        ${c.more ? `<p class="small muted">Showing the first 300 of ${fmtN(c.rows.length + c.more)} values. All of them are in the Value map tab.</p>` : ''}</details>`;
-    }).join('');
-  }
-
   /* ===== harmonizer, generic flow: pick columns, see groups, edit by tapping ===== */
   const HSEL = {}, HHIST = {}, HREDO = {}, HPICKHINT = { text: '', codes: 'Number codes', numbers: 'Numbers, nothing to group', dates: 'Dates, nothing to group', unique: 'Almost every row is different (IDs or free text)', empty: 'Empty or only missing' };
   const hKeyOf = (b) => b.cols.map((c) => c.col).join('\u0001');
@@ -11805,22 +11410,9 @@ if (negHits) notes.push(`Rule ${k + 1}: ${negHits} matching row${negHits > 1 ? '
   }
   const hHistKey = (box) => (box.dataset.where === 'tool' ? `tool:${S.tool}` : `step:${P.sel}`);
   function hRedraw(box, focusTop) { drawResult(box, box._out, box.dataset.where, box._title); if (focusTop) { const el = box.querySelector('.rt-hg'); if (el) el.scrollIntoView({ block: 'start' }); } }
-  // settings saved before Dec 15: the first edit or approval saves the migrated recipes and a record of the migration in the step.
-  // Every earlier setting is kept in the step as it was, and a copy of the whole original step is kept in the record.
-  function migSeed(box, tg) {
-    const m = box && box._out && box._out.migration;
-    if (!tg || tg.params.recipes || !m || !m.recipes || !Object.keys(m.recipes).length) return;
-    const original = {}; for (const [k, v] of Object.entries(tg.params)) if (k !== 'recipes' && k !== 'migration') original[k] = JSON.parse(JSON.stringify(v === undefined ? null : v));
-    tg.params.migration = { ...JSON.parse(JSON.stringify(m.record)), at: new Date().toISOString(), original };
-    tg.params.recipes = JSON.parse(JSON.stringify(m.recipes));
-    const cols = Array.isArray(tg.params.cols) ? tg.params.cols.slice() : [];
-    for (const c of Object.keys(m.recipes)) if (!cols.some((x) => String(x).toLowerCase() === c.toLowerCase())) cols.push(c);
-    tg.params.cols = cols;
-  }
   function hEdit(el, fn, msg, keepAppr) {
     const box = el.closest('#rt-res,#rt-pres'); const tg = mapTarget(box);
     if (!tg) { toast('Open this step in the pipeline to change it.'); return; }
-    migSeed(box, tg);
     const b = box._out.report.find((x) => x.type === 'groups'); if (!b) return;
     const c = b.cols[hSel(b)];
     const before = JSON.stringify(tg.params.recipes || null);
@@ -11879,67 +11471,12 @@ if (negHits) notes.push(`Rule ${k + 1}: ${negHits} matching row${negHits > 1 ? '
   }
 
   /* harmonizer templates: ready-made ones, the user's own (kept in this browser), and an editor */
-  const MYTPL = 'tal-harm-templates';
-  const myTpls = () => { try { const a = JSON.parse(localStorage.getItem(MYTPL) || '[]'); return Array.isArray(a) ? a.filter((t) => t && Array.isArray(t.cats)) : []; } catch (x) { return []; } };
-  const saveMyTpls = (a) => { try { localStorage.setItem(MYTPL, JSON.stringify(a)); return true; } catch (x) { return false; } };
-  function tplOptions(b, c) {
-    const cur = c.tpl || {}; const mine = myTpls();
-    const isPre = (id) => !c.chosen ? false : cur.id === id && !cur.edited;
-    let h = `<option value="auto" ${!c.chosen ? 'selected' : ''}>Guess from the column (${esc(c.chosen ? 'off' : cur.name || '')})</option><optgroup label="Ready-made">${b.premade.map(([id, l]) => `<option value="pre:${esc(id)}" ${isPre(id) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</optgroup>`;
-    if (mine.length) h += `<optgroup label="My templates">${mine.map((t, i) => `<option value="my:${i}" ${c.chosen && cur.edited && cur.name === t.name ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</optgroup>`;
-    if (c.chosen && cur.edited && !mine.some((t) => t.name === cur.name)) h += `<option value="cur" selected>${esc(cur.name)} (edited, not saved)</option>`;
-    h += `<optgroup label="New"><option value="new:groups">New template from this column's groups</option><option value="new:empty">New empty template</option></optgroup>`;
-    return h;
-  }
-  function tplExamples(c) { const m = new Map(); for (const [raw, n, to] of c.rows) if (to) { if (!m.has(to)) m.set(to, []); m.get(to).push([raw, n]); } return m; }
-  function tplCatRow(cat, ex) {
-    const e = (ex || []).slice(0, 6).map(([r, n]) => `${r} (${fmtN(n)})`).join(', ');
-    return `<div class="rt-tcat" data-tcat data-from="${esc(JSON.stringify(cat.from || []))}"><input data-tc-name value="${esc(cat.name)}" aria-label="Category name" placeholder="Category name"><input data-tc-words value="${esc((cat.words || []).join(', '))}" aria-label="Spellings for ${esc(cat.name)}" placeholder="Other spellings, separated by commas"><button type="button" class="rt-btn sm" data-tcdel="1" aria-label="Remove ${esc(cat.name)}">${ic('power')}Remove</button>${e ? `<div class="small muted rt-tex">In this column: ${esc(e)}</div>` : ''}</div>`;
-  }
-  function tplEditorHtml(c, bi) {
-    const t = c.tpl || { cats: [] }; if (t.base === 'skip') return '';
-    const ex = tplExamples(c);
-    const sel = (key, val, opts) => `<select data-${key}>${opts.map(([v, l]) => `<option value="${esc(v)}" ${String(val || '') === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
-    return `<details class="rt-tpl" ${c.chosen ? 'open' : ''}><summary class="small"><b>Edit this template</b> <span class="muted">${fmtN(t.cats.length)} categories</span></summary>
-      <div class="rt-tplbody" data-tpled="${bi}" data-base="${esc(t.base || '')}" data-std="${esc(t.std || '')}" data-id="${esc(t.id || '')}">
-      <p class="small muted">${t.base ? `The built-in ${esc(t.name.split(':')[0].toLowerCase())} rules still run. Rename a category to change what it is called, give two categories the same name to merge them, and add spellings to catch more values. Spellings you add are checked first.` : 'Each category takes the spellings listed next to it. Case, spacing, accents and small typos are ignored, and a spelling also matches when it appears as whole words inside a value. Give two categories the same name to merge them.'}</p>
-      <label class="small rt-f">Template name<input data-tname value="${esc(t.name || '')}"></label>
-      <div class="rt-tcats">${t.cats.map((cat) => tplCatRow(cat, ex.get(cat.name))).join('')}</div>
-      <div class="rt-row"><button type="button" class="rt-btn sm" data-tcadd="1">${ic('plus')}Add a category</button></div>
-      <div class="rt-tplopts"><label class="small">Values that fit no category ${sel('trest', t.rest, [['', 'Flag them for review'], ['group', 'Group their spellings'], ['keep', 'Keep them as written'], ['Other', 'Call them Other'], ['blank', 'Make them blank']])}</label>
-      <label class="small">Values that fit several categories ${sel('tsev', t.several, [['', t.base === 'race' ? 'Use the race rule above' : 'Pick the best fit'], ['label', 'Give them one label'], ['list', 'List every category']])}</label>
-      <label class="small">Label for several <input data-tsevl value="${esc(t.severalLabel || '')}" placeholder="${t.base === 'race' ? 'More than one race' : 'More than one'}"></label></div>
-      <div class="rt-row"><button type="button" class="rt-btn pri sm" data-tapply="1">${ic('check')}Apply changes</button><button type="button" class="rt-btn sm" data-tsave="1">${ic('save')}Save to my templates</button><button type="button" class="rt-btn sm" data-tfile="1">${ic('save')}Save template file</button><label class="rt-btn sm">${ic('drop')}Load a template file<input type="file" accept=".json" data-tload="${bi}" hidden></label>${myTpls().some((x) => x.name === t.name) ? `<button type="button" class="rt-btn sm" data-tforget="1">${ic('power')}Remove from my templates</button>` : ''}</div>
-      <p class="small muted">My templates are kept in this browser and hold only category names and spellings. Keep patient details out of them.</p></div></details>`;
-  }
-  function readTplEditor(ed) {
-    const cats = [...ed.querySelectorAll('[data-tcat]')].map((r) => ({ name: r.querySelector('[data-tc-name]').value.trim(), from: JSON.parse(r.dataset.from || '[]'), words: r.querySelector('[data-tc-words]').value.split(/[,;\n]/).map((x) => x.trim()).filter(Boolean) })).filter((x) => x.name);
-    const t = RTHarm.tidyTemplate({ name: ed.querySelector('[data-tname]').value.trim() || 'My template', base: ed.dataset.base || null, std: ed.dataset.std || '', id: ed.dataset.id || '', cats, rest: ed.querySelector('[data-trest]').value, several: ed.querySelector('[data-tsev]').value, severalLabel: ed.querySelector('[data-tsevl]').value.trim() });
-    t.edited = true; return t;
-  }
-  function tplFromGroups(c) {
-    const ex = tplExamples(c); const cats = [];
-    for (const [to, list] of ex) { if (cats.length >= 80) break; cats.push({ name: to, from: to === 'Unknown' || /^unknown/i.test(to) ? [to] : [], words: list.map((x) => x[0]).filter((r) => RTHarm.norm(r) !== RTHarm.norm(to)).slice(0, 40) }); }
-    const t = RTHarm.tidyTemplate({ name: `${c.col} template`, base: null, cats, rest: '' }); t.edited = true; return t;
-  }
-  const setTpl = (params, col, t) => { const all = { ...(params.tpl || {}) }; if (t) all[col] = t; else delete all[col]; params.tpl = all; if (params.kinds) { const k = { ...params.kinds }; delete k[col]; params.kinds = k; } };
   function mapTarget(box) {
     const where = box && box.dataset.where;
     if (where === 'tool') { const st = tState(S.tool); return { params: st.params, rerun: () => runToolPage(true) }; }
     if (where === 'step') { const i = stepIndex(P.sel); if (i < 0) return null; const s = P.steps[i]; return { params: s.params, rerun: () => { stale(i); runPipe(i); } }; }
     return null;
   }
-  function mapEdit(el, change) {
-    const box = el.closest('#rt-res,#rt-pres'); const tg = mapTarget(box);
-    if (!tg) { toast('Open this step in the pipeline to change its mapping.'); return; }
-    const blk = box._out.report.find((x) => x.type === 'mapedit');
-    change(tg.params, blk);
-    const focus = el.dataset.mapto; const y = window.scrollY;
-    tg.rerun();
-    window.scrollTo(0, y);
-    if (focus) { const [bi, ri] = focus.split(':').map(Number); const nb = document.querySelector(`#rt-res [data-mapto="${bi}:${ri + 1}"],#rt-pres [data-mapto="${bi}:${ri + 1}"]`); if (nb) nb.focus({ preventScroll: true }); }
-  }
-  const setMap = (params, col, from, to) => { const m = (Array.isArray(params.map) ? params.map : []).filter((r) => !(String(r.col).toLowerCase() === String(col).toLowerCase() && String(r.from) === String(from))); m.push({ col, from, to }); params.map = m; };
   /* ---------------- results ---------------- */
   // Drug at event (Dec 2026): a keep-or-exclude list in the results; Apply writes the choices that differ from the default into the tool's setting and runs again
   function chooseHtml(b) {
@@ -11984,7 +11521,6 @@ if (negHits) notes.push(`Rule ${k + 1}: ${negHits} matching row${negHits > 1 ? '
     if (b.type === 'svg') return `<div><h3 class="rt-h3" style="margin-top:0">${esc(b.title || '')}</h3>${b.svg}</div>`;
     if (b.type === 'copy') return `<div class="rt-copy"><div class="rt-row" style="margin-bottom:6px"><b>${esc(b.title)}</b><span class="rt-sp"></span><button class="rt-btn sm" data-copy="1">${ic('copy')}Copy</button></div><pre>${esc(b.text)}</pre></div>`;
     if (b.type === 'pick') return `<div class="rt-pickbox"><span class="muted small">Recommended test</span><b>${esc(b.main)}</b><div class="small">${esc(b.why || '')}</div><div class="small muted" style="margin-top:4px">Alternative: ${esc(b.alt || '')}</div></div>`;
-    if (b.type === 'mapedit') return mapEditHtml(b);
     if (b.type === 'groups') return hGroupsHtml(b);
     if (b.type === 'choose') return chooseHtml(b);
     if (b.type === 'hpick') return hPickHtml(b);
@@ -12211,12 +11747,20 @@ if (negHits) notes.push(`Rule ${k + 1}: ${negHits} matching row${negHits > 1 ? '
   // second pass: the date setting and the per-column date answers are saved with the pipeline (settings only, no data)
   const dateAnsClean = (o) => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([k, v]) => typeof k === 'string' && (v === 'dmy' || v === 'mdy')));
   function pipeJson() { return JSON.stringify({ kind: 'research-toolkit-pipeline', version: 1, name: P.name, start: S.ws.start, note: 'Settings only. No data is stored in this file.', dateOrder: RT.dateOrder, dateAnswers: dateAnsClean(RT.dateAnswers), steps: P.steps.map((s) => ({ tool: s.tool, off: s.off, inputs: Object.fromEntries(Object.entries(s.inputs).map(([k, v]) => [k, v && v.startsWith('@step:') ? '@step:' + (stepIndex(v.slice(6)) + 1) : v && v.startsWith('@extra:') ? `@extra:${stepIndex(v.split(':')[1]) + 1}:${v.split(':').slice(2).join(':')}` : v])), params: Object.fromEntries(Object.entries(s.params).filter(([k]) => !k.startsWith('__'))) })) }, null, 2); }
+  // harmonizer settings from versions before December 15 are not read any more: only the columns are kept, and the step says so
+  function harmParams(p0, old) {
+    const out = {}; for (const k of ['cols', 'fuzzy', 'num9', 'out', 'recipes', 'oldset']) if (p0[k] !== undefined && !(old && k === 'recipes')) out[k] = p0[k];
+    const on = (v) => (Array.isArray(v) ? v.length > 0 : v && typeof v === 'object' ? Object.keys(v).length > 0 : !!v);
+    const had = old || ['col', 'preset', 'rules', 'custom', 'split', 'tpl', 'kinds', 'map', 'minn'].some((k) => on(p0[k])) || (p0.style && p0.style !== 'words') || p0.unk === 'blank' || (p0.unmatched && p0.unmatched !== 'keep') || (p0.case && p0.case !== 'keep') || (p0.raceStd && p0.raceStd !== '1997');
+    if (had && !out.recipes) { out.oldset = true; if (!(out.cols && out.cols.length) && p0.col) out.cols = [p0.col]; }
+    return out;
+  }
   function loadPipeJson(text) {
     const j = JSON.parse(text); if (j.kind !== 'research-toolkit-pipeline' || !Array.isArray(j.steps)) throw new Error('This file is not a saved pipeline.');
     const OLD = { recode: 'harmonize', 'harmonize-v1': 'harmonize' };
     // DA-8: an Exposure windows step saved with no settings used the older defaults; it keeps the older rules (Drug at event saves "rules" or "drugs")
     for (const x of j.steps) if (x && x.tool === 'exposure' && x.params && typeof x.params === 'object' && x.params.drugs === undefined && x.params.rules === undefined && x.params.look === undefined) x.params.look = 90; else if (x && x.tool === 'exposure' && !x.params) x.params = { look: 90 };
-    const steps = j.steps.filter((x) => x && (OLD[x.tool] || (RT.byId[x.tool] && RT.byId[x.tool].pipe))).map((x) => { const p0 = x.params && typeof x.params === 'object' ? x.params : {}; return { id: uid(), tool: OLD[x.tool] || RT.byId[x.tool].id, off: !!x.off, params: OLD[x.tool] ? { ...p0, legacyTool: x.tool } : p0, inputs: x.inputs && typeof x.inputs === 'object' ? { ...x.inputs } : {} }; });
+    const steps = j.steps.filter((x) => x && (OLD[x.tool] || (RT.byId[x.tool] && RT.byId[x.tool].pipe))).map((x) => { const p0 = x.params && typeof x.params === 'object' ? x.params : {}; return { id: uid(), tool: OLD[x.tool] || RT.byId[x.tool].id, off: !!x.off, params: OLD[x.tool] || x.tool === 'harmonize' ? harmParams(p0, !!OLD[x.tool]) : p0, inputs: x.inputs && typeof x.inputs === 'object' ? { ...x.inputs } : {} }; });
     for (const s of steps) for (const [k, v] of Object.entries(s.inputs)) { if (typeof v !== 'string') { delete s.inputs[k]; continue; } const m = v.match(/^@(step|extra):(\d+)(?::(.*))?$/); if (m) { const ref = steps[+m[2] - 1]; s.inputs[k] = ref ? (m[1] === 'step' ? '@step:' + ref.id : `@extra:${ref.id}:${m[3]}`) : ''; } }
     P.steps = steps; P.results = []; P.name = String(j.name || 'Loaded pipeline').slice(0, 80); P.sel = steps[0] ? steps[0].id : null; P.peek = null;
     if (j.start && S.ws.tables[j.start]) S.ws.start = j.start;
@@ -12264,12 +11808,6 @@ if (negHits) notes.push(`Rule ${k + 1}: ${negHits} matching row${negHits > 1 ? '
     if (d.dsel) { S.dataSel = d.dsel; drawDataPreview(); return; }
     if (d.copy) { const pre = el.closest('.rt-copy').querySelector('pre'); try { await navigator.clipboard.writeText(pre.textContent); toast('Copied.'); } catch (x) { const r = document.createRange(); r.selectNodeContents(pre); getSelection().removeAllRanges(); getSelection().addRange(r); toast('Selected: press Ctrl+C or Cmd+C to copy.'); } return; }
     if (d.file != null) { const box = el.closest('#rt-res,#rt-pres'); const out = box && box._out; const blk = out && out.report.find((b) => b.type === 'files'); const f = blk && blk.files[+d.file]; if (f) await saveBytes(f.name, f.data, f.mime); return; }
-    if (d.tcadd) { const ed = el.closest('[data-tpled]'); const div = document.createElement('div'); div.innerHTML = tplCatRow({ name: '', from: [], words: [] }); ed.querySelector('.rt-tcats').appendChild(div.firstElementChild); ed.querySelector('.rt-tcats [data-tcat]:last-child [data-tc-name]').focus(); return; }
-    if (d.tcdel) { el.closest('[data-tcat]').remove(); return; }
-    if (d.tapply) { const ed = el.closest('[data-tpled]'); const t = readTplEditor(ed); mapEdit(el, (params, blk) => setTpl(params, blk.cols[+ed.dataset.tpled].col, t)); toast('Template applied.'); return; }
-    if (d.tsave) { const ed = el.closest('[data-tpled]'); const t = readTplEditor(ed); const mine = myTpls(); const i = mine.findIndex((x) => x.name === t.name); const keep = { ...t }; delete keep.edited; delete keep.id; if (i >= 0) mine[i] = keep; else mine.push(keep); if (!saveMyTpls(mine)) { toast('This browser would not keep it. Use "Save template file" instead.'); return; } mapEdit(el, (params, blk) => setTpl(params, blk.cols[+ed.dataset.tpled].col, t)); toast(`Saved "${t.name}" to My templates. Pick it from the Template list on any column.`); return; }
-    if (d.tfile) { const ed = el.closest('[data-tpled]'); const t = readTplEditor(ed); await saveBytes(`${t.name.replace(/[^\w-]+/g, '-').toLowerCase() || 'template'}.json`, new TextEncoder().encode(RTHarm.templateToJson(t)), 'application/json'); return; }
-    if (d.tforget) { const ed = el.closest('[data-tpled]'); const name = ed.querySelector('[data-tname]').value.trim(); saveMyTpls(myTpls().filter((x) => x.name !== name)); el.remove(); toast(`Removed "${name}" from My templates. This column keeps using it until you pick another.`); return; }
     if (d.hsel != null || d.hnav) { const box = el.closest('#rt-res,#rt-pres'); const b = box._out.report.find((x) => x.type === 'groups'); HSEL[hKeyOf(b)] = d.hnav ? hSel(b) + +d.hnav : +d.hsel; hRedraw(box, !!d.hnav); return; }
     if (d.hchip) { el.setAttribute('aria-pressed', String(el.getAttribute('aria-pressed') !== 'true')); hMoveBar(el.closest('.rt-hcard')); return; }
     if (d.hselall) { const g = el.closest('.rt-hgrp'); const chips = [...g.querySelectorAll('.rt-hchip')]; const on = !chips.every((x) => x.getAttribute('aria-pressed') === 'true'); chips.forEach((x) => x.setAttribute('aria-pressed', String(on))); hMoveBar(el.closest('.rt-hcard')); return; }
@@ -12297,7 +11835,7 @@ if (negHits) notes.push(`Rule ${k + 1}: ${negHits} matching row${negHits > 1 ? '
     if (d.happrove) { const box = el.closest('#rt-res,#rt-pres'); const b = box._out.report.find((x) => x.type === 'groups'); const si = hSel(b); const c0 = b.cols[si];
       if (!c0.proposal) { const n = c0.validation ? c0.validation.errors.length : 0; toast(n ? `Fix ${n === 1 ? 'the blocking error' : `the ${n} blocking errors`} first.` : 'This column cannot be approved yet.'); return; }
       hEdit(el, () => { const R = RTHarm.tidyRecipe(c0.proposed); R.approved = true; R.approval = c0.proposal; R.history = [...(R.history || []), { rev: R.rev || 0, version: c0.proposal.version, at: c0.proposal.at, note: `Approved on ${c0.proposal.rows} rows`, approved: true }].slice(-20); return R; }, si < b.cols.length - 1 ? `Approved and applied "${c0.col}". Next column.` : `Approved and applied "${c0.col}".`, true); if (si < b.cols.length - 1) { HSEL[hKeyOf(b)] = si + 1; const nb = box._out.report.find((x) => x.type === 'groups'); if (nb) hRedraw(box, true); } return; }
-    if (d.hcopygo) { const card = el.closest('.rt-hcopy'); const to = [...card.querySelectorAll('[data-hcopy]:checked')].map((x) => x.value); if (!to.length) { toast('Tick at least one column.'); return; } const box = el.closest('#rt-res,#rt-pres'); const tg = mapTarget(box); if (!tg) { toast('Open this step in the pipeline to change it.'); return; } migSeed(box, tg); const b = box._out.report.find((x) => x.type === 'groups'); const c = b.cols[hSel(b)]; const hk = hHistKey(box); (HHIST[hk] = HHIST[hk] || []).push(JSON.stringify(tg.params.recipes || null)); const R = RTHarm.tidyRecipe(RTHarm.recipeFrom(c)); const recipes = { ...(tg.params.recipes || {}), [c.col]: R }; for (const col of to) recipes[col] = { ...JSON.parse(JSON.stringify(R)), approved: false, approval: null, history: [], rev: 0, rid: '' }; tg.params.recipes = recipes; const cols = b.cols.map((x) => x.col); for (const col of to) if (!cols.includes(col)) cols.push(col); hSetCols(box, cols); toast(`Used for ${to.length} more ${to.length === 1 ? 'column' : 'columns'}. Check and approve each one.`); return; }
+    if (d.hcopygo) { const card = el.closest('.rt-hcopy'); const to = [...card.querySelectorAll('[data-hcopy]:checked')].map((x) => x.value); if (!to.length) { toast('Tick at least one column.'); return; } const box = el.closest('#rt-res,#rt-pres'); const tg = mapTarget(box); if (!tg) { toast('Open this step in the pipeline to change it.'); return; } const b = box._out.report.find((x) => x.type === 'groups'); const c = b.cols[hSel(b)]; const hk = hHistKey(box); (HHIST[hk] = HHIST[hk] || []).push(JSON.stringify(tg.params.recipes || null)); const R = RTHarm.tidyRecipe(RTHarm.recipeFrom(c)); const recipes = { ...(tg.params.recipes || {}), [c.col]: R }; for (const col of to) recipes[col] = { ...JSON.parse(JSON.stringify(R)), approved: false, approval: null, history: [], rev: 0, rid: '' }; tg.params.recipes = recipes; const cols = b.cols.map((x) => x.col); for (const col of to) if (!cols.includes(col)) cols.push(col); hSetCols(box, cols); toast(`Used for ${to.length} more ${to.length === 1 ? 'column' : 'columns'}. Check and approve each one.`); return; }
     if (d.hver != null) { const k = +d.hver; hEdit(el, ({ c }) => { const h = (c.history || [])[k]; if (!h || !h.recipe) return false; return { ...h.recipe, history: c.history, rev: c.rev, rid: c.rid, prev: null }; }, 'Brought back that version. Approve it to apply it.'); return; }
     if (d.hunapprove) { hEdit(el, ({ full }) => full(), 'Approval removed. The column is no longer changed.'); return; }
     if (d.hok) { hEdit(el, ({ full }) => full({ pinAll: true }), 'Every suggestion is confirmed. Approve the column when it looks right.'); return; }
@@ -12308,7 +11846,6 @@ if (negHits) notes.push(`Rule ${k + 1}: ${negHits} matching row${negHits > 1 ? '
     if (d.hsavefile) { const box = el.closest('#rt-res,#rt-pres'); const b = box._out.report.find((x) => x.type === 'groups'); if (b && b.file) await saveBytes(b.file.name, b.file.data, b.file.mime); return; }
     if (d.hup != null || d.hdn != null) { const gi = +(d.hup != null ? d.hup : d.hdn), step = d.hup != null ? -1 : 1; hEdit(el, ({ c, full }) => { const R = full(); const ok = (g) => !g.missing && !g.unsorted && !g.multi && (g.n > 0 || !(c.kind === 'words' || c.kind === 'multi')); let to = gi + step; while (to >= 0 && to < c.groups.length && !ok(c.groups[to])) to += step; if (to < 0 || to >= c.groups.length) return false; [R.groups[gi], R.groups[to]] = [R.groups[to], R.groups[gi]]; if (c.srcUsed === 'groups') R.ordered = true; return R; }); return; }
     if (d.hpickgo) { const box = el.closest('#rt-res,#rt-pres'); const cols = [...box.querySelectorAll('[data-hpc]:checked')].map((x) => x.value); if (!cols.length) { toast('Tick at least one column.'); return; } hSetCols(box, cols); return; }
-    if (d.mapreset) { mapEdit(el, (params) => { params.map = []; params.kinds = null; params.tpl = null; }); toast('Back to the built-in rules.'); return; }
     if (d.rtab) return;
     if (d.peek) { saveStepForm(); P.peek = P.peek === d.peek ? null : d.peek; P.adding = null; refreshFlow(); return; }
     if (d.addat != null) { saveStepForm(); P.adding = +d.addat; P.peek = null; P.pickq = ''; refreshFlow(); return; }
@@ -12395,11 +11932,6 @@ if (negHits) notes.push(`Rule ${k + 1}: ${negHits} matching row${negHits > 1 ? '
     if (el.dataset.hcode != null && el.matches('[data-hcode]')) { const k = el.dataset.hcode, v = el.value.trim(); hEdit(el, ({ full }) => { const R = full(); const gi = R.groups.findIndex((g) => !g.unsorted && g.values.includes(k)); const name = v || k; if (gi >= 0 && R.groups[gi].values.length === 1) R.groups[gi].name = name; else { if (gi >= 0) R.groups[gi].values = R.groups[gi].values.filter((x) => x !== k); R.groups.push({ name, values: [k] }); } return R; }); return; }
     if (el.matches('[data-husesaved]')) { const x = myRecs()[+el.value]; if (!x) return; hEdit(el, ({ c }) => ({ ...x.recipe, approved: false, approval: null, prev: hSnap(c, 'before you used a kept recipe') }), `Used the kept "${x.name}" recipe. Look it over, then approve it for this table.`); return; }
     if (el.matches('[data-hload]')) { const f = el.files[0]; el.value = ''; if (!f) return; let list; try { list = RTHarm.recipesFromText(await f.text()); } catch (x) { toast(`That file could not be read as a recipe: ${x.message}`); return; } if (!list.length) { toast('That file has no groups in it.'); return; } hEdit(el, ({ c, b, recipes }) => { let n = 0; for (const x of list) { const col = b.cols.find((y) => x.column && y.col.toLowerCase() === String(x.column).toLowerCase()); if (col) { recipes[col.col] = { ...x.recipe, approved: false, approval: null }; n++; } } if (!n) recipes[c.col] = { ...list[0].recipe, approved: false, approval: null }; }, 'Recipe loaded. Look it over, then approve it for this table.'); return; }
-    if (el.dataset.mapto) { const [bi, ri] = el.dataset.mapto.split(':').map(Number); mapEdit(el, (params, blk) => { const c = blk.cols[bi], raw = c.rows[ri][0]; const v = el.value.trim(); setMap(params, c.col, raw, /^\(?blank\)?$/i.test(v) || v === '' ? '' : v); }); return; }
-    if (el.dataset.maptpl) { const bi = +el.dataset.maptpl, v = el.value; mapEdit(el, (params, blk) => { const c = blk.cols[bi]; let t = null; if (v.startsWith('pre:')) t = RTHarm.premade(v.slice(4)); else if (v.startsWith('my:')) { t = myTpls()[+v.slice(3)]; if (t) t = { ...RTHarm.tidyTemplate(t), edited: true }; } else if (v === 'new:groups') t = tplFromGroups(c); else if (v === 'new:empty') t = { ...RTHarm.tidyTemplate({ name: `${c.col} template`, base: null, cats: [], rest: 'group' }), edited: true }; else if (v === 'cur') return; setTpl(params, c.col, t); }); return; }
-    if (el.dataset.tload) { const bi = +el.dataset.tload; const f = el.files[0]; el.value = ''; if (!f) return; let list; try { list = RTHarm.templateFromText(await f.text()); } catch (x) { toast(`That file could not be read as a template: ${x.message}`); return; } mapEdit(el, (params, blk) => { const c = blk.cols[bi]; const t = list.find((x) => x.column && String(x.column).toLowerCase() === c.col.toLowerCase()) || list[0]; setTpl(params, c.col, { ...t, edited: true }); }); const mine = myTpls(); for (const t of list) { const i = mine.findIndex((x) => x.name === t.name); if (i >= 0) mine[i] = t; else mine.push(t); } saveMyTpls(mine); toast(`Loaded ${list.length === 1 ? `the "${list[0].name}" template` : `${list.length} templates`} and added ${list.length === 1 ? 'it' : 'them'} to My templates.`); return; }
-    if (el.dataset.mapkind) { const bi = +el.dataset.mapkind; mapEdit(el, (params, blk) => { params.kinds = { ...(params.kinds || {}), [blk.cols[bi].col]: el.value }; }); return; }
-    if (el.dataset.mapload) { const f = el.files[0]; el.value = ''; if (!f) return; let rows; try { rows = RTHarm.mapFromText(await f.text()); } catch (x) { toast(`That file could not be read as a mapping: ${x.message}`); return; } if (!rows.length) { toast('That file has no mapping rows.'); return; } mapEdit(el, (params, blk) => { const one = blk.cols.length === 1 ? blk.cols[0].col : null; for (const r of rows) setMap(params, r.col === '*' && one ? one : r.col, r.from, r.to); }); toast(`Loaded ${rows.length} mapping rows.`); return; }
     if (el.dataset.inp) { const st = tState(S.tool); st.params = { ...st.params, ...readForm($('rt-toolform'), RT.byId[S.tool]) }; setInp(S.tool, el.dataset.inp, el.value); render(); return; }
     if (el.dataset.sinp) { saveStepForm(); setSinp(stepIndex(P.sel), el.dataset.sinp, el.value); refreshFlow(); return; }
     if (el.dataset.ltable) { const li = el.closest('[data-li]'); const tc = li.querySelector('[data-lf=col]'); if (tc) tc.innerHTML = colOpts(S.ws.tables[el.value], ''); }
@@ -12411,7 +11943,6 @@ if (negHits) notes.push(`Rule ${k + 1}: ${negHits} matching row${negHits > 1 ? '
     if (e.target.dataset && e.target.dataset.hefind) { hEntFilter(e.target.closest('.rt-hcard')); return; }
     if (e.target.matches && e.target.matches('input[data-hcs]')) { hStylePreview(e.target.closest('.rt-hstyle')); return; }
     if (e.target.dataset && e.target.dataset.hfilter) { const q = e.target.value.trim().toLowerCase(); const card = e.target.closest('.rt-hcard'); card.querySelectorAll('.rt-hgrp').forEach((g, i) => { g.hidden = q ? !g.dataset.q.includes(q) : i >= 40; }); }
-    if (e.target.dataset && e.target.dataset.mapfilter) { const q = e.target.value.trim().toLowerCase(); e.target.closest('.rt-map').querySelectorAll('tr[data-mr]').forEach((tr) => { tr.hidden = q && !tr.dataset.q.includes(q); }); }
     if (e.target.id === 'rt-pq') { P.pickq = e.target.value; const pos = e.target.selectionStart; drawPanel(); const q = $('rt-pq'); if (q) { q.focus(); q.setSelectionRange(pos, pos); } }
   });
   // drag and drop of files onto the data page
@@ -12550,7 +12081,7 @@ if (negHits) notes.push(`Rule ${k + 1}: ${negHits} matching row${negHits > 1 ? '
     render();
   }
   // Built-in Figures page: shows how the figure engine reads a table. The figure editor registers its own page later.
-  if (window.SGS && window.SGS.data) registerView('figdata', {
+  if (window.SGS && window.SGS.data) { window.SGS.data.useReader(RT.figReader); registerView('figdata', {
     label: 'Figure data check', icon: 'chart', group: 'figures', desc: 'How the figure engine reads each column: role, levels, missing values and a fingerprint',
     render(main, api) {
       const SG = window.SGS, names = api.names(); const sel = S.figTable && api.table(S.figTable) ? S.figTable : names[0];
@@ -12559,8 +12090,8 @@ if (negHits) notes.push(`Rule ${k + 1}: ${negHits} matching row${negHits > 1 ? '
         try {
           const ref = SG.data.describeTable(api.table(sel), { kind: 'toolkit-table', name: sel, step: null }); const flags = RT.figFlags ? RT.figFlags(api.table(sel), ref) : [];
           body = `<div class="rt-tiles"><div class="rt-tile"><b>${fmtN(ref.nRows)}</b><span>rows</span></div><div class="rt-tile"><b>${ref.columns.length}</b><span>columns</span></div><div class="rt-tile"><b>${esc(ref.fingerprint.value.slice(0, 12))}</b><span>table fingerprint (SHA-256, first 12)</span></div></div>
-            <div class="rt-tw" style="margin-top:12px"><table><tr><th>Column</th><th>Read as</th><th>Missing</th><th>Levels or note</th><th>TAL's check</th></tr>${ref.columns.map((c, k) => { const lv = c.levels ? RT.natSort(c.levels) : null; return `<tr><td>${esc(c.name)}</td><td>${esc(c.role)}</td><td class="n">${c.nMissing}</td><td>${esc(lv ? lv.slice(0, 8).join(', ') + (lv.length > 8 ? ` … (${lv.length})` : '') : c.nNonNumeric ? `${c.nNonNumeric} text entries left out of numbers` : c.coding ? 'coded 1 = event, 0 = other' : '')}</td><td class="small">${esc(flags[k] || '')}</td></tr>`; }).join('')}</table></div>
-            ${flags.some(Boolean) ? `<p class="rt-warnbox small" style="margin-top:8px">${flags.filter(Boolean).length} column${flags.filter(Boolean).length > 1 ? 's are' : ' is'} read differently by the figure engine and the rest of TAL (see "TAL's check"). The engine's reading has not been changed yet; fix the column in TAL or check the plot.</p>` : ''}`;
+            <div class="rt-tw" style="margin-top:12px"><table><tr><th>Column</th><th>Read as</th><th>Missing</th><th>Levels or note</th><th>Check before plotting</th></tr>${ref.columns.map((c, k) => { const lv = c.levels ? RT.natSort(c.levels) : null; return `<tr><td>${esc(c.name)}</td><td>${esc(c.role)}</td><td class="n">${c.nMissing}</td><td>${esc(lv ? lv.slice(0, 8).join(', ') + (lv.length > 8 ? ` … (${lv.length})` : '') : c.nNonNumeric ? `${c.nNonNumeric} text entries left out of numbers` : c.coding ? 'coded 1 = event, 0 = other' : c.hasTime ? 'dates with times' : '')}</td><td class="small">${esc(flags[k] || '')}</td></tr>`; }).join('')}</table></div>
+            ${flags.some(Boolean) ? `<p class="rt-warnbox small" style="margin-top:8px">${flags.filter(Boolean).length} column${flags.filter(Boolean).length > 1 ? 's need' : ' needs'} a look before you plot (see "Check before plotting").</p>` : ''}`;
         } catch (e) { body = `<p class="rt-err">${esc(e.message)}</p>`; }
       }
       main.innerHTML = `<div class="rt-toolhead"><span class="rt-bigic c-red">${ic('chart')}</span><div style="flex:1 1 400px"><p class="rt-kick"><span class="dot c-red"></span>Figures</p><h1 class="rt-h1">Figure data check</h1><p class="rt-lede" style="margin:0">Shows how the figure engine reads a table before you plot it: each column's type, its levels and missing values, and a fingerprint that later ties a figure to this exact data. The figure editor itself is still being built.</p></div></div>
@@ -12569,7 +12100,7 @@ if (negHits) notes.push(`Rule ${k + 1}: ${negHits} matching row${negHits > 1 ? '
         <p class="small muted" style="margin:12px 0 0">Figure engine ${esc(SG.VERSION.app)} · statistics ${esc(SG.VERSION.stats)} · figure spec ${esc(SG.VERSION.schema)}</p></div>`;
       const s = main.querySelector('#rt-figt'); if (s) s.onchange = () => { S.figTable = s.value; render(); };
     },
-  });
+  }); }
   window.RTApp = { S, go, render, runPipe, loadTemplate, templates: PIPE_TEMPLATES, importInto, toast, addStep, pipeJson, loadPipeJson, registerView, views: VIEWS, _dnd: { state: DND, end: dndEnd } };
 })();
 </script>

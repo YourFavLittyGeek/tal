@@ -120,7 +120,7 @@ const extra = (o, name) => (o.extras.find((e) => e.name === name) || {}).table;
 
 // other tools: since shared fix B (approved Dec 16, option "Plus shared fixes") a chosen column that is not in the table
 // stops the run with a message naming it, instead of being dropped without a word. Columns that are there still work.
-{ const tool = RT.byId.harmonize || RT.byId.recode; const pc = tool && tool.params.find((p) => p.type === 'cols');
+{ const tool = RT.byId.harmonize; const pc = tool && tool.params.find((p) => p.type === 'cols');
   if (pc) { ok(/Column "Nope" .* is not in the table/.test(err(() => RT.resolve({ params: [pc] }, { [pc.key]: ['Nope', 'Sex'] }, { main: T(['Sex'], [['F']]) }))), 'other tools: a chosen column missing from the table stops with its name (shared fix B)');
     const P = RT.resolve({ params: [pc] }, { [pc.key]: ['Sex'] }, { main: T(['Sex'], [['F']]) }); ok(JSON.stringify(P[pc.key]) === '["Sex"]', 'other tools: columns that are in the table are kept'); }
   else ok(true, 'no other cols tool'); }

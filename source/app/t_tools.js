@@ -604,22 +604,27 @@ console.log('--- Tool 26 Acronym and reference checker ---');
   ok(!ay.length, 'F7 "In 2019" is not a citation and Müller (2020) is matched');
   ok(chk('Smith (2019) only.', 'Smith J. A. Stroke. 2019.\nLee K. B. Neurology. 2020.').some((x) => /not cited in the text: lee 2020/.test(x)), 'author-year lists: each line is its own reference (before, the lines were merged into one)');
 }
-/* ---------------- Tool 27: Figure data check (TAL-side flags only; the sgs adapter is held) ---------------- */
+/* ---------------- Tool 27: Figure data check (the engine reads through TAL's reader, Dec 21) ---------------- */
 console.log('--- Tool 27 Figure data check ---');
 { let SG = null; try { SG = require('./sgs/src/data/adapter.js'); } catch (e) {}
   if (!SG || !SG.describeTable) { const g = globalThis.SGS; SG = g && g.data; }
   if (!SG || !SG.describeTable) ok(false, 'Tool 27: the figure engine adapter could not be loaded in node');
   else {
     const tb = T(['Study ID', 'MRN', 'Result date', 'Age', 'Grade', 'Smoker'], Array.from({ length: 12 }, (_, i) => [`S${i}`, String(100 + (i % 4)), `2024-01-${String(i + 1).padStart(2, '0')} 08:30`, i < 3 ? '90+' : 40 + i, `Grade ${[2, 10, 1][i % 3]}`, ['yes', 'no', 'na', 'Unknown'][i % 4]]));
-    const ref = SG.describeTable(tb, { kind: 'toolkit-table', name: 't', step: null }); const fl = RT.figFlags(tb, ref); const at = (n) => fl[tb.cols.indexOf(n)];
-    ok(/name says ID, but the figure engine reads it as categorical/.test(at('Study ID')), 'G1 "Study ID" read as a category is flagged');
-    ok(/values repeat: long format/.test(at('MRN')), 'G2 a repeated MRN is flagged as an ID in long format');
-    ok(/TAL reads these as dates with times/.test(at('Result date')), 'G3 date-and-time text read as categories is flagged');
-    ok(/"na" is counted as values|written "na"/.test(at('Smoker')) && /"Unknown" is kept as a category/.test(at('Smoker')), 'G4 "na" counted as a value and "Unknown" as a level are flagged');
-    ok(ref.columns[3].role === 'categorical' && /mostly numbers, but text \("90\+"/.test(at('Age')), 'G5 "90+" turning numbers into levels is flagged');
+    const D = (x) => SG.describeTable(x, { kind: 'toolkit-table', name: 't', step: null });
+    const own = D(tb); SG.useReader(RT.figReader); const ref = D(tb), fl = RT.figFlags(tb, ref); const at = (n) => fl[tb.cols.indexOf(n)], C = (n) => ref.columns[tb.cols.indexOf(n)];
+    ok(C('Study ID').role === 'id' && !at('Study ID'), 'G1 "Study ID" is read as an ID');
+    ok(C('MRN').role === 'id' && /IDs repeat/.test(at('MRN')), 'G2 a repeated MRN is an ID, with a note that patients repeat');
+    ok(C('Result date').role === 'date' && C('Result date').hasTime, 'G3 date-and-time text is read as dates');
+    ok(C('Smoker').nMissing === 3 && !C('Smoker').levels.includes('na') && /"Unknown" is kept as a category/.test(at('Smoker')), 'G4 "na" is missing; "Unknown" stays a level and is named');
+    ok(C('Age').role === 'continuous' && C('Age').nNonNumeric === 3 && /text left out of the numbers: "90\+"/.test(at('Age')), 'G5 ages with "90+" stay numbers and the text is counted: ' + at('Age'));
+    const t2 = T(['Platelets', 'Visit', 'Flag', 'Grp'], [['1,200', '1/5/2024', '1', '1'], ['.', '1/25/2024', '0', 'N/A'], ['300', '', 'unknown', '2'], ['450', '2/3/2024', '1', '3']]); const r2 = D(t2);
+    ok(r2.columns[0].role === 'continuous' && r2.columns[0].nMissing === 1 && SG.toNumber('1,200') === 1200, 'thousands commas are numbers and "." is missing');
+    ok(r2.columns[1].role === 'date' && r2.columns[1].nMissing === 1, 'US dates are dates'); ok(r2.columns[2].role === 'categorical', '0/1 with "unknown" stays a category, not a number');
+    { const Sp = require('./sgs/src/spec/schema.js'); const v = (globalThis.SGS || {}).spec || Sp; const f = v && (v.validateDataRef || v.validate); if (v && v.validateDataRef) { const x = v.validateDataRef(ref); ok(x.ok, 'the description is still valid for the figure engine: ' + JSON.stringify(x.errors)); } }
+    ok(ref.fingerprint.value === own.fingerprint.value, "the fingerprint is the engine's own and does not depend on the reader");
     ok(RT.natSort(['Grade 10', 'Grade 2', 'Grade 1']).join('|') === 'Grade 1|Grade 2|Grade 10', 'G6 levels are shown in natural order (Grade 2 before Grade 10)');
-    const ref2 = SG.describeTable(tb, { kind: 'toolkit-table', name: 't', step: null });
-    ok(ref.fingerprint.value === ref2.fingerprint.value, 'the fingerprint is unchanged by the flags (engine not touched)');
+    SG.useReader(null); ok(JSON.stringify(D(tb)) === JSON.stringify(own), 'without a lent reader the engine reads exactly as before');
   }
 }
 console.log(`\n${pass} passed, ${fail} failed`); if (fail) process.exitCode = 1;

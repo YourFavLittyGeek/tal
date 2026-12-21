@@ -322,33 +322,8 @@ body.rt-dragging,body.rt-dragging *{cursor:grabbing!important;-webkit-user-selec
 .rt-in-chip.flow{color:var(--mute);background:transparent}
 .rt-in-chip.miss{border-color:var(--bad);color:var(--bad)}
 /* harmonizer mapping editor */
-.rt-maptop{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin:12px 0 6px}
-.rt-maptop .rt-row{margin:0}
-.rt-map{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:10px 0;background:var(--glass2)}
-.rt-map>summary{cursor:pointer;list-style:none;display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;min-height:32px}
-.rt-map>summary::-webkit-details-marker{display:none}
-.rt-maphd{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:8px}
-.rt-maphd select{margin-left:6px}
-.rt-mapcats{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
 .rt-mapq{width:100%;max-width:320px;margin:0 0 8px}
-.rt-map .rt-tw{max-height:420px}
-.rt-map td{vertical-align:top}
-.rt-mapin{width:100%;min-width:140px;font:inherit;padding:4px 8px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--ink)}
-.rt-map tr.miss td:first-child{color:var(--bad);font-weight:600}
-.rt-map tr[hidden]{display:none}
-@media (pointer:coarse){.rt-mapin{min-height:40px}}
-.rt-tpl{margin:8px 0 10px;border-top:1px solid var(--line);padding-top:8px}
-.rt-tpl>summary{cursor:pointer;min-height:32px;display:flex;align-items:center;gap:8px}
-.rt-tplbody{display:grid;gap:8px;margin-top:6px}
-.rt-tplbody p{margin:0}
-.rt-tcats{display:grid;gap:6px}
-.rt-tcat{display:grid;grid-template-columns:minmax(120px,1fr) minmax(160px,2fr) auto;gap:6px;align-items:center}
-.rt-tcat input,.rt-tplbody [data-tname],.rt-tplopts input{font:inherit;padding:5px 8px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--ink);min-width:0}
 .rt-tex{grid-column:1/-1;margin:-2px 0 4px}
-.rt-tplopts{display:flex;flex-wrap:wrap;gap:10px}
-.rt-tplopts label{display:flex;flex-direction:column;gap:3px}
-@media (max-width:640px){.rt-tcat{grid-template-columns:1fr auto}.rt-tcat [data-tc-words]{grid-column:1/-1;grid-row:2}}
-@media (pointer:coarse){.rt-tcat input,.rt-tplopts input,.rt-tplopts select{min-height:40px}}
 /* harmonizer: generic groups */
 .rt-hpick,.rt-hg{margin-top:12px}
 .rt-hpcs{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}

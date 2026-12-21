@@ -10,15 +10,24 @@
   var NUM_RE = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
   var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-  function isMissing(v) {
+  /* A host such as TAL can lend its own reader, so a table is read the same way in both:
+     { isMissing(v), toNumber(v), isId(name), isDateColumn(values), hasTime(v) }. Without one, the
+     engine's own rules below apply. The fingerprint always uses the engine's own rules, so it
+     does not depend on the host. */
+  var host = null;
+  function useReader(r) { host = r || null; }
+  function isMissing(v) { return host ? !!host.isMissing(v) : ownMissing(v); }
+  function toNumber(v) { return host ? (isMissing(v) ? null : host.toNumber(v)) : ownNumber(v); }
+
+  function ownMissing(v) {
     if (v === null || v === undefined) return true;
     if (typeof v === 'number') return isNaN(v);
     if (typeof v === 'string') return MISSING_STRINGS.hasOwnProperty(v.trim());
     return false;
   }
   /* Number or null. Accepts numbers and plain numeric text (no thousands separators). */
-  function toNumber(v) {
-    if (isMissing(v)) return null;
+  function ownNumber(v) {
+    if (ownMissing(v)) return null;
     if (typeof v === 'number') return isFinite(v) ? v : null;
     if (typeof v === 'boolean') return v ? 1 : 0;
     var s = String(v).trim();
@@ -53,6 +62,8 @@
   function detectRole(name, values) {
     var present = values.filter(function (v) { return !isMissing(v); });
     if (!present.length) return { role: 'empty' };
+    if (host && host.isId(name)) return { role: 'id', repeats: new Set(present.map(function (v) { return String(v).trim(); })).size < present.length };
+    if (host && host.isDateColumn(present)) return { role: 'date', hasTime: present.some(host.hasTime) };
     var nums = present.map(toNumber);
     var allNum = nums.every(function (x) { return x !== null; });
     var distinct = Array.from(new Set(present.map(function (v) { return allNum ? toNumber(v) : String(v); })));
@@ -62,6 +73,8 @@
        stated reason. Nothing is silently converted. */
     var nNum = nums.filter(function (x) { return x !== null; }).length;
     if (!allNum && nNum >= 0.9 * present.length && nNum >= 3) return { role: 'continuous', nNonNumeric: present.length - nNum };
+    /* With a host reader, a mostly numeric column with up to 5 kinds of text ("90+") also stays a number column. */
+    if (host && !allNum && new Set(nums.filter(function (n) { return n !== null; })).size > 2 && nNum >= 0.5 * present.length && new Set(present.filter(function (v, i) { return nums[i] === null; }).map(function (v) { return String(v).trim(); })).size <= 5) return { role: 'continuous', nNonNumeric: present.length - nNum };
     if (allNum) {
       if (distinct.length <= 2 && distinct.every(function (x) { return x === 0 || x === 1; })) return { role: 'binary', coding: { event: 1, other: 0 } };
       return { role: 'continuous' };
@@ -76,7 +89,7 @@
      newlines. Missing values become null; numeric text that round-trips exactly
      (so not '01') becomes a number. Row order and column order do not matter. */
   function canonicalValue(v) {
-    if (isMissing(v)) return null;
+    if (ownMissing(v)) return null;
     if (typeof v === 'number') return Object.is(v, -0) ? 0 : v;
     if (typeof v === 'string') {
       var s = v.trim();
@@ -100,6 +113,7 @@
   function describeTable(table, origin, opts) {
     opts = opts || {};
     checkTable(table);
+    var fp = fingerprint(table);
     var columns = table.cols.map(function (name) {
       var vals = column(table, name);
       var det = detectRole(name, vals);
@@ -109,14 +123,16 @@
       if (det.levels && (col.role === 'categorical')) col.levels = det.levels;
       if (col.role === 'categorical' && !det.levels) col.levels = Array.from(new Set(vals.filter(function (v) { return !isMissing(v); }).map(String))).sort();
       if (det.coding && col.role === 'binary') col.coding = det.coding;
+      if (det.repeats) col.repeats = true;
+      if (det.hasTime) col.hasTime = true;
       if (det.nNonNumeric) col.nNonNumeric = det.nNonNumeric;
       return col;
     });
     return {
       schema: 'sgs.dataref', schemaVersion: '1.0.0',
-      id: opts.id || 'ds_' + fingerprint(table).value.slice(0, 8),
+      id: opts.id || 'ds_' + fp.value.slice(0, 8),
       origin: origin || { kind: 'toolkit-table', name: null, step: null },
-      fingerprint: fingerprint(table),
+      fingerprint: fp,
       nRows: table.rows.length,
       rowKey: opts.rowKey || 'row_index',
       columns: columns
@@ -129,7 +145,7 @@
     return column(table, rowKey);
   }
 
-  SGS.data = { isMissing: isMissing, toNumber: toNumber, column: column, detectRole: detectRole,
+  SGS.data = { useReader: useReader, isMissing: isMissing, toNumber: toNumber, column: column, detectRole: detectRole,
     canonicalTable: canonicalTable, fingerprint: fingerprint, describeTable: describeTable,
     rowKeys: rowKeys, checkTable: checkTable };
   if (typeof module !== 'undefined' && module.exports) module.exports = SGS.data;

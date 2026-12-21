@@ -15,6 +15,20 @@ There are two ways, and both read .xlsx, .xls and .csv files:
 
 The Search builder, Number checker and Acronym checker take typed text, so they have no file import.
 
+## Your own lists
+
+Load the list like any other file, then choose it under **Tables** in the tool. All lists are optional.
+
+| Tool | List | Columns |
+|---|---|---|
+| Medication normalizer, Drug at event, Medication adherence | Drugs | Name (brand or other), generic name, class, group. Generic name alone is enough |
+| Comorbidity scores | ICD-10-CM codes | Code |
+| Logic checker | Allowed ranges | Column name, lowest, highest |
+| Report text miner | Findings | Finding, words to look for |
+| De-identifier | Names to remove from free text | One or more name columns |
+
+Your list is used before the built-in one. Each tool says how many entries it read and how many it skipped.
+
 ## Patient ID
 
 Every tool uses MRN by default. Study IDs and a key are made only when you ask for them, in Labs or the De-identifier.

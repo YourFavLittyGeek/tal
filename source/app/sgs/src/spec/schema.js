@@ -111,7 +111,7 @@
       d.columns.forEach(function (c, i) {
         var p = '$.columns[' + i + ']';
         if (!check(v, c, p, 'object')) return;
-        keys(v, c, p, ['name', 'role', 'detectedRole', 'nMissing', 'nNonNumeric', 'levels', 'coding', 'label', 'unit']);
+        keys(v, c, p, ['name', 'role', 'detectedRole', 'nMissing', 'nNonNumeric', 'levels', 'coding', 'label', 'unit', 'repeats', 'hasTime']);
         if (need(v, c, p, 'name', 'string')) { if (seen[c.name]) v.err(p + '.name', 'duplicate column "' + c.name + '"'); seen[c.name] = 1; }
         need(v, c, p, 'role', ROLES); need(v, c, p, 'nMissing', 'count'); opt(v, c, p, 'nNonNumeric', 'count');
         opt(v, c, p, 'levels', 'strings'); opt(v, c, p, 'label', 'text'); opt(v, c, p, 'unit', 'text');
